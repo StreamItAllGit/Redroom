@@ -1,0 +1,1289 @@
+<!DOCTYPE html>
+<html lang="en" data-density="compact">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("color-scheme") ?? "light dark";
+      const d = localStorage.getItem("rr-density");
+      if (d === "compact" || d === "comfortable" || d === "touch") document.documentElement.dataset.density = d;
+    } catch (_) {}
+  </script>
+  <meta name="theme-color" content="#0e1524">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Redroom">
+  <title>Redroom — Autonomous Media Processing Engine</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/shell-parity.css">
+</head>
+<body>
+  <div class="rr-shell" id="app-shell">
+    <!-- Collapsible Left Sidebar Navigation Rail (220px expanded <-> 56px icon rail) -->
+    <aside id="sidebar-rail" class="rr-sidebar" aria-label="Redroom Navigation">
+      <div class="rr-sidebar-brand">
+        <img src="/static/icons/logo-96.png" alt="Redroom Logo" class="rr-brand-logo" width="28" height="28">
+        <div class="rr-brand-text">
+          <span class="rr-brand-title">Redroom</span>
+          <span class="rr-brand-sub">Media Pipeline</span>
+        </div>
+        <button id="sidebar-collapse-btn" type="button" class="rr-btn rr-btn-ghost rr-btn-icon" title="Collapse or expand navigation sidebar" aria-label="Toggle navigation sidebar">◀</button>
+      </div>
+
+      <nav class="rr-tabbar" role="tablist" aria-label="Redroom workspaces">
+        <button type="button" role="tab" id="tab-btn-dashboard" class="rr-tab is-active" aria-selected="true" aria-controls="panel-dashboard" data-tab="dashboard" title="Dashboard &amp; Queue (Alt+1)">
+          <span class="rr-tab-icon">🎬</span>
+          <span class="rr-tab-label">Dashboard &amp; Queue</span>
+          <span id="tab-badge-queue" class="rr-tab-badge">0</span>
+        </button>
+        <button type="button" role="tab" id="tab-btn-inspector" class="rr-tab" aria-selected="false" aria-controls="panel-inspector" data-tab="inspector" title="Match Inspector &amp; Override (Alt+2)">
+          <span class="rr-tab-icon">🔍</span>
+          <span class="rr-tab-label">Match Inspector</span>
+          <span id="tab-badge-review" class="rr-tab-badge rr-tab-badge-warn" hidden>0</span>
+        </button>
+        <button type="button" role="tab" id="tab-btn-library" class="rr-tab" aria-selected="false" aria-controls="panel-library" data-tab="library" title="Library (Alt+3)">
+          <span class="rr-tab-icon">📚</span>
+          <span class="rr-tab-label">Library</span>
+          <span id="tab-badge-library" class="rr-tab-badge">0</span>
+        </button>
+        <button type="button" role="tab" id="tab-btn-schedules" class="rr-tab" aria-selected="false" aria-controls="panel-schedules" data-tab="schedules" title="Schedules &amp; Deferral (Alt+4)">
+          <span class="rr-tab-icon">📅</span>
+          <span class="rr-tab-label">Schedules</span>
+        </button>
+        <button type="button" role="tab" id="tab-btn-remote" class="rr-tab" aria-selected="false" aria-controls="panel-remote" data-tab="remote" title="Remote &amp; PWA (Alt+5)">
+          <span class="rr-tab-icon">📱</span>
+          <span class="rr-tab-label">Remote &amp; PWA</span>
+        </button>
+        <button type="button" role="tab" id="tab-btn-doctor" class="rr-tab" aria-selected="false" aria-controls="panel-doctor" data-tab="doctor" title="System Doctor &amp; Backups (Alt+6)">
+          <span class="rr-tab-icon">🩺</span>
+          <span class="rr-tab-label">System Doctor</span>
+        </button>
+        <button type="button" role="tab" id="tab-btn-settings" class="rr-tab" aria-selected="false" aria-controls="panel-settings" data-tab="settings" title="Settings &amp; Tools (Alt+7)">
+          <span class="rr-tab-icon">⚙️</span>
+          <span class="rr-tab-label">Settings &amp; Tools</span>
+        </button>
+      </nav>
+
+      <!-- Non-Blocking Drive Free-Space Strip docked in Sidebar Footer -->
+      <div class="rr-sidebar-footer">
+        <div class="rr-drives-header">
+          <button id="btn-open-drives-modal" type="button" class="rr-drives-title-btn" title="Open Storage &amp; Vault Drives Capacity Table">Vault Drives ▾</button>
+          <button id="btn-refresh-drives" type="button" class="rr-btn rr-btn-ghost rr-btn-sm" title="Refresh Drive Capacity Telemetry">↻</button>
+        </div>
+        <div id="drive-strip" class="rr-drive-strip" aria-label="Storage drive free space"></div>
+      </div>
+    </aside>
+
+    <!-- Main Right-Hand Flex Content Column (Topbar + Scrollable Main + Docked Terminal + Footer) -->
+    <div class="rr-content-column" id="content-column">
+    <!-- Slim 56px Top Action Bar -->
+    <header class="rr-topbar">
+      <div class="rr-topbar-status">
+        <div class="rr-topbar-breadcrumb">
+          <span class="rr-bc-root rr-suite-hide">Redroom</span>
+          <span class="rr-bc-sep rr-suite-hide">/</span>
+          <strong id="topbar-active-breadcrumb">Dashboard &amp; Queue</strong>
+        </div>
+        <span id="version-pill" class="rr-pill rr-pill-accent">v0.1.22</span>
+        <span id="sse-pill" class="rr-live-pill" title="Real-time Server-Sent Events connection">
+          <span class="rr-live-dot"></span>
+          <span id="sse-label">LIVE</span>
+        </span>
+        <button id="ai-status-pill" type="button" class="rr-pill rr-pill-warn rr-pill-btn" title="Click to configure or test Antigravity AI Engine">⚠️ AI KEY NEEDED</button>
+      </div>
+
+      <!-- Global Pipeline Actions -->
+      <div class="rr-topbar-actions">
+        <button id="mobile-topbar-drawer-btn" type="button" class="rr-btn rr-btn-secondary rr-btn-sm rr-mobile-actions-btn" aria-expanded="false" aria-controls="topbar-collapsible-actions" title="Toggle Pipeline &amp; Utility Controls">⚙ Actions</button>
+
+        <div id="topbar-collapsible-actions" class="rr-topbar-collapsible">
+          <div class="rr-topbar-exec-group" role="group" aria-label="Pipeline Execution Controls">
+            <button id="scan-btn" type="button" class="rr-btn rr-btn-primary" title="Scan Source Directory and Stage Candidates">
+              <span>▶ Scan &amp; Stage</span>
+            </button>
+            <button id="cancel-btn" type="button" class="rr-btn rr-btn-danger" hidden title="Cancel Active Scan">
+              <span>⏹ Cancel</span>
+            </button>
+            <button id="btn-suspend-procs" type="button" class="rr-btn rr-btn-secondary" title="Pause or Resume active child media subprocesses (NtSuspendProcess / NtResumeProcess)">
+              <span>⏸ Pause Procs</span>
+            </button>
+            <button id="btn-stop-all" type="button" class="rr-btn rr-btn-danger" title="Emergency Stop: immediately halt all active scans, AI consultations, folder watcher, and child media subprocesses">
+              <span>🛑 Stop All</span>
+            </button>
+            <button id="promote-all-btn" type="button" class="rr-btn rr-btn-success" disabled title="Promote All Verified Matches to Processed Library">
+              <span>✅ Promote Verified (0)</span>
+            </button>
+          </div>
+
+          <div class="rr-topbar-util-group" role="group" aria-label="Quick Toggles and Appearance">
+            <label class="rr-toggle-chip" title="Monitor Source folder for newly ripped MKV files (always starts OFF on launch)">
+              <input id="watcher-toggle" type="checkbox">
+              <span>Auto Watcher</span>
+            </label>
+            <label class="rr-toggle-chip" title="Automatically promote >= threshold verified matches to Processed without manual pause">
+              <input id="autopromote-toggle" type="checkbox">
+              <span>Auto-Promote</span>
+            </label>
+            <label class="rr-toggle-chip" title="Dry-Run Preview Mode: simulate matching &amp; promotion without modifying Processed library">
+              <input id="dryrun-toggle" type="checkbox">
+              <span>🧪 Dry Run</span>
+            </label>
+            <select id="topbar-density-select" class="rr-select rr-topbar-select" aria-label="UI Density" title="Switch UI Density (Compact, Comfort, Touch)">
+              <option value="compact">Density: Compact</option>
+              <option value="comfortable">Density: Comfort</option>
+              <option value="touch">Density: Touch</option>
+            </select>
+            <select id="topbar-theme-select" class="rr-select rr-topbar-select" aria-label="Color Theme" title="Switch Color Theme (Auto, Dark, Light)">
+              <option value="light dark">Theme: Auto</option>
+              <option value="dark">Theme: Dark</option>
+              <option value="light">Theme: Light</option>
+            </select>
+            <button id="btn-omni-search" type="button" class="rr-btn rr-btn-ghost" title="Quick Command &amp; Item Search [Ctrl+K]">
+              <span>🔍 Ctrl+K</span>
+            </button>
+            <button id="btn-hotkeys-help" type="button" class="rr-btn rr-btn-ghost" title="Keyboard Shortcuts Reference [?]">
+              <span>?</span>
+            </button>
+            <button id="pwa-install-btn" type="button" class="rr-btn rr-btn-ghost" title="Install Redroom as an App / PWA">
+              <span>📲 App</span>
+            </button>
+          </div>
+        </div>
+
+        <button id="drawer-toggle-btn" type="button" class="rr-btn rr-btn-ghost" title="Toggle Docked Bottom Terminal [Ctrl+`]">
+          <span>&gt;_</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace Viewport -->
+    <main class="rr-main">
+      <!-- Sister-App Coexistence Advisory & Live Peer Bar -->
+      <div id="rr-coexistence-banner" class="rr-card rr-notice-box" style="margin-bottom:10px;">
+        <div class="rr-filter-row" style="justify-content:space-between; width:100%; gap:10px; flex-wrap:wrap;">
+          <div class="rr-coex-peers-row">
+            <span id="rr-coexistence-banner-msg">🤝 Sister-App Library Coexistence:</span>
+            <div id="rr-coexistence-peers" class="rr-coex-peers-row">
+              <span class="rr-peer-pill is-offline" data-peer="housekeeping">HOUSEKEEPING :5178</span>
+              <span class="rr-peer-pill is-offline" data-peer="shadowlibrary">SHADOWLIBRARY :5179</span>
+              <span class="rr-peer-pill is-offline" data-peer="greenroom">GREENROOM :8420</span>
+            </div>
+            <span id="rr-coexistence-locks-pill" class="rr-hklock-pill" title="Active .hklock promotion locks across shared media libraries">0 LOCKS</span>
+          </div>
+          <div class="rr-coex-peers-row">
+            <label class="rr-check-chip" for="banner-auto-align-sisters" title="Automatically align shared media library coexistence settings with Sister Apps">
+              <input id="banner-auto-align-sisters" type="checkbox">
+              <span>Auto-Align</span>
+            </label>
+            <button id="btn-probe-peers" type="button" class="rr-btn rr-btn-secondary rr-btn-sm" title="Probe Sister-App Coexistence Endpoints">↻ Probe Peers</button>
+            <button id="btn-apply-coexistence" type="button" class="rr-btn rr-btn-primary rr-btn-sm" title="Snapshots current config first and aligns shared library settings with Housekeeping">Apply Recommended Parity Settings</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 1: DASHBOARD & QUEUE -->
+      <section id="panel-dashboard" role="tabpanel" aria-labelledby="tab-btn-dashboard" class="rr-tabpanel is-active">
+        <!-- KPI Cards -->
+        <div class="rr-kpi-grid">
+          <article class="rr-kpi-card">
+            <span class="rr-kpi-label">Queue &amp; Staged</span>
+            <strong id="kpi-staged" class="rr-kpi-value">0</strong>
+            <span id="kpi-queue-sub" class="rr-kpi-sub">0 active • 0 queued</span>
+          </article>
+          <article class="rr-kpi-card rr-kpi-ok">
+            <span class="rr-kpi-label">Verified Ready</span>
+            <strong id="kpi-verified" class="rr-kpi-value">0</strong>
+            <span id="kpi-threshold-sub" class="rr-kpi-sub">Threshold: 98%</span>
+          </article>
+          <article class="rr-kpi-card rr-kpi-warn">
+            <span class="rr-kpi-label">Review Needed</span>
+            <strong id="kpi-review" class="rr-kpi-value">0</strong>
+            <span class="rr-kpi-sub">Click Inspect or Consult AI</span>
+          </article>
+          <article class="rr-kpi-card">
+            <span class="rr-kpi-label">Host &amp; Session</span>
+            <strong id="kpi-host" class="rr-kpi-value">0% CPU</strong>
+            <span id="kpi-host-sub" class="rr-kpi-sub">RAM — • 0 promoted</span>
+          </article>
+        </div>
+
+        <!-- Pipeline Paths & Options Card -->
+        <section class="rr-card rr-pipeline-controls" aria-label="Pipeline Paths and Options">
+          <div class="rr-paths-grid">
+            <div class="rr-field">
+              <label for="cfg-source-dir">Source (Rips)</label>
+              <div class="rr-input-group">
+                <input id="cfg-source-dir" type="text" spellcheck="false" autocomplete="off" placeholder="D:\Media\Rips">
+                <button type="button" class="rr-btn rr-btn-secondary" data-browse-target="cfg-source-dir" data-browse-mode="auto" title="Browse folder">Browse</button>
+                <button type="button" class="rr-btn rr-btn-ghost rr-btn-icon" data-browse-target="cfg-source-dir" data-browse-mode="remote" title="Browse Server Directory Tree">🖧</button>
+              </div>
+            </div>
+
+            <div class="rr-field">
+              <label for="cfg-processed-dir">Destination (Processed)</label>
+              <div class="rr-input-group">
+                <input id="cfg-processed-dir" type="text" spellcheck="false" autocomplete="off" placeholder="D:\Media\Processed">
+                <button type="button" class="rr-btn rr-btn-secondary" data-browse-target="cfg-processed-dir" data-browse-mode="auto" title="Browse folder">Browse</button>
+                <button type="button" class="rr-btn rr-btn-ghost rr-btn-icon" data-browse-target="cfg-processed-dir" data-browse-mode="remote" title="Browse Server Directory Tree">🖧</button>
+              </div>
+            </div>
+
+            <div class="rr-field">
+              <label for="cfg-scratch-dir">Scratch / NVMe Working Dir</label>
+              <div class="rr-input-group">
+                <input id="cfg-scratch-dir" type="text" spellcheck="false" autocomplete="off" placeholder="F:\Scratch\Redroom">
+                <button type="button" class="rr-btn rr-btn-secondary" data-browse-target="cfg-scratch-dir" data-browse-mode="auto" title="Browse folder">Browse</button>
+                <button type="button" class="rr-btn rr-btn-ghost rr-btn-icon" data-browse-target="cfg-scratch-dir" data-browse-mode="remote" title="Browse Server Directory Tree">🖧</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="rr-options-bar">
+            <div class="rr-opt-group">
+              <span class="rr-opt-label">Confidence:</span>
+              <div id="threshold-pills" class="rr-seg-group" role="group" aria-label="Confidence threshold presets">
+                <button type="button" class="rr-seg-btn" data-threshold="0.80">80%</button>
+                <button type="button" class="rr-seg-btn" data-threshold="0.85">85%</button>
+                <button type="button" class="rr-seg-btn" data-threshold="0.90">90%</button>
+                <button type="button" class="rr-seg-btn" data-threshold="0.95">95%</button>
+                <button type="button" class="rr-seg-btn" data-threshold="0.98">98%</button>
+              </div>
+            </div>
+
+            <div class="rr-opt-group">
+              <label for="cfg-subtitles" class="rr-opt-label">Subtitles:</label>
+              <select id="cfg-subtitles" class="rr-select">
+                <option value="full">Full Suite</option>
+                <option value="primary">Primary Only</option>
+                <option value="off">Off (Skip)</option>
+              </select>
+            </div>
+
+            <div class="rr-opt-group">
+              <label for="cfg-priority" class="rr-opt-label">Task Priority:</label>
+              <select id="cfg-priority" class="rr-select" title="Win32 CPU/I/O priority class for spawned media &amp; OCR/ASR tasks">
+                <option value="high">High</option>
+                <option value="above_normal">Above Normal</option>
+                <option value="normal">Normal</option>
+                <option value="below_normal">Below Normal (Background)</option>
+                <option value="low">Low / Idle</option>
+              </select>
+            </div>
+
+            <div class="rr-opt-group">
+              <label for="cfg-ai-mode" class="rr-opt-label">AI Mode:</label>
+              <select id="cfg-ai-mode" name="ai_escalation_mode" class="rr-select">
+                <option value="tiered">Tiered AI (1→3)</option>
+                <option value="tier4">Tier 4 Uncapped (Always)</option>
+                <option value="micro">Micro-Brief (Frugal)</option>
+                <option value="manual">Manual Only</option>
+              </select>
+            </div>
+
+            <label class="rr-check-chip rr-tier4-chip" for="cfg-tier4-auto" title="Optional automatic escalation: if an item remains below your confidence threshold after Tiers 1–3, pre-initialize an isolated forensic sandbox and keep investigating with Uncapped Tier 4 Deep Forensics + pathed media tools until it meets or exceeds threshold">
+              <input id="cfg-tier4-auto" name="enable_tier4_auto" type="checkbox">
+              <span>🔬 Auto Tier 4 (Uncapped)</span>
+            </label>
+
+            <label class="rr-check-chip" title="Force full dialogue OCR/ASR verification even when Name + Runtime match">
+              <input id="cfg-deep-scan" type="checkbox">
+              <span>Deep Scan</span>
+            </label>
+
+            <label class="rr-check-chip" title="Use local faster-whisper speech-to-text when embedded subtitles are missing or unreadable">
+              <input id="cfg-asr-fallback" type="checkbox">
+              <span>Whisper ASR</span>
+            </label>
+
+            <label class="rr-check-chip" title="Losslessly split standalone multi-episode compilation MKVs">
+              <input id="cfg-auto-split" type="checkbox">
+              <span>Split Multi-Ep</span>
+            </label>
+
+            <label class="rr-check-chip" title="Preserve original raw MKV rips in Source after promotion instead of auto-purging">
+              <input id="cfg-keep-source" type="checkbox">
+              <span>Keep Raw Rips</span>
+            </label>
+
+            <label class="rr-check-chip" title="Verify every promoted MKV &amp; SRT with CRC32 checksums + EBML header checks, and auto-repair dropped connections or corruption">
+              <input id="cfg-verify-promotions" type="checkbox" checked>
+              <span>Verify CRC32</span>
+            </label>
+          </div>
+        </section>
+
+        <!-- Live Progress Strip -->
+        <section class="rr-progress-strip" aria-live="polite">
+          <div class="rr-progress-meta">
+            <span id="progress-text" class="rr-progress-text">Ready.</span>
+            <span id="batch-summary" class="rr-batch-summary">Queue: Idle</span>
+          </div>
+          <div class="rr-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar-wrap">
+            <div id="progress-fill" class="rr-progress-fill" style="width: 0%"></div>
+          </div>
+        </section>
+
+        <!-- Secondary Promotion Transfer Strip -->
+        <section id="promo-progress-strip" class="rr-progress-strip rr-promo-strip" hidden aria-live="polite">
+          <div class="rr-progress-meta">
+            <span id="promo-progress-text" class="rr-progress-text">Promoting items...</span>
+            <span id="promo-batch-summary" class="rr-batch-summary">Active Transfer</span>
+          </div>
+          <div class="rr-progress-track rr-promo-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="promo-bar-wrap">
+            <div id="promo-fill" class="rr-progress-fill rr-promo-fill" style="width: 0%"></div>
+          </div>
+        </section>
+
+        <!-- Processing Queue & Staging Table -->
+        <section class="rr-card rr-queue-card">
+          <div class="rr-card-header">
+            <div class="rr-filter-row">
+              <h2 class="rr-card-title">Processing Queue &amp; Staging</h2>
+              <div id="queue-filter-pills" class="rr-seg-group" role="group" aria-label="Filter queue items">
+                <button type="button" class="rr-seg-btn is-active" data-filter="all">All</button>
+                <button type="button" class="rr-seg-btn" data-filter="verified">Verified</button>
+                <button type="button" class="rr-seg-btn" data-filter="review">Review Needed</button>
+                <button type="button" class="rr-seg-btn" data-filter="active">Active / Queued</button>
+              </div>
+            </div>
+            <div class="rr-header-tools">
+              <input id="queue-search" name="queue_search" type="search" class="rr-search-input" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Filter by title, SxxExx, or filename..." aria-label="Filter queue">
+              <button id="solve-folder-btn" type="button" class="rr-btn rr-btn-primary" title="Holistically analyze unresolved (< threshold) tracks in folder (skips already-verified items; resolves out-of-order discs, irregular splits, cross-file pt1/pt2 stitches &amp; featurettes)">🧠 Solve Folder with AI</button>
+              <button id="tier4-folder-btn" type="button" class="rr-btn rr-btn-secondary rr-btn-tier4" title="Uncapped Tier 4 Non-Destructive Deep Forensics across unresolved (< threshold) items only — works persistently with contact sheets, multi-track commentary ASR, MakeMKV playlist forensics, embedded subtitle OCR &amp; subagents until items meet or exceed threshold">🔬 Tier 4 Deep Scan</button>
+              <button id="btn-queue-export-csv" type="button" class="rr-btn rr-btn-ghost" title="Export Queue Table as CSV">📥 CSV</button>
+              <button id="btn-queue-export-json" type="button" class="rr-btn rr-btn-ghost" title="Export Queue Table as JSON">📥 JSON</button>
+              <button id="reload-staging-btn" type="button" class="rr-btn rr-btn-ghost" title="Reload .staged_meta.json manifests from disk">↻ Reload</button>
+              <button id="btn-force-clear-staging" type="button" class="rr-btn rr-btn-danger" title="Stop active work and wipe all .staging folders/files while keeping raw source MKV rips 100% untouched">🧹 Clear &amp; Reload Staging</button>
+            </div>
+          </div>
+
+          <div tabindex="0" role="region" aria-labelledby="queue-table-caption" class="table-wrapper rr-queue-table-wrap">
+            <table class="rr-table rr-queue-table">
+              <caption id="queue-table-caption" class="sr-only">Active processing queue and staged media items</caption>
+              <thead>
+                <tr>
+                  <th scope="col" class="rr-col-check"><input id="queue-select-all" type="checkbox" aria-label="Select all visible queue rows"></th>
+                  <th scope="col" class="rr-sortable" data-sort-col="name">Source / Staged Identity <span class="rr-sort-ind">⇅</span></th>
+                  <th scope="col" class="rr-sortable" data-sort-col="status">Pipeline Status / Stage <span class="rr-sort-ind">⇅</span></th>
+                  <th scope="col" class="rr-sortable" data-sort-col="confidence">Confidence &amp; Evidence <span class="rr-sort-ind">⇅</span></th>
+                  <th scope="col" class="rr-sortable" data-sort-col="subtitles">Subtitle Suite <span class="rr-sort-ind">⇅</span></th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="queue-tbody"></tbody>
+            </table>
+          </div>
+          <div id="queue-empty" class="rr-empty-state" hidden>
+            <p class="rr-empty-title">No items match the current queue filter.</p>
+            <p class="rr-empty-sub">Click <strong>▶ Scan &amp; Stage</strong> in the top command bar to process MKV rips in your Source directory, or toggle <strong>Auto Watcher</strong> on for active MakeMKV sessions.</p>
+          </div>
+        </section>
+      </section>
+
+      <!-- TAB 2: MATCH INSPECTOR & MANUAL OVERRIDE -->
+      <section id="panel-inspector" role="tabpanel" aria-labelledby="tab-btn-inspector" class="rr-tabpanel" hidden>
+        <div class="rr-inspector-bar rr-card">
+          <div class="rr-field rr-grow">
+            <label for="inspector-select">Select Staged Item to Inspect or Override</label>
+            <select id="inspector-select" class="rr-select"></select>
+          </div>
+          <div class="rr-inspector-actions">
+            <button id="insp-preview-btn" type="button" class="rr-btn rr-btn-secondary">🎬 Preview &amp; Subtitles</button>
+            <button id="insp-consult-btn" type="button" class="rr-btn rr-btn-primary">🤖 Consult Tiered AI</button>
+            <button id="insp-tier4-btn" type="button" class="rr-btn rr-btn-secondary rr-btn-tier4" title="Run Uncapped Tier 4 Non-Destructive Deep Forensics on this item until certainty meets or exceeds threshold">🔬 Tier 4 Uncapped</button>
+            <button id="insp-promote-btn" type="button" class="rr-btn rr-btn-success">🚀 Promote Item</button>
+            <button id="insp-remove-btn" type="button" class="rr-btn rr-btn-danger">🗑️ Remove</button>
+          </div>
+        </div>
+
+        <div id="insp-collision-banner" class="rr-card rr-notice-box" hidden></div>
+
+        <div id="inspector-empty" class="rr-card rr-empty-state">
+          <p class="rr-empty-title">No staged item selected.</p>
+          <p class="rr-empty-sub">Select any staged movie or episode above (or click <strong>Inspect / Match</strong> on a row in the Queue) to examine multi-signal confidence scores, extracted dialogue windows, and 1-click TMDB manual overrides.</p>
+        </div>
+
+        <div id="inspector-content" class="rr-inspector-grid" hidden>
+          <!-- Left Column: Breakdown & Dialogue Evidence -->
+          <div class="rr-stack">
+            <section class="rr-card">
+              <div class="rr-card-header">
+                <h2 id="insp-title" class="rr-card-title">Item Summary</h2>
+                <span id="insp-badge" class="rr-pill">—</span>
+              </div>
+              <dl id="insp-meta-list" class="rr-meta-grid"></dl>
+              <h3 class="rr-subhead">Multi-Signal Confidence Breakdown</h3>
+              <div id="insp-factors" class="rr-factor-list"></div>
+            </section>
+
+            <section class="rr-card">
+              <h2 class="rr-card-title">Extracted Dialogue &amp; Sidecar Subtitle Evidence</h2>
+              <div id="insp-subs-list" class="rr-chip-row"></div>
+              <div id="insp-dialogue-windows" class="rr-dialogue-grid"></div>
+            </section>
+          </div>
+
+          <!-- Right Column: Ranked Candidates + Interactive TMDB Search & Manual Override -->
+          <div class="rr-stack">
+            <section class="rr-card">
+              <h2 class="rr-card-title">Pipeline Ranked Candidates (1-Click Match)</h2>
+              <div id="insp-ranked-list" class="rr-candidate-list"></div>
+            </section>
+
+            <section class="rr-card">
+              <h2 class="rr-card-title">TMDB Search &amp; Manual Match Override</h2>
+              <form id="tmdb-search-form" class="rr-tmdb-form">
+                <select id="tmdb-type" class="rr-select" aria-label="Media type">
+                  <option value="tv">TV Episode / Special</option>
+                  <option value="movie">Movie</option>
+                </select>
+                <input id="tmdb-query" type="text" placeholder="Show or Movie title..." required>
+                <input id="tmdb-season" type="number" min="0" max="99" value="1" placeholder="Season" aria-label="Season number (0 for Specials)">
+                <input id="tmdb-year" type="number" min="1900" max="2100" placeholder="Year (opt)" aria-label="Release year">
+                <button type="submit" class="rr-btn rr-btn-primary">Search TMDB</button>
+              </form>
+              <div id="tmdb-results" class="rr-candidate-list"></div>
+
+              <details class="rr-manual-details">
+                <summary>Direct Custom Metadata Override</summary>
+                <form id="custom-override-form" class="rr-custom-grid">
+                  <div class="rr-field">
+                    <label for="ov-type">Format</label>
+                    <select id="ov-type" class="rr-select">
+                      <option value="tv">TV Episode</option>
+                      <option value="movie">Movie</option>
+                    </select>
+                  </div>
+                  <div class="rr-field">
+                    <label for="ov-title">Show / Movie Title</label>
+                    <input id="ov-title" type="text" required>
+                  </div>
+                  <div class="rr-field">
+                    <label for="ov-year">Year</label>
+                    <input id="ov-year" type="number" min="1900" max="2100" required>
+                  </div>
+                  <div class="rr-field" id="ov-season-wrap">
+                    <label for="ov-season">Season # (0 = Specials)</label>
+                    <input id="ov-season" type="number" min="0" max="99" value="1">
+                  </div>
+                  <div class="rr-field" id="ov-ep-wrap">
+                    <label for="ov-episode">Episode #</label>
+                    <input id="ov-episode" type="number" min="1" max="999" value="1">
+                  </div>
+                  <div class="rr-field" id="ov-eptitle-wrap">
+                    <label for="ov-episode-title">Episode Title</label>
+                    <input id="ov-episode-title" type="text">
+                  </div>
+                  <div class="rr-field">
+                    <label for="ov-source-type">Source Media</label>
+                    <select id="ov-source-type" class="rr-select">
+                      <option value="BR">BR (Blu-ray)</option>
+                      <option value="DVD">DVD</option>
+                      <option value="UHD">UHD (4K)</option>
+                      <option value="WEB">WEB</option>
+                    </select>
+                  </div>
+                  <div class="rr-field">
+                    <label for="ov-edition">Edition Tag (optional)</label>
+                    <input id="ov-edition" type="text" placeholder="e.g. Director's Cut">
+                  </div>
+                  <div class="rr-custom-submit">
+                    <button type="submit" class="rr-btn rr-btn-success">🎯 Apply Custom Match &amp; Restage (100%)</button>
+                  </div>
+                </form>
+              </details>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: UNIFIED MEDIA LIBRARY & PROMOTIONS -->
+      <section id="panel-library" role="tabpanel" aria-labelledby="tab-btn-library" class="rr-tabpanel" hidden>
+        <section class="rr-card">
+          <div class="rr-card-header">
+            <div class="rr-filter-row">
+              <h2 class="rr-card-title">Media Library &amp; Promotions</h2>
+              <div id="lib-filter-pills" class="rr-seg-group" role="group" aria-label="Filter library category">
+                <button type="button" class="rr-seg-btn is-active" data-lib-filter="all">All</button>
+                <button type="button" class="rr-seg-btn" data-lib-filter="Movies">Movies</button>
+                <button type="button" class="rr-seg-btn" data-lib-filter="TV Shows">TV Shows</button>
+              </div>
+              <div id="lib-source-pills" class="rr-seg-group" role="group" aria-label="Filter library source">
+                <button type="button" class="rr-seg-btn is-active" data-lib-source="all">All Files</button>
+                <button type="button" class="rr-seg-btn" data-lib-source="promoted">Promoted by Redroom</button>
+                <button type="button" class="rr-seg-btn" data-lib-source="library">External Library</button>
+              </div>
+              <select id="lib-filter-root" class="rr-select rr-select-sm" aria-label="Filter by Library Drive or Root" title="Filter Media Library by Drive or Configured Root">
+                <option value="all">All Drives / Roots</option>
+              </select>
+              <div id="lib-view-mode" class="rr-seg-group" role="group" aria-label="Library view mode">
+                <button type="button" class="rr-seg-btn is-active" data-lib-view="flat" title="Show Individual Master MKV Files">Flat Files</button>
+                <button type="button" class="rr-seg-btn" data-lib-view="grouped" title="Group Masters by Movie or TV Series Title">Grouped by Title</button>
+              </div>
+            </div>
+            <div class="rr-header-tools">
+              <input id="lib-search" type="search" class="rr-search-input" placeholder="Search media library..." aria-label="Search media library" autocorrect="off" autocapitalize="off" spellcheck="false">
+              <button id="btn-lib-export-csv" type="button" class="rr-btn rr-btn-ghost" title="Export Library View as CSV">📥 CSV</button>
+              <button id="btn-lib-export-json" type="button" class="rr-btn rr-btn-ghost" title="Export Library View as JSON">📥 JSON</button>
+              <button id="lib-refresh-btn" type="button" class="rr-btn rr-btn-secondary"><span class="rr-btn-icon">↻</span> Refresh</button>
+            </div>
+          </div>
+
+          <!-- Library Ingestion & Update Progress Bar -->
+          <div id="lib-progress-container" class="rr-lib-progress-container" hidden aria-live="polite">
+            <div class="rr-lib-progress-status">
+              <span id="lib-progress-label" class="rr-lib-progress-label">Updating media library...</span>
+              <span id="lib-progress-pct" class="rr-lib-progress-pct">0%</span>
+            </div>
+            <div class="rr-progress-bar-track">
+              <div id="lib-progress-bar" class="rr-progress-bar-fill rr-progress-indeterminate" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+            </div>
+          </div>
+
+          <div tabindex="0" role="region" aria-labelledby="lib-table-caption" class="table-wrapper">
+            <table id="lib-table" class="rr-table rr-lib-table">
+              <caption id="lib-table-caption" class="sr-only">Media files across Processed destination and configured Media Libraries</caption>
+              <thead>
+                <tr>
+                  <th scope="col" class="rr-sortable" data-lib-sort="name" data-sort-col="name">Title &amp; Path <span class="rr-sort-ind">⇅</span></th>
+                  <th scope="col" class="rr-sortable" data-lib-sort="category" data-sort-col="category">Category <span class="rr-sort-ind">⇅</span></th>
+                  <th scope="col" class="rr-sortable" data-lib-sort="source" data-sort-col="source">Source <span class="rr-sort-ind">⇅</span></th>
+                  <th scope="col">Subtitles &amp; Rungs</th>
+                  <th scope="col" class="rr-sortable" data-lib-sort="size" data-sort-col="size">Size <span class="rr-sort-ind">⇅</span></th>
+                  <th scope="col" class="rr-sortable" data-lib-sort="status" data-sort-col="status">Integrity (CRC32) <span class="rr-sort-ind">⇅</span></th>
+                  <th scope="col" class="rr-sortable" data-lib-sort="date" data-sort-col="date">Added / Promoted <span class="rr-sort-ind">⇅</span></th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="lib-tbody"></tbody>
+            </table>
+          </div>
+          <div id="lib-pagination-bar" class="rr-pagination-bar">
+            <div class="rr-pagination-left">
+              <button id="lib-page-prev" type="button" class="rr-btn rr-btn-secondary rr-btn-sm" disabled>◀ Prev</button>
+              <span id="lib-page-info" class="rr-muted">Page 1 of 1 (0 items)</span>
+              <button id="lib-page-next" type="button" class="rr-btn rr-btn-secondary rr-btn-sm" disabled>Next ▶</button>
+            </div>
+            <div class="rr-pagination-right">
+              <label for="lib-page-limit" class="rr-muted">Rows per page:</label>
+              <select id="lib-page-limit" class="rr-select rr-select-sm" aria-label="Rows per page">
+                <option value="50">50</option>
+                <option value="100" selected>100</option>
+                <option value="250">250</option>
+              </select>
+            </div>
+          </div>
+          <div id="lib-empty" class="rr-empty-state" hidden>
+            <p class="rr-empty-title">No media files found matching the current filters.</p>
+          </div>
+        </section>
+
+        <!-- Below-the-fold deferred Plex Naming & Sidecar Reference Card -->
+        <section class="rr-card heavy-section-deferred">
+          <h2 class="rr-card-title">Canonical Plex Naming &amp; Subtitle Suite Reference</h2>
+          <div class="rr-ref-grid">
+            <div>
+              <strong>Movies (&lt;Edition&gt; Subfolders)</strong>
+              <code>Movies\Title (Year)\BR\Title (Year) - BR (Original) {edition-BR}.mkv</code>
+            </div>
+            <div>
+              <strong>TV Episodes &amp; Specials (&lt;Edition&gt; Subfolders)</strong>
+              <code>TV Shows\Show (Year)\Season XX\Show (Year) - SXXEYY\DVD\Show (Year) - SXXEYY - Title - DVD (Original).mkv</code>
+            </div>
+            <div>
+              <strong>Verified Sidecar Suite &amp; Extras</strong>
+              <code>Master.srt (SDH) • Regular.srt • Forced.srt • Translation.srt • Commentary.srt • Auto.srt • Extras\</code>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <!-- TAB 3B: SCHEDULES & DEFERRAL -->
+      <section id="panel-schedules" role="tabpanel" aria-labelledby="tab-btn-schedules" class="rr-tabpanel" hidden>
+        <section class="rr-card">
+          <div class="rr-card-header">
+            <div>
+              <h2 class="rr-card-title">📅 Scheduled Jobs &amp; Smart Load Deferral</h2>
+              <p class="rr-muted">Configure automated Daily, Weekly, or Periodic scan &amp; maintenance schedules with catch-up (<code>RunIfMissed</code>), per-job task priority, and automatic heavy-load deferral.</p>
+            </div>
+            <div class="rr-header-tools">
+              <span id="sched-status-pill" class="rr-pill rr-pill-ok">ACTIVE</span>
+              <button id="btn-sched-defer-60" type="button" class="rr-btn rr-btn-secondary">⏸ Defer 1 Hour</button>
+              <button id="btn-sched-resume" type="button" class="rr-btn rr-btn-primary">▶ Clear Deferral</button>
+            </div>
+          </div>
+          <div id="sched-load-guard-bar" class="rr-notice-box" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px;">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:12px;">
+              <label class="rr-check-chip" for="sched-auto-defer-chk" title="Automatically hold due schedules when host CPU is under heavy load, a fullscreen game/app is running, or Redroom is actively processing">
+                <input id="sched-auto-defer-chk" type="checkbox" checked>
+                <span>🛡️ Auto-Defer on Heavy System Load</span>
+              </label>
+              <label for="sched-cpu-thresh" class="rr-opt-label">CPU Threshold (%):</label>
+              <input id="sched-cpu-thresh" type="number" min="30" max="95" step="5" value="65" class="rr-input rr-input-sm" style="width:72px;" title="Auto-defer scheduled jobs when host CPU utilization meets or exceeds this percentage">
+              <label class="rr-check-chip" for="sched-fullscreen-chk" title="Auto-defer scheduled jobs when Windows reports a Fullscreen D3D Game or Presentation active">
+                <input id="sched-fullscreen-chk" type="checkbox" checked>
+                <span>🎮 Fullscreen / D3D Game Guard</span>
+              </label>
+            </div>
+            <span id="sched-load-summary" class="rr-muted" style="font-size:0.82rem;">Load Guard: Idle</span>
+          </div>
+          <div id="schedules-list" class="rr-health-list"></div>
+        </section>
+      </section>
+
+      <!-- TAB 4: REMOTE & PWA -->
+      <section id="panel-remote" role="tabpanel" aria-labelledby="tab-btn-remote" class="rr-tabpanel" hidden>
+        <div class="rr-two-col">
+          <section class="rr-card">
+            <div class="rr-card-header">
+              <h2 class="rr-card-title">Network Endpoints &amp; Mobile Pairing</h2>
+              <button id="refresh-remote-btn" type="button" class="rr-btn rr-btn-ghost">↻ Refresh</button>
+            </div>
+            <p class="rr-muted">Monitor OCR/ASR queues, inspect dialogue matches, and promote verified rips remotely from your phone, tablet, or laptop over Wi-Fi LAN or Tailscale.</p>
+            <div id="remote-url-list" class="rr-url-list"></div>
+
+            <div class="rr-qr-box">
+              <div id="remote-qr-svg" class="rr-qr-svg-wrap" aria-live="polite"></div>
+              <div class="rr-qr-meta">
+                <strong>Camera Scan Pairing</strong>
+                <p class="rr-muted">Point your phone camera at this QR code to open the selected Redroom endpoint directly.</p>
+                <code id="remote-qr-url" class="rr-code-pill">http://127.0.0.1:5180</code>
+              </div>
+            </div>
+          </section>
+
+          <div class="rr-stack">
+            <section class="rr-card">
+              <div class="rr-card-header">
+                <h2 class="rr-card-title">Tailscale Serve HTTPS PWA</h2>
+                <span id="ts-status-pill" class="rr-pill">CHECKING</span>
+              </div>
+              <p class="rr-muted">Provisions an encrypted <code>https://*.ts.net:8580</code> certificate on your private tailnet so iOS Safari and Android Chrome unlock full standalone WebAPK installation.</p>
+              <div id="ts-detail-box" class="rr-notice-box"></div>
+              <div class="rr-btn-row">
+                <button id="ts-enable-btn" type="button" class="rr-btn rr-btn-primary">Enable Tailscale HTTPS</button>
+                <button id="ts-disable-btn" type="button" class="rr-btn rr-btn-secondary">Disable HTTPS Route</button>
+              </div>
+            </section>
+
+            <section class="rr-card">
+              <div class="rr-card-header">
+                <h2 class="rr-card-title">Tiered Remote Authentication</h2>
+                <span id="pin-status-pill" class="rr-pill">OPEN LAN</span>
+              </div>
+              <p class="rr-muted">Localhost (<code>127.0.0.1</code>) auto-authenticates seamlessly. Set an Admin PIN/Password below to require a 30-day signed session cookie on remote devices.</p>
+
+              <form id="pin-setup-form" class="rr-input-group">
+                <input id="new-pin-input" type="password" minlength="4" autocomplete="new-password" placeholder="Set new Admin PIN / Password (min 4 chars)">
+                <button type="submit" class="rr-btn rr-btn-primary">Save PIN</button>
+                <button id="clear-pin-btn" type="button" class="rr-btn rr-btn-ghost">Clear PIN</button>
+              </form>
+
+              <div class="rr-token-box">
+                <label for="api-token-display">API Token (<code>X-Redroom-Token</code> / Bearer)</label>
+                <div class="rr-input-group">
+                  <input id="api-token-display" type="password" readonly value="">
+                  <button id="toggle-token-vis-btn" type="button" class="rr-btn rr-btn-ghost">Show</button>
+                  <button id="copy-token-btn" type="button" class="rr-btn rr-btn-secondary">Copy</button>
+                  <button id="rotate-token-btn" type="button" class="rr-btn rr-btn-ghost">Rotate</button>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4B: SYSTEM DOCTOR & BACKUPS -->
+      <section id="panel-doctor" role="tabpanel" aria-labelledby="tab-btn-doctor" class="rr-tabpanel" hidden>
+        <section class="rr-card">
+          <div class="rr-card-header">
+            <div>
+              <h2 class="rr-card-title">🩺 System Doctor, Backups &amp; Diagnostic Bundle</h2>
+              <p class="rr-muted">Verify external media toolchain binaries, directory read/write permissions, and create one-click state archives or sanitized diagnostic bundles.</p>
+            </div>
+            <div class="rr-header-tools">
+              <button id="btn-run-doctor" type="button" class="rr-btn rr-btn-primary">🩺 Run System Doctor</button>
+              <button id="btn-backup-now" type="button" class="rr-btn rr-btn-secondary">📦 Backup State (.7z)</button>
+              <a id="btn-export-diag" href="/api/v1/system/diagnostic-bundle" download class="rr-btn rr-btn-ghost">📥 Diagnostic Bundle (.zip)</a>
+            </div>
+          </div>
+          <div id="doctor-summary-banner" class="rr-notice-box">Click <strong>Run System Doctor</strong> to verify all media binaries and directory permissions.</div>
+          <div id="doctor-checks-list" class="rr-health-list"></div>
+        </section>
+      </section>
+
+      <!-- TAB 5: SETTINGS & TOOLS -->
+      <section id="panel-settings" role="tabpanel" aria-labelledby="tab-btn-settings" class="rr-tabpanel" hidden>
+        <div class="rr-two-col">
+          <section class="rr-card">
+            <h2 class="rr-card-title">Toolchain &amp; Metadata Health Diagnostics</h2>
+            <div id="tools-health-list" class="rr-health-list"></div>
+
+            <details id="forensic-registry-details" class="rr-manual-details rr-forensic-details" open>
+              <summary>🔬 Tier 4 Sandboxed Forensic Toolchain &amp; Pathed Binaries</summary>
+              <div class="rr-forensic-body">
+                <p class="rr-field-hint">
+                  Before any Tier 4 investigation launches, Redroom pre-initializes an isolated forensic sandbox (<code>scratch_dir\ai_forensic_sandbox_*</code>) where the model can freely create, read, edit, delete, and run Python analysis scripts strictly inside the sandbox. Outside the sandbox, it can execute <strong>only</strong> the pathed, allowlisted media binaries below (<code>shell=False</code>, read-only source MKVs, outputs confined to sandbox; OS shells &amp; in-place mutators are hard-blocked).
+                </p>
+                <div id="forensic-tools-registry-list" class="rr-forensic-list" aria-live="polite"></div>
+
+                <form id="add-forensic-tool-form" class="rr-forensic-add-form" action="/api/v1/config" method="POST" novalidate>
+                  <div class="rr-forensic-add-title">Register Additional Pathed Media Binary</div>
+                  <div class="rr-settings-grid">
+                    <div class="rr-field">
+                      <label for="new-tool-id">Tool Key <span aria-hidden="true">*</span></label>
+                      <input id="new-tool-id" name="tool_id" type="text" required pattern="[a-z0-9][a-z0-9_\-]{0,31}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="new-tool-id-err" placeholder="e.g. mediainfo or dovi_tool">
+                      <span id="new-tool-id-err" class="rr-field-error" role="alert" hidden>⚠️ Enter a lowercase tool key (letters, numbers, _ or -, max 32 chars).</span>
+                    </div>
+                    <div class="rr-field">
+                      <label for="new-tool-path">Executable Path or Binary <span aria-hidden="true">*</span></label>
+                      <input id="new-tool-path" name="tool_path" type="text" required autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="new-tool-path-err" placeholder="C:\Program Files\MediaInfo\MediaInfo.exe">
+                      <span id="new-tool-path-err" class="rr-field-error" role="alert" hidden>⚠️ Provide a path or executable name for this media tool.</span>
+                    </div>
+                  </div>
+                  <div class="rr-custom-submit">
+                    <button id="add-forensic-tool-btn" type="submit" class="rr-btn rr-btn-secondary rr-btn-sm">➕ Add Pathed Tool</button>
+                  </div>
+                </form>
+              </div>
+            </details>
+          </section>
+
+          <div class="rr-stack">
+            <section class="rr-card">
+              <h2 class="rr-card-title">Interface Appearance &amp; Density</h2>
+              <div class="rr-settings-grid">
+                <div class="rr-field">
+                  <label for="ui-density-select">UI Density</label>
+                  <select id="ui-density-select" class="rr-select">
+                    <option value="compact">Compact (High-Density Desktop)</option>
+                    <option value="comfortable">Comfortable</option>
+                    <option value="touch">Touch (Tablet / Mobile)</option>
+                  </select>
+                </div>
+
+                <div class="rr-field">
+                  <label for="color-scheme-select">Color Scheme</label>
+                  <select id="color-scheme-select" class="rr-select">
+                    <option id="scheme-opt-system" value="system">System</option>
+                    <option value="dark">Dark (Darkroom Navy &amp; Crimson)</option>
+                    <option value="light">Light</option>
+                  </select>
+                </div>
+              </div>
+            </section>
+
+            <section class="rr-card">
+              <h2 class="rr-card-title">Watchdog, Tolerances, Antigravity Runtime &amp; API Keys</h2>
+              <div id="ai-runtime-summary" class="rr-notice-box" role="status" aria-live="polite">Checking Antigravity SDK harness &amp; AI credentials...</div>
+              <form id="advanced-settings-form" action="/api/v1/config" method="POST" class="rr-settings-grid">
+                <div class="rr-field">
+                  <label for="set-stall-timeout">Liveness Watchdog Timeout (s)</label>
+                  <input id="set-stall-timeout" name="stall_timeout_seconds" type="number" min="15" max="1800" step="5">
+                </div>
+                <div class="rr-field">
+                  <label for="set-stability-sec">Watcher Write Stability (s)</label>
+                  <input id="set-stability-sec" name="file_stability_seconds" type="number" min="5" max="600" step="5">
+                </div>
+                <div class="rr-field">
+                  <label for="set-movie-tol">Movie Runtime Tolerance (%)</label>
+                  <input id="set-movie-tol" name="movie_runtime_tolerance_pct" type="number" min="2" max="50" step="1">
+                </div>
+                <div class="rr-field">
+                  <label for="set-tv-tol">TV Runtime Tolerance (%)</label>
+                  <input id="set-tv-tol" name="tv_runtime_tolerance_pct" type="number" min="2" max="50" step="1">
+                </div>
+                <div class="rr-field rr-field-span-full">
+                  <label for="set-process-priority">Default Spawned Task Priority (FFmpeg / MKVToolNix / Subtitle Edit / Whisper ASR)</label>
+                  <select id="set-process-priority" name="process_priority_name" class="rr-select">
+                    <option value="high">High (Fastest Pipeline Execution)</option>
+                    <option value="above_normal">Above Normal</option>
+                    <option value="normal">Normal (Standard Desktop Priority)</option>
+                    <option value="below_normal">Below Normal (Background Friendly)</option>
+                    <option value="low">Low / Idle (Yields to All Foreground Work)</option>
+                  </select>
+                </div>
+                <div class="rr-field">
+                  <label for="set-multipart-mode">Multi-Part Media Handling (<code>pt1</code>, <code>pt2</code>...)</label>
+                  <select id="set-multipart-mode" name="multipart_handling_mode" class="rr-select">
+                    <option value="merge">Merge pt1+pt2 Losslessly (Default)</option>
+                    <option value="keep_ptx">Keep Separate * - * ptX.mkv Files</option>
+                  </select>
+                </div>
+                <div class="rr-field">
+                  <label for="set-subtitle-delivery-mode">Subtitle Delivery Mode (<code>.mkv</code> Injection + Sidecars)</label>
+                  <select id="set-subtitle-delivery-mode" name="subtitle_delivery_mode" class="rr-select">
+                    <option value="both">Both: Inject .srt into .mkv + Write Sidecars (Default)</option>
+                    <option value="sidecar_only">Sidecar .srt Files Only</option>
+                    <option value="inject_only">Inject .srt into .mkv Only</option>
+                  </select>
+                </div>
+                <div class="rr-field rr-field-span-full">
+                  <label for="set-tv-ordering-source">TV Episode Ordering Source (Canonical TheTVDB Aired vs. TMDB)</label>
+                  <select id="set-tv-ordering-source" name="tv_episode_ordering_source" class="rr-select">
+                    <option value="tvdb_aired">TheTVDB (Aired Order — Default)</option>
+                    <option value="tmdb">TMDB (Default Season Order)</option>
+                  </select>
+                </div>
+                <div class="rr-field rr-field-span-full">
+                  <label for="cfg-media-libraries">Multi-Library Master Directories (one path per line; scans for duplicate masters &amp; editions across drives)</label>
+                  <textarea id="cfg-media-libraries" name="media_libraries" rows="3" spellcheck="false" autocomplete="off" placeholder="D:\Media\Processed&#10;G:\Plex\Movies&#10;H:\Archive\Master"></textarea>
+                  <span class="rr-field-hint">Destination (Processed) is always included automatically. Add additional NAS/archive library roots here so Redroom detects existing Movie/TV masters and prompts for Keep Both (multi-edition coexistence) or Replace (purge old MKV + companion .mp4 transcode + stale .srt sidecars).</span>
+                </div>
+                <div class="rr-field rr-field-span-full">
+                  <label for="set-tmdb-key">TMDB API Key (leave blank to keep current)</label>
+                  <input id="set-tmdb-key" name="tmdb_api_key" type="password" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="tmdb-key-help" placeholder="Configured">
+                  <span id="tmdb-key-help" class="rr-field-hint">Used for Movie, TV Season, Specials &amp; DVD/Production Episode Group catalog queries.</span>
+                </div>
+                <div class="rr-field rr-field-span-full">
+                  <label for="set-gemini-key">Gemini API Key (Powers Antigravity SDK Tier 1–4 &amp; Folder Solver)</label>
+                  <div class="rr-input-group">
+                    <input id="set-gemini-key" name="gemini_api_key" type="password" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="gemini-key-help" placeholder="Paste Gemini API Key (or set GEMINI_API_KEY in .env)">
+                    <button id="toggle-gemini-vis-btn" type="button" class="rr-btn rr-btn-ghost" aria-pressed="false" aria-label="Show Gemini API Key">Show</button>
+                    <button id="clear-gemini-key-btn" type="button" class="rr-btn rr-btn-ghost" title="Clear saved Gemini API key from Redroom config">Clear</button>
+                  </div>
+                  <span id="gemini-key-help" class="rr-field-hint">Authenticates the installed <code>google-antigravity</code> Go harness (<code>localharness.exe</code>) for full Tier 2–4 web search, vision frame OCR, contact sheets, multi-track commentary ASR, MakeMKV forensics, subagents &amp; folder solving. Free/paid keys: <a href="https://aistudio.google.com/app/api-keys" target="_blank" rel="noopener">Google AI Studio</a>.</span>
+                </div>
+                <div class="rr-field rr-field-span-full">
+                  <label class="rr-check-chip rr-tier4-chip" for="set-tier4-auto">
+                    <input id="set-tier4-auto" name="enable_tier4_auto" type="checkbox" aria-describedby="set-tier4-help">
+                    <span>🔬 Enable Automatic Tier 4 (Uncapped Sandboxed Deep Forensics)</span>
+                  </label>
+                  <span id="set-tier4-help" class="rr-field-hint">Optional toggle (OFF by default to conserve tokens). When ON, any holdout item still below your target certainty threshold after Tiers 1–3 automatically escalates into an uncapped, persistent multi-turn Tier 4 forensic loop inside a pre-initialized isolated sandbox (zero token/tool/wall-clock caps, 80k auto-compaction, 20 forensic + sandbox CRUD/Python/pathed-media tools + subagents) until it meets or exceeds threshold. Manual <strong>🔬 Tier 4 Deep Scan</strong> &amp; <strong>🔬 Tier 4 Uncapped</strong> buttons work anytime regardless of this toggle.</span>
+                </div>
+                <div class="rr-field rr-field-span-full">
+                  <div class="rr-options-bar">
+                    <label class="rr-check-chip" for="set-write-hash-sidecars" title="Write a Housekeeping-compatible .mkv.hash CRC32 sidecar next to every promoted MKV so sister apps never re-hash multi-GB files">
+                      <input id="set-write-hash-sidecars" name="write_hash_sidecars_on_promote" type="checkbox" checked>
+                      <span>🛡️ Emit .mkv.hash CRC32 Sidecars on Promote</span>
+                    </label>
+                    <label class="rr-check-chip" for="set-auto-align-sisters" title="Automatically align shared media library coexistence settings with Housekeeping (snapshots config before any change)">
+                      <input id="set-auto-align-sisters" name="auto_align_with_sister_apps" type="checkbox">
+                      <span>🤝 Auto-Align Shared Library Settings with Sister Apps</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="rr-field">
+                  <label for="set-local-openai-url">Zero-Key Local OpenAI / Ollama URL (optional)</label>
+                  <input id="set-local-openai-url" name="ai_local_openai_url" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="local-openai-help" placeholder="http://127.0.0.1:11434/v1">
+                  <span id="local-openai-help" class="rr-field-hint">Optional local OpenAI-compatible endpoint when no Gemini API key is set.</span>
+                </div>
+                <div class="rr-field">
+                  <label for="set-local-model-name">Local LLM Model Name (optional)</label>
+                  <input id="set-local-model-name" name="ai_local_model_name" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="gemma3">
+                </div>
+                <div class="rr-field rr-field-span-full">
+                  <label for="set-agy-cli-path">Custom Standalone <code>agy</code> CLI Path (optional)</label>
+                  <input id="set-agy-cli-path" name="antigravity_cli_path" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="agy-cli-help" placeholder="Leave blank for automatic SDK localharness.exe / PATH discovery">
+                  <span id="agy-cli-help" class="rr-field-hint">Optional path to a headless <code>agy</code> CLI binary (GUI <code>Antigravity.exe</code> is automatically excluded so background probes never spawn IDE windows).</span>
+                </div>
+                <div class="rr-custom-submit">
+                  <button id="test-ai-btn" type="button" class="rr-btn rr-btn-secondary">🧪 Test AI Connection</button>
+                  <button id="save-settings-btn" type="submit" class="rr-btn rr-btn-primary">💾 Save Engine Settings</button>
+                </div>
+              </form>
+            </section>
+
+            <section class="rr-card heavy-section-deferred">
+              <h2 class="rr-card-title">🔔 Notifications (Windows Tray Toast &amp; Discord Webhook)</h2>
+              <form id="notifications-form" class="rr-settings-grid">
+                <div class="rr-field">
+                  <label for="notif-machine-name">Host / Machine Name</label>
+                  <input id="notif-machine-name" type="text" placeholder="Redroom-Studio">
+                </div>
+                <div class="rr-field">
+                  <label for="notif-discord-webhook">Discord Webhook URL (optional)</label>
+                  <input id="notif-discord-webhook" type="url" placeholder="https://discord.com/api/webhooks/...">
+                </div>
+                <div class="rr-field rr-field-span-full">
+                  <div class="rr-options-bar">
+                    <label class="rr-check-chip"><input id="notif-tray-toast" type="checkbox" checked><span>Windows Tray Balloon Toasts</span></label>
+                    <label class="rr-check-chip"><input id="notif-on-start" type="checkbox"><span>Notify on Batch Start</span></label>
+                    <label class="rr-check-chip"><input id="notif-on-finish" type="checkbox" checked><span>Notify on Completion</span></label>
+                    <label class="rr-check-chip"><input id="notif-on-error" type="checkbox" checked><span>Notify on Error / Rollback</span></label>
+                  </div>
+                </div>
+                <div class="rr-custom-submit">
+                  <button id="btn-test-notification" type="button" class="rr-btn rr-btn-secondary">🔔 Send Test Notification</button>
+                  <button id="btn-save-notifications" type="submit" class="rr-btn rr-btn-primary">💾 Save Notification Settings</button>
+                </div>
+              </form>
+            </section>
+
+            <section class="rr-card heavy-section-deferred">
+              <div class="rr-card-header">
+                <h2 class="rr-card-title">⏪ Config History (20 Snapshots) &amp; Import/Export</h2>
+                <div class="rr-header-tools">
+                  <a href="/api/v1/config/export?format=json" download class="rr-btn rr-btn-ghost rr-btn-sm">📥 Export JSON</a>
+                  <a href="/api/v1/config/export?format=yaml" download class="rr-btn rr-btn-ghost rr-btn-sm">📥 Export YAML</a>
+                  <button id="btn-refresh-snapshots" type="button" class="rr-btn rr-btn-ghost rr-btn-sm">↻ Refresh</button>
+                </div>
+              </div>
+              <div id="config-snapshots-list" class="rr-health-list"></div>
+            </section>
+
+            <section class="rr-card heavy-section-deferred">
+              <h2 class="rr-card-title">Daemon Lifecycle &amp; Scratch Maintenance</h2>
+              <div class="rr-lifecycle-row">
+                <label class="rr-check-chip">
+                  <input id="autostart-toggle" type="checkbox">
+                  <span>Start Redroom Tray Daemon on Windows Login</span>
+                </label>
+              </div>
+              <div class="rr-btn-row">
+                <button id="clean-dryrun-btn" type="button" class="rr-btn rr-btn-secondary">🔍 Preview Temp Cleanup</button>
+                <button id="clean-exec-btn" type="button" class="rr-btn rr-btn-primary">🧹 Clean Temp Files Now</button>
+                <button id="shutdown-engine-btn" type="button" class="rr-btn rr-btn-danger">⏻ Shut Down Redroom Engine</button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Single Canonical Docked Resizable Bottom Terminal (Ctrl+`) -->
+    <aside id="terminal-drawer" class="rr-terminal-surface rr-terminal-drawer" aria-label="Global Terminal Drawer">
+      <div id="drawer-resize-handle" class="rr-term-resizer rr-term-resizer-top" role="separator" aria-orientation="horizontal" aria-label="Drag to resize Global Engine Terminal Drawer (Double-click to reset to M)" title="Drag top edge vertically to resize terminal (Double-click to reset to M)" tabindex="0"></div>
+      <div class="rr-term-header">
+        <div class="rr-term-title-group">
+          <span class="rr-term-prompt">&gt;_</span>
+          <strong>Real-Time Engine Terminal</strong>
+          <span class="rr-term-hint">Ctrl+`</span>
+          <span id="drawer-log-count" class="rr-term-count">0 lines</span>
+          <span id="drawer-activity-pill" class="rr-term-activity" data-busy="false">IDLE • WATCHER OFF</span>
+        </div>
+        <div class="rr-term-actions">
+          <button id="term-stop-current-btn" type="button" class="rr-term-btn" title="Stop Current Active Scan or Consultation">⏹ Stop Current Job</button>
+          <button id="term-stop-all-btn" type="button" class="rr-term-btn" title="Emergency Stop All Active Jobs and Subprocesses">⏹ Stop All Jobs</button>
+          <div class="rr-term-size-group" role="group" aria-label="Terminal height presets">
+            <button type="button" class="rr-term-btn" data-drawer-size="s" title="Small Terminal Height (25% Viewport)">S</button>
+            <button type="button" class="rr-term-btn is-active" data-drawer-size="m" title="Medium Terminal Height (40% Viewport)">M</button>
+            <button type="button" class="rr-term-btn" data-drawer-size="l" title="Large Terminal Height (60% Viewport)">L</button>
+          </div>
+          <button id="btn-toggle-term-filters" type="button" class="rr-term-btn" aria-expanded="false" aria-controls="term-filters-bar" title="Toggle Terminal Filters, Verbosity &amp; Search">⚙ Filters</button>
+          <button id="drawer-open-logs-btn" type="button" class="rr-term-btn" title="Open persistent logs directory">📁 Open Logs</button>
+          <button id="drawer-copy-logs-btn" type="button" class="rr-term-btn" title="Copy Visible Terminal Lines">Copy</button>
+          <button id="drawer-clear-logs-btn" type="button" class="rr-term-btn" title="Clear Terminal View">Clear View</button>
+          <button id="drawer-close-btn" type="button" class="rr-term-btn" title="Collapse Docked Terminal [Ctrl+`]">✕ Close</button>
+        </div>
+      </div>
+      <div id="term-filters-bar" class="rr-term-filters-bar" hidden>
+        <div class="rr-term-filter-group">
+          <label for="term-verbosity-select">Verbosity:</label>
+          <select id="term-verbosity-select" class="rr-term-select" aria-label="Terminal verbosity">
+            <option value="quiet">Quiet (Errors &amp; Warnings)</option>
+            <option value="normal" selected>Normal</option>
+            <option value="verbose">Verbose</option>
+            <option value="trace">Trace (All Events)</option>
+          </select>
+        </div>
+        <div class="rr-term-filter-group">
+          <label for="drawer-log-level">Level:</label>
+          <select id="drawer-log-level" class="rr-term-select" aria-label="Filter drawer log level">
+            <option value="ALL">All Levels</option>
+            <option value="OK">Verified / OK</option>
+            <option value="WARN">Warnings</option>
+            <option value="ERROR">Errors</option>
+          </select>
+        </div>
+        <div class="rr-term-filter-group">
+          <label for="term-history-limit">History:</label>
+          <select id="term-history-limit" class="rr-term-select" aria-label="Terminal history line limit">
+            <option value="100">100 lines</option>
+            <option value="250" selected>250 lines</option>
+            <option value="500">500 lines</option>
+            <option value="1000">1000 lines</option>
+          </select>
+        </div>
+        <input id="drawer-log-search" type="search" class="rr-term-search-input" placeholder="Filter terminal output..." aria-label="Filter terminal output">
+        <label class="rr-term-filter-group"><input id="drawer-wrap-toggle" type="checkbox" checked><span>Wrap lines</span></label>
+        <label class="rr-term-filter-group"><input id="drawer-autoscroll-toggle" type="checkbox" checked><span>Auto-scroll</span></label>
+      </div>
+      <div id="drawer-terminal-body" class="rr-term-body" tabindex="0" role="log" aria-live="off"></div>
+    </aside>
+
+    <!-- Footer Telemetry Bar -->
+    <footer class="rr-footer">
+      <div class="rr-footer-left">
+        <span id="footer-status">Redroom Engine Ready</span>
+        <span class="rr-sep">•</span>
+        <span id="footer-save-state">All settings saved</span>
+      </div>
+      <div class="rr-footer-right">
+        <span id="footer-session">Session: 0 promoted (0.00 GB)</span>
+        <span class="rr-sep">•</span>
+        <span>Port :5180</span>
+      </div>
+    </footer>
+    </div><!-- /.rr-content-column -->
+
+    <!-- Mobile Responsive Bottom Navigation Bar (<= 820px width or <= 480px height) -->
+    <nav id="mobile-bottom-nav" class="rr-bottom-nav" aria-label="Mobile Workspace Navigation">
+      <button type="button" class="rr-bottom-nav-btn is-active" data-mobile-tab="dashboard">
+        <span class="rr-bottom-nav-icon">🎬</span>
+        <span class="rr-bottom-nav-label">Queue</span>
+      </button>
+      <button type="button" class="rr-bottom-nav-btn" data-mobile-tab="inspector">
+        <span class="rr-bottom-nav-icon">🔍</span>
+        <span class="rr-bottom-nav-label">Inspect</span>
+      </button>
+      <button type="button" class="rr-bottom-nav-btn" data-mobile-tab="library">
+        <span class="rr-bottom-nav-icon">📚</span>
+        <span class="rr-bottom-nav-label">Library</span>
+      </button>
+      <button type="button" class="rr-bottom-nav-btn" data-mobile-tab="schedules">
+        <span class="rr-bottom-nav-icon">📅</span>
+        <span class="rr-bottom-nav-label">Schedules</span>
+      </button>
+      <button type="button" class="rr-bottom-nav-btn" data-mobile-tab="remote">
+        <span class="rr-bottom-nav-icon">📱</span>
+        <span class="rr-bottom-nav-label">Remote</span>
+      </button>
+      <button type="button" class="rr-bottom-nav-btn" data-mobile-tab="doctor">
+        <span class="rr-bottom-nav-icon">🩺</span>
+        <span class="rr-bottom-nav-label">Doctor</span>
+      </button>
+      <button type="button" class="rr-bottom-nav-btn" data-mobile-tab="settings">
+        <span class="rr-bottom-nav-icon">⚙️</span>
+        <span class="rr-bottom-nav-label">Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Toast Notification Region -->
+  <div id="toast-stack" class="rr-toast-stack" aria-live="polite"></div>
+
+  <!-- NATIVE MODAL 1: Remote / Server Folder Picker (Light-Dismiss enabled) -->
+  <dialog id="folder-picker-dialog" closedby="any" aria-labelledby="fp-dialog-title">
+    <div class="rr-dialog-inner">
+      <div class="rr-dialog-header">
+        <h2 id="fp-dialog-title">Select Server Directory</h2>
+        <form method="dialog">
+          <button type="submit" value="cancel" class="rr-btn rr-btn-ghost" aria-label="Close folder picker">✕</button>
+        </form>
+      </div>
+      <div class="rr-fp-bar">
+        <button id="fp-roots-btn" type="button" class="rr-btn rr-btn-ghost">🖴 Drives</button>
+        <button id="fp-up-btn" type="button" class="rr-btn rr-btn-ghost">⬆ Up</button>
+        <input id="fp-current-path" type="text" spellcheck="false" placeholder="Drive roots">
+        <button id="fp-go-btn" type="button" class="rr-btn rr-btn-secondary">Go</button>
+      </div>
+      <div id="fp-entries" class="rr-fp-list" tabindex="0"></div>
+      <form method="dialog" class="rr-dialog-footer">
+        <button type="submit" value="cancel" class="rr-btn rr-btn-ghost" autofocus>Cancel</button>
+        <button type="submit" value="select" id="fp-select-btn" class="rr-btn rr-btn-primary">Use This Folder</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- NATIVE MODAL 2: Destructive / Action Confirmation (Light-Dismiss enabled, autofocus on Cancel) -->
+  <dialog id="confirm-action-dialog" closedby="any" aria-labelledby="confirm-dialog-title">
+    <div class="rr-dialog-inner rr-dialog-narrow">
+      <h2 id="confirm-dialog-title">Confirm Action</h2>
+      <p id="confirm-dialog-body" class="rr-muted"></p>
+      <label id="confirm-extra-wrap" class="rr-check-chip" hidden>
+        <input id="confirm-extra-check" type="checkbox">
+        <span id="confirm-extra-label">Also permanently delete raw source MKV rip</span>
+      </label>
+      <form method="dialog" class="rr-dialog-footer">
+        <button type="submit" value="cancel" class="rr-btn rr-btn-secondary" autofocus>Cancel</button>
+        <button type="submit" value="confirm" id="confirm-ok-btn" class="rr-btn rr-btn-danger">Confirm</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- NATIVE MODAL 3: PWA Install Guidance (Light-Dismiss enabled) -->
+  <dialog id="pwa-help-dialog" closedby="any" aria-labelledby="pwa-dialog-title">
+    <div class="rr-dialog-inner rr-dialog-narrow">
+      <div class="rr-dialog-header">
+        <h2 id="pwa-dialog-title">Install Redroom as an App</h2>
+        <form method="dialog">
+          <button type="submit" value="close" class="rr-btn rr-btn-ghost" aria-label="Close">✕</button>
+        </form>
+      </div>
+      <div class="rr-prose">
+        <p><strong>Windows Desktop:</strong> Launch via the Start Menu / Desktop shortcut or <code>Launch.bat</code> for a chromeless app window backed by the system tray icon (0 MB browser RAM when closed).</p>
+        <p><strong>Android Chrome:</strong> Open Redroom via <strong>Tailscale Serve HTTPS</strong> (see <em>Remote &amp; PWA</em> tab) and tap <strong>Install App</strong> from the browser menu.</p>
+        <p><strong>iPhone / iPad Safari:</strong> Open the Redroom URL in Safari, tap <strong>Share</strong>, and choose <strong>Add to Home Screen</strong>.</p>
+      </div>
+      <form method="dialog" class="rr-dialog-footer">
+        <button type="submit" value="close" class="rr-btn rr-btn-primary" autofocus>Got It</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- NATIVE MODAL 4: Remote PIN Authentication Gate (closedby="none" security lock) -->
+  <dialog id="pin-unlock-dialog" closedby="none" aria-labelledby="pin-dialog-title">
+    <div class="rr-dialog-inner rr-dialog-narrow">
+      <h2 id="pin-dialog-title">🔐 Redroom Remote Unlock</h2>
+      <p class="rr-muted">Enter your Redroom Admin PIN/Password or API Token to authorize this remote device for 30 days.</p>
+      <form id="pin-unlock-form" class="rr-stack">
+        <input id="unlock-pin-field" type="password" autocomplete="current-password" placeholder="Admin PIN / Password or API Token" required autofocus>
+        <p id="unlock-error-msg" class="rr-error-text" hidden></p>
+        <button type="submit" class="rr-btn rr-btn-primary">Unlock Redroom</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- NATIVE MODAL 5: Built-In Media & Auto-Subtitle Viewer + Device Player Launcher (Light-Dismiss enabled) -->
+  <dialog id="media-viewer-dialog" class="rr-dialog-viewer" closedby="any" aria-labelledby="viewer-dialog-title">
+    <div class="rr-dialog-inner rr-viewer-inner">
+      <div class="rr-dialog-header rr-viewer-header">
+        <div class="rr-viewer-title-wrap">
+          <h2 id="viewer-dialog-title">Media Preview</h2>
+          <span id="viewer-tech-pill" class="rr-pill">Loading...</span>
+        </div>
+        <form method="dialog">
+          <button type="submit" value="close" class="rr-btn rr-btn-ghost" aria-label="Close media viewer" autofocus>✕</button>
+        </form>
+      </div>
+
+      <!-- Variant, Audio Track & Auto-Imported Sidecar Subtitle Selector Bar -->
+      <div class="rr-viewer-toolbar">
+        <div id="viewer-variant-wrap" class="rr-opt-group" hidden>
+          <label for="viewer-variant-select" class="rr-opt-label">Source:</label>
+          <select id="viewer-variant-select" class="rr-select"></select>
+        </div>
+
+        <div id="viewer-audio-wrap" class="rr-opt-group">
+          <label for="viewer-audio-select" class="rr-opt-label">Audio:</label>
+          <select id="viewer-audio-select" class="rr-select"></select>
+        </div>
+
+        <div class="rr-opt-group rr-viewer-subs-group">
+          <span class="rr-opt-label">Subtitles:</span>
+          <div id="viewer-sub-pills" class="rr-seg-group rr-seg-wrap" role="group" aria-label="Auto-imported sidecar subtitles"></div>
+        </div>
+      </div>
+
+      <!-- HTML5 Video Stage (Forced dark cinema surface) -->
+      <div class="rr-video-stage">
+        <video id="viewer-video" controls playsinline preload="metadata"></video>
+      </div>
+
+      <!-- Live Synchronized Sidecar Subtitle Readout -->
+      <div id="viewer-cue-bar" class="rr-cue-bar" aria-live="off">Auto-importing sidecar subtitles...</div>
+
+      <!-- Full-Runtime Seek Scrubber & Quick-Verify Jump Chips -->
+      <div class="rr-viewer-seekbar">
+        <span id="viewer-time-label" class="rr-viewer-time">00:00 / 00:00</span>
+        <input id="viewer-seek-slider" type="range" min="0" max="100" step="1" value="0" aria-label="Full runtime timeline scrubber">
+        <div class="rr-viewer-step-btns">
+          <button type="button" class="rr-btn rr-btn-ghost rr-btn-sm" data-seek-delta="-15" title="Back 15 seconds">⏪ -15s</button>
+          <button type="button" class="rr-btn rr-btn-ghost rr-btn-sm" data-seek-delta="15" title="Forward 15 seconds">+15s ⏩</button>
+          <button type="button" class="rr-btn rr-btn-ghost rr-btn-sm" data-seek-delta="60" title="Forward 60 seconds">+60s</button>
+        </div>
+      </div>
+
+      <div class="rr-viewer-jumps">
+        <span class="rr-opt-label">Quick Verify:</span>
+        <button type="button" class="rr-btn rr-btn-secondary rr-btn-sm" data-jump-pct="0">⏮ Opening</button>
+        <button type="button" class="rr-btn rr-btn-secondary rr-btn-sm" data-jump-sec="75">🏷️ Title Card (1:15)</button>
+        <button type="button" class="rr-btn rr-btn-secondary rr-btn-sm" data-jump-pct="0.50">🌓 50% Mid</button>
+        <button type="button" class="rr-btn rr-btn-secondary rr-btn-sm" data-jump-pct="0.85">🔥 85% Climax</button>
+        <button type="button" class="rr-btn rr-btn-secondary rr-btn-sm" data-jump-pct="0.95">⏭ 95% Credits</button>
+        <div id="viewer-chapter-chips" class="rr-viewer-chapters"></div>
+      </div>
+
+      <!-- Launch on Current Device Footer (Local VLC w/ Auto-Subs + Mobile/Remote VLC Intent/Callback/.m3u) -->
+      <div class="rr-viewer-launchbar">
+        <div class="rr-viewer-launch-primary">
+          <button id="viewer-launch-local-btn" type="button" class="rr-btn rr-btn-primary" hidden>
+            🖥️ Launch in Local VLC (Auto-Subs)
+          </button>
+          <button id="viewer-launch-device-btn" type="button" class="rr-btn rr-btn-secondary">
+            📱 Open in Player on This Device (Auto-Subs)
+          </button>
+        </div>
+        <div class="rr-viewer-launch-links">
+          <a id="viewer-m3u-link" class="rr-btn rr-btn-ghost rr-btn-sm" href="#" download title="Open or download M3U stream playlist with auto-linked active SRT">📥 .m3u + Subs</a>
+          <a id="viewer-raw-link" class="rr-btn rr-btn-ghost rr-btn-sm" href="#" target="_blank" rel="noopener" title="Direct HTTP 206 Byte-Range MKV stream">🔗 Direct MKV</a>
+          <a id="viewer-srt-link" class="rr-btn rr-btn-ghost rr-btn-sm" href="#" target="_blank" rel="noopener" title="View or download active sidecar .srt file">💬 Active .srt</a>
+          <button id="viewer-pip-btn" type="button" class="rr-btn rr-btn-ghost rr-btn-sm" title="Toggle Picture-in-Picture">🖼️ PiP</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- NATIVE MODAL 6: Quick Command & Item Omni-Search (Ctrl+K, Light-Dismiss enabled) -->
+  <dialog id="omni-search-dialog" closedby="any" aria-labelledby="omni-dialog-title">
+    <div class="rr-dialog-inner rr-dialog-narrow">
+      <div class="rr-dialog-header">
+        <h2 id="omni-dialog-title">🔍 Quick Command &amp; Item Search</h2>
+        <form method="dialog">
+          <button type="submit" value="close" class="rr-btn rr-btn-ghost" aria-label="Close">✕</button>
+        </form>
+      </div>
+      <input id="omni-search-input" type="search" class="rr-search-input" placeholder="Search staged items, promoted library, or commands..." autocomplete="off" autofocus>
+      <div id="omni-results-list" class="rr-fp-list" tabindex="0"></div>
+    </div>
+  </dialog>
+
+  <!-- NATIVE MODAL 7: Keyboard Shortcuts Reference (?, Light-Dismiss enabled) -->
+  <dialog id="hotkeys-dialog" closedby="any" aria-labelledby="hotkeys-dialog-title">
+    <div class="rr-dialog-inner rr-dialog-narrow">
+      <div class="rr-dialog-header">
+        <h2 id="hotkeys-dialog-title">⌨️ Keyboard Shortcuts Reference</h2>
+        <form method="dialog">
+          <button type="submit" value="close" class="rr-btn rr-btn-ghost" aria-label="Close" autofocus>✕</button>
+        </form>
+      </div>
+      <dl class="rr-meta-grid">
+        <dt><code>Ctrl+B</code></dt><dd>Collapse or Expand Left Navigation Sidebar</dd>
+        <dt><code>Ctrl+K</code></dt><dd>Open Quick Command &amp; Item Omni-Search</dd>
+        <dt><code>Ctrl+S</code></dt><dd>Save Engine Settings</dd>
+        <dt><code>Ctrl+`</code></dt><dd>Toggle Docked Bottom Terminal</dd>
+        <dt><code>?</code></dt><dd>Open Keyboard Shortcuts Reference</dd>
+        <dt><code>Alt+1..7</code></dt><dd>Switch Left Sidebar Workspace Tabs</dd>
+        <dt><code>Esc</code></dt><dd>Dismiss Active Modal Dialog</dd>
+      </dl>
+    </div>
+  </dialog>
+
+  <!-- NATIVE MODAL 8: Vault Drives & Storage Capacity Table (Light-Dismiss enabled) -->
+  <dialog id="drives-table-dialog" closedby="any" aria-labelledby="drives-dialog-title">
+    <div class="rr-dialog-inner">
+      <div class="rr-dialog-header">
+        <h2 id="drives-dialog-title">🖴 Storage &amp; Vault Drives Capacity</h2>
+        <form method="dialog">
+          <button type="submit" value="close" class="rr-btn rr-btn-ghost" aria-label="Close drives table" autofocus>✕</button>
+        </form>
+      </div>
+      <div tabindex="0" role="region" aria-labelledby="drives-dialog-title" class="table-wrapper">
+        <table class="rr-table">
+          <thead>
+            <tr>
+              <th scope="col">Drive Root</th>
+              <th scope="col">Label / UNC</th>
+              <th scope="col">Free Space</th>
+              <th scope="col">Total Capacity</th>
+              <th scope="col">Free %</th>
+              <th scope="col">Status</th>
+              <th scope="col">Library Role</th>
+            </tr>
+          </thead>
+          <tbody id="drives-modal-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Standard 09 §5.6 2-Line Styled Tooltip Surface -->
+  <div id="rr-styled-tooltip" class="rr-styled-tooltip" role="tooltip" hidden>
+    <div class="rr-tooltip-line1">
+      <span id="rr-tooltip-title" class="rr-tooltip-title"></span>
+      <span id="rr-tooltip-hotkey" class="rr-tooltip-hotkey" hidden></span>
+    </div>
+    <div id="rr-tooltip-desc" class="rr-tooltip-line2"></div>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+  <script src="/static/shell-parity.js" defer></script>
+  <script src="/static/library-parity.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,393 @@
+# @module: tests.test_audit_compliance
+# @purpose: Audit and global engineering guardrails compliance test suite for Redroom
+# @depends-on: unittest, pathlib, subprocess, tempfile, redroom
+# @exports: TestAuditAndGuardrailCompliance
+"""Audit & Global Engineering Guardrails Compliance Test Suite for Redroom."""
+import json
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from typer.testing import CliRunner
+
+import redroom
+from redroom.core.config import CONFIG, RedroomConfig, configure_runtime_environment
+from redroom.core.shortcuts import APP_USER_MODEL_ID, ensure_windows_shortcuts
+from redroom.ui.cli import app as cli_app
+from redroom.ui.gui import RedroomApp
+from redroom.web.daemon import get_pid_file, install_windows_autostart
+from redroom.web.telemetry import _extract_unc_host
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+class TestAuditAndGuardrailCompliance(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.runner = CliRunner()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_zero_pii_hardcoded_secrets_and_host_paths_in_python_source(self):
+        """Verifies zero personal PII, hardcoded API keys, or hardcoded host paths exist in redroom/ Python source."""
+        forbidden_substrings = (
+            r"C:\Users\janov",
+            "c:/users/janov",
+            "Janov.",
+            "janovasin",
+            "a47aa367ee922048c28a46aff432f964",
+            r"D:\Programs",
+            r"D:\Media",
+            r"F:\Scratch",
+        )
+        hex_secret_re = re.compile(r'_api_key\s*(?::\s*str)?\s*=\s*["\'][0-9a-fA-F]{16,}["\']')
+
+        py_files = list((REPO_ROOT / "redroom").rglob("*.py"))
+        self.assertGreater(len(py_files), 20)
+        for py_path in py_files:
+            content = py_path.read_text(encoding="utf-8")
+            rel = py_path.relative_to(REPO_ROOT)
+            for bad in forbidden_substrings:
+                self.assertNotIn(
+                    bad.lower(),
+                    content.lower(),
+                    f"Forbidden PII/host path/secret {bad!r} found in {rel}",
+                )
+            self.assertIsNone(
+                hex_secret_re.search(content),
+                f"Hardcoded hex API key literal found in {rel}",
+            )
+
+        self.assertEqual(APP_USER_MODEL_ID, "Redroom.MediaEngine")
+
+    def test_no_stray_gdoc_files_in_repo_root(self):
+        """Verifies zero Google Drive .gdoc pointer files exist in the project root."""
+        gdocs = list(REPO_ROOT.glob("*.gdoc"))
+        self.assertEqual(gdocs, [], f"Stray .gdoc files found in project root: {gdocs}")
+
+    def test_data_dir_and_env_vars_enforce_fail_closed_sandbox_containment(self):
+        """Verifies DATA_DIR / APP_HOME / --data-dir root all runtime I/O inside the sandbox and fail closed on escape."""
+        sandbox_data = self.root / "Sandbox" / "data"
+        sandbox_logs = self.root / "Sandbox" / "logs"
+
+        with patch.dict(
+            os.environ,
+            {
+                "DATA_DIR": str(sandbox_data),
+                "LOG_DIR": str(sandbox_logs),
+                "REDROOM_DATA_DIR": "",
+                "REDROOM_CONFIG_FILE": "",
+                "CONFIG_FILE": "",
+                "REDROOM_LOG_DIR": "",
+            },
+            clear=False,
+        ):
+            cfg = RedroomConfig.load()
+            try:
+                self.assertEqual(cfg.data_dir, sandbox_data)
+                self.assertEqual(cfg.source_dir, sandbox_data / "rips")
+                self.assertEqual(cfg.staging_dir, sandbox_data / "rips" / ".staging")
+                self.assertEqual(cfg.processed_dir, sandbox_data / "processed")
+                self.assertEqual(cfg.scratch_dir, sandbox_data / "scratch")
+                self.assertEqual(cfg.cache_dir, sandbox_data / "cache")
+                self.assertEqual(cfg.config_file, sandbox_data / "config.json")
+                self.assertEqual(cfg.log_dir, sandbox_logs)
+                self.assertTrue(sandbox_logs.exists())
+            finally:
+                cfg.close_logger()
+
+        # Fail-closed check: if a sandbox config.json attempts to escape to an outside host path, load() MUST abort!
+        escaped_cfg_path = sandbox_data / "config.json"
+        escaped_cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        outside_path = self.root / "OutsideHostMedia"
+        escaped_cfg_path.write_text(
+            json.dumps({"processed_dir": str(outside_path)}),
+            encoding="utf-8",
+        )
+        with self.assertRaises(RuntimeError) as ctx:
+            RedroomConfig.load(data_dir=sandbox_data, log_dir=sandbox_logs)
+        self.assertIn("Fail-closed sandbox containment violation", str(ctx.exception))
+        self.assertFalse(outside_path.exists())
+
+    def test_empty_tmdb_key_preserves_existing_disk_key_and_loads_dotenv(self):
+        """Verifies RedroomConfig().tmdb_api_key is empty by default, preserves existing disk keys, and reads .env."""
+        fresh = RedroomConfig()
+        self.assertEqual(fresh.tmdb_api_key, "")
+
+        cfg_file = self.root / "cfg_preserve" / "config.json"
+        cfg_file.parent.mkdir(parents=True, exist_ok=True)
+        cfg_file.write_text(json.dumps({"tmdb_api_key": "persisted_user_key_9999"}), encoding="utf-8")
+
+        # Saving an instance whose tmdb_api_key is "" must NOT wipe the persisted key on disk
+        blank_instance = RedroomConfig(config_file=cfg_file, log_dir=self.root / "logs1")
+        try:
+            self.assertTrue(blank_instance.save(cfg_file))
+        finally:
+            blank_instance.close_logger()
+        saved_json = json.loads(cfg_file.read_text(encoding="utf-8"))
+        self.assertEqual(saved_json["tmdb_api_key"], "persisted_user_key_9999")
+
+        # .env fallback for TMDB_API_KEY
+        dotenv_dir = self.root / "dotenv_cfg"
+        dotenv_dir.mkdir(parents=True, exist_ok=True)
+        (dotenv_dir / ".env").write_text("TMDB_API_KEY=dotenv_tmdb_key_4242\n", encoding="utf-8")
+        with patch.dict(os.environ, {"TMDB_API_KEY": ""}, clear=False):
+            loaded_env = RedroomConfig.load(
+                custom_path=dotenv_dir / "config.json",
+                data_dir=dotenv_dir,
+            )
+            try:
+                self.assertEqual(loaded_env.tmdb_api_key, "dotenv_tmdb_key_4242")
+            finally:
+                loaded_env.close_logger()
+
+    def test_no_host_shortcut_or_autostart_side_effects_in_test_or_sandbox(self):
+        """Verifies shortcuts, autostart, and RedroomApp init never mutate host Windows Start Menu/Startup in tests."""
+        with patch("subprocess.run") as mock_subproc:
+            res_lnk = ensure_windows_shortcuts()
+            self.assertFalse(res_lnk.get("ok"))
+            self.assertEqual(res_lnk.get("skipped"), "sandbox_or_test")
+            mock_subproc.assert_not_called()
+
+            res_auto = install_windows_autostart()
+            self.assertFalse(res_auto.get("ok"))
+
+            cfg = RedroomConfig(
+                source_dir=self.root / "rips",
+                staging_dir=self.root / "rips" / ".staging",
+                processed_dir=self.root / "processed",
+                scratch_dir=self.root / "scratch",
+                cache_dir=self.root / "cache",
+                log_dir=self.root / "logs",
+                config_file=self.root / "config.json",
+            )
+            app = RedroomApp(config=cfg)
+            try:
+                self.assertFalse(app.orchestrator.watcher_active)
+            finally:
+                cfg.close_logger()
+
+    def test_cli_global_sandbox_flags_port_isolation_and_dry_runs(self):
+        """Verifies CLI global sandbox flags (--data-dir, --log-dir, --test-mode, --headless), --dry-run, and --port."""
+        sb_data = self.root / "cli_sandbox" / "data"
+        sb_logs = self.root / "cli_sandbox" / "logs"
+        (sb_data / "rips").mkdir(parents=True, exist_ok=True)
+        (sb_data / "rips" / "Sample Movie (2021).mkv").write_bytes(b"\x1a\x45\xdf\xa3" + b"\x00" * 512)
+
+        base_flags = [
+            "--data-dir",
+            str(sb_data),
+            "--log-dir",
+            str(sb_logs),
+            "--test-mode",
+            "--headless",
+        ]
+
+        with patch.dict(os.environ, {}, clear=False):
+            try:
+                r_scan = self.runner.invoke(cli_app, [*base_flags, "scan"])
+                self.assertEqual(r_scan.exit_code, 0, r_scan.output)
+                self.assertIn("Found 1 MKV file(s)", r_scan.output)
+
+                r_stage_dry = self.runner.invoke(cli_app, [*base_flags, "stage", "--clean", "--dry-run"])
+                self.assertEqual(r_stage_dry.exit_code, 0, r_stage_dry.output)
+                self.assertIn("[Dry-Run] Redroom Stage Preview: 1 candidate MKV file(s)", r_stage_dry.output)
+                self.assertIn("Sample Movie", r_stage_dry.output)
+
+                r_watch_dry = self.runner.invoke(cli_app, [*base_flags, "watch", "--dry-run"])
+                self.assertEqual(r_watch_dry.exit_code, 0, r_watch_dry.output)
+                self.assertIn("[Dry-Run] Watcher pre-flight OK", r_watch_dry.output)
+
+                r_serve_dry = self.runner.invoke(cli_app, [*base_flags, "serve", "--port", "15199", "--dry-run"])
+                self.assertEqual(r_serve_dry.exit_code, 0, r_serve_dry.output)
+                self.assertIn("[Dry-Run] Redroom Web App self-check OK", r_serve_dry.output)
+                self.assertIn("Auto Watcher=OFF", r_serve_dry.output)
+
+                r_status = self.runner.invoke(cli_app, [*base_flags, "status", "--port", "15199"])
+                self.assertEqual(r_status.exit_code, 0, r_status.output)
+                self.assertIn(":15199", r_status.output)
+            finally:
+                CONFIG.close_logger()
+
+        # Refresh global CONFIG after patch.dict restores os.environ
+        configure_runtime_environment()
+        CONFIG.close_logger()
+
+        cfg = RedroomConfig(cache_dir=sb_data / "cache", log_dir=sb_logs)
+        try:
+            self.assertEqual(get_pid_file(cfg, port=5180).name, "redroom_web.pid")
+            self.assertEqual(get_pid_file(cfg, port=15199).name, "redroom_web_15199.pid")
+        finally:
+            cfg.close_logger()
+
+        self.assertEqual(_extract_unc_host(r"\\NAS-SERVER\Media\Movies"), "NAS-SERVER")
+        self.assertEqual(_extract_unc_host("//nas02.local/share/tv"), "nas02.local")
+        self.assertEqual(_extract_unc_host(""), "")
+
+    def test_reproducible_installer_pipeline_and_version_current_single_exe(self):
+        """Verifies Dev installer pipeline exists and Installers/ retains versioned Setup .exe(s) including active version."""
+        if (REPO_ROOT / "installer" / "Redroom.Installer.csproj").exists():
+            # Running inside 5-folder Dev\ layout
+            dev_root = REPO_ROOT
+            installers_dir = REPO_ROOT.parent / "Installers"
+            self.assertTrue((dev_root / "installer" / "Program.cs").exists())
+            self.assertTrue((dev_root / "scripts" / "build_installer.ps1").exists())
+            self.assertTrue((dev_root / "docs" / "OPERATIONS.md").exists())
+            self.assertTrue(installers_dir.is_dir(), f"Missing sibling Installers directory: {installers_dir}")
+
+            children = list(installers_dir.iterdir())
+            exe_files = [p for p in children if p.is_file() and p.suffix.lower() == ".exe"]
+            non_exe = [p for p in children if not (p.is_file() and p.suffix.lower() == ".exe")]
+            self.assertEqual(non_exe, [], f"Sidecar clutter in Installers\\: {non_exe}")
+            self.assertGreaterEqual(len(exe_files), 1, "Expected at least 1 versioned installer .exe in Installers\\")
+            active_exes = [p for p in exe_files if redroom.__version__ in p.name]
+            csproj_text = (dev_root / "installer" / "Redroom.Installer.csproj").read_text(encoding="utf-8")
+            self.assertIn(f">{redroom.__version__}</Version>", csproj_text)
+            target_exe = active_exes[0] if active_exes else sorted(exe_files, key=lambda p: p.stat().st_mtime, reverse=True)[0]
+            verify_res = subprocess.run([str(target_exe), "--verify"], capture_output=True, text=True, timeout=30)
+            self.assertEqual(verify_res.returncode, 0, verify_res.stderr or verify_res.stdout)
+            if active_exes:
+                self.assertIn(f"Redroom v{redroom.__version__}", verify_res.stdout)
+
+    def test_pipeline_antigravity_log_callback_forwarding(self):
+        """Verifies MediaPipeline wires log_callback=self.log into AntigravityBridge so AI telemetry reaches logs & UI."""
+        from redroom.core.pipeline import MediaPipeline
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = RedroomConfig(
+                source_dir=root / "rips",
+                staging_dir=root / "rips" / ".staging",
+                processed_dir=root / "processed",
+                scratch_dir=root / "scratch",
+                cache_dir=root / "cache",
+                log_dir=root / "logs",
+            )
+            captured: list[str] = []
+            try:
+                pipeline = MediaPipeline(config=cfg, log_callback=captured.append)
+                pipeline.antigravity.log("🧠 [AI Consult] Nightly telemetry forwarding check")
+                self.assertTrue(
+                    any("Nightly telemetry forwarding check" in line for line in captured),
+                    f"Expected forwarded AntigravityBridge log in {captured}",
+                )
+            finally:
+                cfg.close_logger()
+
+    def test_full_season_candidates_retained_for_micro_brief(self):
+        """Verifies 15-episode TV seasons retain all 15 ranked candidates across ProgressiveMatcher and build_micro_prompt."""
+        from redroom.core.antigravity_bridge import AntigravityBridge
+        from redroom.core.matcher import ProgressiveMatcher
+        from redroom.core.prober import MediaProbeResult
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = RedroomConfig(cache_dir=root / "cache", log_dir=root / "logs")
+            try:
+                matcher = ProgressiveMatcher(cfg)
+                bridge = AntigravityBridge(cfg)
+                probe = MediaProbeResult(
+                    path=root / "TALES FROM THE CRYPT SEASON 6 DISC 1-B4.mkv",
+                    filename="TALES FROM THE CRYPT SEASON 6 DISC 1-B4.mkv",
+                    duration_seconds=1560.0,
+                    size_bytes=900_000_000,
+                )
+                episodes = [
+                    {
+                        "id": 179000 + idx,
+                        "episode_number": idx,
+                        "season_number": 6,
+                        "name": f"Episode Title {idx:02d}",
+                        "overview": f"Unique synopsis keywords alpha{idx} beta{idx} gamma{idx}.",
+                        "runtime": 26,
+                    }
+                    for idx in range(1, 16)
+                ]
+                res = matcher.match_episode(
+                    probe=probe,
+                    dialogue_samples={"opening": "some unrelated dialogue lines"},
+                    show_title="Tales from the Crypt",
+                    year=1989,
+                    season_num=6,
+                    candidates=episodes,
+                    file_index=1,
+                )
+                self.assertEqual(len(res.candidates_ranked), 15)
+                brief = bridge.build_micro_prompt(
+                    show_or_movie_hint="Tales from the Crypt",
+                    filename=probe.filename,
+                    runtime_seconds=probe.duration_seconds,
+                    dialogue_samples={"opening": "some unrelated dialogue lines"},
+                    candidates=res.candidates_ranked,
+                )
+                self.assertEqual(len(brief["candidates"]), 15)
+            finally:
+                cfg.close_logger()
+
+    def test_resolve_staging_paths_retains_medium_episode_titles_and_trims_gracefully(self):
+        """Verifies _resolve_staging_paths preserves 17-31 char episode titles under default 240 limit and trims gracefully when constrained."""
+        from redroom.core.matcher import MatchResult
+        from redroom.core.pipeline import MediaPipeline
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = RedroomConfig(
+                source_dir=root / "rips",
+                staging_dir=root / "rips" / ".staging",
+                processed_dir=root / "processed",
+                scratch_dir=root / "scratch",
+                cache_dir=root / "cache",
+                log_dir=root / "logs",
+            )
+            try:
+                self.assertEqual(cfg.max_path_limit, 240)
+                pipeline = MediaPipeline(config=cfg)
+                mr = MatchResult(
+                    matched=True,
+                    confidence=1.0,
+                    is_verified=True,
+                    is_movie=False,
+                    title="Tales from the Crypt",
+                    year=1989,
+                    season_num=7,
+                    episode_num=3,
+                    episode_title="A Slight Case of Murder",
+                    source_type="DVD",
+                    edition_tag="DVD",
+                )
+                short_staging = root / "staging"
+                # Normalize budget relative to short_staging length (equivalent to a 22-char staging root under default 240 limit)
+                cfg.max_path_limit = len(str(short_staging)) + (240 - 22)
+                _folder, stem, _tdir, tmkv = pipeline._resolve_staging_paths(mr, short_staging, " [work-877c56]")
+                self.assertIn("A Slight Case of Murder", stem)
+                self.assertLessEqual(len(str(tmkv)), cfg.max_path_limit)
+
+                # When episode_title is ultra-long (85 chars), graceful trimming keeps a meaningful prefix while staying <= max_path_limit
+                mr_long = MatchResult(
+                    matched=True,
+                    confidence=1.0,
+                    is_verified=True,
+                    is_movie=False,
+                    title="Tales from the Crypt",
+                    year=1989,
+                    season_num=7,
+                    episode_num=12,
+                    episode_title="Ear Today Gone Tomorrow With An Extraordinarily Long Extended Collector Subtitle Suffix",
+                    source_type="DVD",
+                    edition_tag="DVD",
+                )
+                _f2, stem2, _td2, tmkv2 = pipeline._resolve_staging_paths(mr_long, short_staging, " [work-3a0bf8]")
+                self.assertIn("Ear Today", stem2)
+                self.assertLessEqual(len(str(tmkv2)), cfg.max_path_limit)
+            finally:
+                cfg.close_logger()
+
+
+if __name__ == "__main__":
+    unittest.main()

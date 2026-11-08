@@ -1,0 +1,14 @@
+{
+    "state":  "active",
+    "project":  "Redroom",
+    "group":  "Personal",
+    "relative_path":  "Personal/Redroom",
+    "tier":  "Tier A (6-Folder)",
+    "version":  "0.1.22",
+    "state_changed_at":  "2026-11-02",
+    "last_version_at":  "2026-11-08T02:05:00-05:00",
+    "updated_at":  "2026-11-08T02:05:00-05:00",
+    "production_subpath":  "Redroom",
+    "superseded_by":  null,
+    "notes":  "Active development and maintenance."
+}
