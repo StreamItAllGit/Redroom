@@ -25,18 +25,19 @@ from redroom.web.orchestrator import RedroomWebOrchestrator
 
 class TestRC16LauncherHydrationAndDaemon(unittest.TestCase):
     def test_version_lockstep_rc16(self) -> None:
-        self.assertEqual(redroom.__version__, "0.1.22")
+        expected_ver = json.loads((PROJECT_ROOT / "active.state").read_text(encoding="utf-8-sig"))["version"]
+        self.assertEqual(redroom.__version__, expected_ver)
         pyproject = (DEV_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.1.22"', pyproject)
+        self.assertIn(f'version = "{expected_ver}"', pyproject)
         installer_csproj = (DEV_ROOT / "installer" / "Redroom.Installer.csproj").read_text(encoding="utf-8")
-        self.assertIn(">0.1.22</Version>", installer_csproj)
+        self.assertIn(f">{expected_ver}</Version>", installer_csproj)
         launcher_csproj = (DEV_ROOT / "launcher" / "Redroom.Launcher.csproj").read_text(encoding="utf-8")
-        self.assertIn(">0.1.22</Version>", launcher_csproj)
+        self.assertIn(f">{expected_ver}</Version>", launcher_csproj)
         self.assertIn("<OutputType>WinExe</OutputType>", launcher_csproj)
         self.assertIn("<TreatWarningsAsErrors>true</TreatWarningsAsErrors>", launcher_csproj)
         self.assertIn("<Nullable>enable</Nullable>", launcher_csproj)
         sw_js = (DEV_ROOT / "redroom" / "web" / "static" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("redroom-shell-v0.1.22", sw_js)
+        self.assertIn(f"redroom-shell-v{expected_ver}", sw_js)
 
     def test_phase1_native_launcher_source_and_shortcut_resolution(self) -> None:
         launcher_cs = (DEV_ROOT / "launcher" / "Program.cs").read_text(encoding="utf-8")

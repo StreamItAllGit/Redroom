@@ -114,7 +114,8 @@ class TestTier4ForensicSandboxAndToolchainV100RC8(unittest.TestCase):
     # 1. Pre-Initialized Sandbox Seeding, Full File CRUD & Clean Teardown
     # ------------------------------------------------------------------
     def test_sandbox_preinit_seeding_full_crud_and_orphan_cleanup(self):
-        self.assertEqual(redroom.__version__, "0.1.22")
+        expected_ver = json.loads((Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig"))["version"]
+        self.assertEqual(redroom.__version__, expected_ver)
 
         raw_mkv = self.cfg.source_dir / "Show S07" / "DISC2_T01.mkv"
         sib_mkv = self.cfg.source_dir / "Show S07" / "DISC2_T02.mkv"
@@ -507,8 +508,9 @@ class TestTier4ForensicSandboxAndToolchainV100RC8(unittest.TestCase):
         orch = RedroomWebOrchestrator(config=self.cfg)
         app = create_web_app(config=self.cfg, orchestrator=orch)
         with TestClient(app, base_url="http://127.0.0.1:5180") as client:
+            expected_ver = json.loads((Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig"))["version"]
             st = client.get("/api/v1/state").json()
-            self.assertEqual(st["version"], "0.1.22")
+            self.assertEqual(st["version"], expected_ver)
             reg_ids = {t["id"] for t in st["config"]["forensic_tools"]}
             for expected_id in ("ffmpeg", "ffprobe", "mkvmerge", "mkvextract", "mkvinfo", "tesseract", "python"):
                 self.assertIn(expected_id, reg_ids)

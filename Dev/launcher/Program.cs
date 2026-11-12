@@ -125,7 +125,7 @@ public static class Program
         }
 
         string version = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "1.0.0-rc.18";
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.1.23";
 
         if (dryRun && forwardedArgs.All(x => x.Equals("--dry-run", StringComparison.OrdinalIgnoreCase)))
         {

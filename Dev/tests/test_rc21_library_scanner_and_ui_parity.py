@@ -30,12 +30,13 @@ class TestRC21LibraryScannerAndUiParity(unittest.TestCase):
     """Verifies T1–T9 deliverables for Redroom v0.1.22."""
 
     def test_version_and_suite_manifest_schema_v2(self) -> None:
-        self.assertEqual(__version__, "0.1.22")
         dev_root = Path(__file__).resolve().parent.parent
+        expected_ver = json.loads((dev_root.parent / "active.state").read_text(encoding="utf-8-sig"))["version"]
+        self.assertEqual(__version__, expected_ver)
         for name in ("suite.manifest.json", "mother.manifest.json"):
             manifest = json.loads((dev_root / name).read_text(encoding="utf-8"))
             self.assertEqual(manifest.get("schemaVersion"), 2)
-            self.assertEqual(manifest.get("version"), "0.1.22")
+            self.assertEqual(manifest.get("version"), expected_ver)
             self.assertEqual(manifest.get("residency"), "always_resident")
             self.assertIn("suite-tab", manifest.get("displayModes", []))
             self.assertIn("mobile-pwa", manifest.get("presentationModes", []))

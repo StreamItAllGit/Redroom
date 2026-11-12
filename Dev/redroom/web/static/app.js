@@ -1,5 +1,5 @@
 /* @module: redroom.web.static.app
- * @purpose: Redroom v0.1.22 Sister-App Web Dashboard & Remote PWA Client (:5180 REST + SSE)
+ * @purpose: Redroom v0.1.23 Sister-App Web Dashboard & Remote PWA Client (:5180 REST + SSE)
  * @depends-on: index.html, styles.css, shell-parity.js, library-parity.js
  * @exports: window.RedroomAppBridge
  */
@@ -9,7 +9,7 @@
   const MAX_RENDERED_LOGS = 600;
 
   const state = {
-    version: "0.1.22",
+    version: "0.1.23",
     auth: { authorized: false, is_localhost: false, pin_configured: false, mode: "checking" },
     config: {},
     queue: {
@@ -3809,7 +3809,9 @@
         toggleTerminalDrawer();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        saveAllDirtyPaths().then(() => showToast("Saved Redroom configuration", "ok", 1800));
+        saveAllDirtyPaths()
+          .then(() => showToast("Saved Redroom configuration", "ok", 1800))
+          .catch((err) => showToast(`Save failed: ${err.message || err}`, "err", 3200));
       } else if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-7]$/.test(e.key)) {
         e.preventDefault();
         const tabOrder = ["dashboard", "inspector", "library", "schedules", "doctor", "remote", "settings"];

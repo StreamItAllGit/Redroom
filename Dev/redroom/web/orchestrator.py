@@ -10,13 +10,14 @@ import time
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 from redroom import __version__
 from redroom.core.antigravity_bridge import AntigravityBridge, clean_ai_episode_title
 from redroom.core.config import CONFIG, RedroomConfig, safe_unlink, sanitize_filename
+from redroom.core.integrity import IntegrityLedger, verify_mkv_ebml_header
 from redroom.core.matcher import ConfidenceBreakdown, MatchResult
 from redroom.core.pipeline import MediaPipeline, StagedItem
 from redroom.core.watcher import MediaWatcher
@@ -298,6 +299,7 @@ class RedroomWebOrchestrator:
         self.session_staged_count: int = 0
 
         self.pipeline = MediaPipeline(config=self.config, log_callback=self._on_pipeline_log)
+        self.integrity_ledger = IntegrityLedger(self.config)
         self.antigravity = AntigravityBridge(self.config, log_callback=self.log)
         self.pipeline.antigravity.log_callback = self.log
 
@@ -4205,6 +4207,66 @@ class RedroomWebOrchestrator:
             f"{stats.get('orphan_dirs_removed', 0)} orphan staging dirs)."
         )
         return {"ok": True, "dry_run": dry_run, "mb_freed": mb, **stats}
+
+    def clean_scratch(self, max_age_hours: float = 12.0) -> Dict[str, Any]:
+        """Scheduled cleanup entrypoint (`weekly_scratch_clean`) purging aged scratch buffers and orphan staging dirs."""
+        return self.clean_temp_files(dry_run=False, max_age_hours=max_age_hours)
+
+    def audit_library_integrity(self) -> Dict[str, Any]:
+        """Read-only scheduled audit (`daily_integrity_audit`) verifying promoted `.mkv` existence and EBML headers."""
+        records = self.integrity_ledger.load_all()
+        total_item_count = 0
+        verified_count = 0
+        missing_count = 0
+        corrupt_count = 0
+        missing_paths: List[str] = []
+        corrupt_paths: List[str] = []
+
+        for key, rec in records.items():
+            raw_p = str((rec or {}).get("path") or key).strip()
+            if not raw_p:
+                continue
+            total_item_count += 1
+            mkv_path = Path(raw_p)
+            if not mkv_path.exists():
+                missing_count += 1
+                if len(missing_paths) < 25:
+                    missing_paths.append(str(mkv_path))
+                continue
+            if mkv_path.suffix.lower() == ".mkv":
+                hdr_ok, _reason = verify_mkv_ebml_header(mkv_path)
+                if not hdr_ok:
+                    corrupt_count += 1
+                    if len(corrupt_paths) < 25:
+                        corrupt_paths.append(str(mkv_path))
+                    continue
+            verified_count += 1
+
+        now_utc = datetime.now(timezone.utc)
+        verified_at_utc = f"{now_utc.strftime('%Y-%m-%dT%H:%M:%S')}.{now_utc.microsecond // 1000:03d}Z"
+        level = "WARN" if (missing_count > 0 or corrupt_count > 0) else "INFO"
+        self.log(
+            f"🛡️ [Integrity Audit] Checked {total_item_count} promoted item(s): "
+            f"{verified_count} healthy, {missing_count} missing, {corrupt_count} corrupt.",
+            level=level,
+        )
+        return {
+            "ok": corrupt_count == 0,
+            "total_item_count": total_item_count,
+            "totalItemCount": total_item_count,
+            "verified_count": verified_count,
+            "verifiedCount": verified_count,
+            "missing_count": missing_count,
+            "missingCount": missing_count,
+            "corrupt_count": corrupt_count,
+            "corruptCount": corrupt_count,
+            "missing_paths": missing_paths,
+            "missingPaths": missing_paths,
+            "corrupt_paths": corrupt_paths,
+            "corruptPaths": corrupt_paths,
+            "verified_at_utc": verified_at_utc,
+            "verifiedAtUtc": verified_at_utc,
+        }
 
     def list_promoted_history(self, limit: int = 120) -> List[Dict[str, Any]]:
         """Scans `config.processed_dir` for promoted MKVs with sidecar SRT badges using parallel zero-roundtrip `os.scandir`."""

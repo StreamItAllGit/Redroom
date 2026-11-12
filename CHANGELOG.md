@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-11-11
+
+### Added
+- **Scheduled Scratch Cleanup & Read-Only Library Integrity Audit (`web/orchestrator.py`, `core/integrity.py` — `T2`)**:
+  - Initialized `self.integrity_ledger = IntegrityLedger(self.config)` on `RedroomWebOrchestrator` and added `clean_scratch(max_age_hours=12.0)` (`weekly_scratch_clean`) delegating to `clean_temp_files(dry_run=False, max_age_hours=12.0)`.
+  - Added non-destructive `audit_library_integrity()` (`daily_integrity_audit`) verifying promoted `.mkv` existence and Matroska EBML header/tail readability (`verify_mkv_ebml_header`) across `promoted_integrity.json` and returning Standard 18 dual-case summary metrics (`total_item_count`/`totalItemCount`, `verified_count`/`verifiedCount`, `missing_count`/`missingCount`, `corrupt_count`/`corruptCount`, `verified_at_utc`/`verifiedAtUtc` ISO-8601 `YYYY-MM-DDTHH:mm:ss.fffZ`).
+- **Deduplicated Subtitle Injection Guard & Google Lens CLI Deterministic Circuit Breaker (`core/subtitle_injector.py`, `core/subtitle_ocr.py`, `core/subtitles.py` — `T1`, `T4`)**:
+  - Added `is_mkv_srt_injection_up_to_date(mkv_path, subs_dir, config)` in `core/subtitle_injector.py` so `transactional_promote_item()` skips redundant full-container `mkvmerge` remuxing when the staged `.mkv` is already newer than all candidate role `.srt` files and carries their `Redroom *` subtitle tracks.
+  - Added deterministic CLI failure detection (`is_deterministic_lens_cli_crash`) and a 10-minute session circuit breaker (`is_lens_circuit_open`, `trip_lens_circuit_breaker`, `reset_lens_circuit_breaker`) in `core/subtitle_ocr.py` so Python `Traceback` / import crashes or `>= 2` consecutive initial sheet failures (`0` successes) abort doomed retry storms in `<3s` and fall back immediately to SubtitleEdit Tesseract OCR.
+
+### Changed
+- **In-Memory `IntegrityLedger` Stat Cache, Lexical Library Catalog Merge & Multi-Part Rung Stem Grouping (`core/integrity.py`, `web/library_catalog.py`, `core/library_scanner.py` — `T5`)**:
+  - Added `(st_mtime_ns, st_size)` caching to `IntegrityLedger.load_all()` (updated in `_save_all_locked`), eliminated per-file `Path.resolve()` SMB handle opens and duplicate `list_promoted_history()` walks in `web/library_catalog.py` when `processed_dir` is indexed, normalized multi-part transcode rung stems (`_normalize_rung_base_stem`) before `{edition-*}` and terminal `ptX` in `core/library_scanner.py`, and capped `_RECENT_FOLDER_MTIME_NS` / `_RECENT_FILE_STATS` at `25,000` entries.
+- **Static Scanner Clean Sweep, Dynamic Test Lockstep & `0.1.23` Manifest Synchronization (`web/static/*`, `Dev/scripts/build_installer.ps1`, `Dev/tests/test_*.py` — `T6`, `T7`, `T8`)**:
+  - Replaced `RegExp.prototype.exec` with `.match()` in `web/static/library-parity.js` (`0` `SEC-003` hits), added `.catch(() => {})` on the service worker `activate` chain in `web/static/sw.js` (`redroom-shell-v0.1.23`, `0` `ASY-001` hits), deduplicated `ConvertTo-SanitizedEndUserMarkdown` and Authenticode signing in `build_installer.ps1`, refactored 15 historical `test_*.py` suites to assert dynamic lockstep against `active.state["version"]`, and added `test_v0123_audit_fixes_and_optimizations.py`.
+
+### Fixed
+- **Promotion Self-Heal Overwrite Wiping Injected `Redroom *` Subtitle Tracks, `mkvmerge_path` Resolution & Fail-Closed `"inject_only"` Sidecars (`core/integrity.py`, `core/subtitle_injector.py`, `web/parity.py` — `T1`, `T9` / `P0`–`P1`)**:
+  - Removed the byte-size divergence self-heal branch in `transactional_promote_item()` so staged `.mkv` files that pass `verify_mkv_ebml_header()` are never overwritten by the un-injected `canonical_raw` source rip, preserving 100% of injected `Redroom *` UTF-8 subtitle streams and zero-copy `os.link` hardlinking while retaining self-heal when `active_src` fails header/tail validation.
+  - Added unified `_resolve_mkvmerge_bin(config)` in `core/subtitle_injector.py` resolving `RedroomConfig.mkvmerge_path` (plus legacy `mkvmerge_bin`, `PATH`, and `C:\Program Files\MKVToolNix\mkvmerge.exe`), hardened `transactional_promote_item()` so `"inject_only"` mode fails closed by preserving external `.srt` sidecars with a warning whenever MKV track injection did not succeed, and added canonical `promoted_integrity.json` to `ParityServiceManager.create_backup_archive()`.
+- **PowerShell `[` / `]` Wildcard Crash & Headless Subprocess Console Flashes (`core/subtitles.py`, `core/subtitle_injector.py`, `web/parity.py` — `T3`)**:
+  - Replaced `Set-Content -Path` with `[System.IO.File]::WriteAllText(..., [System.Text.UTF8Encoding]::new($false))` when writing composite OCR `manifest.json` so bracketed folder names (`{edition-4K]`, `[BluRay]`) never fail on wildcard globbing, and added `CREATE_NO_WINDOW` on Windows `subprocess.run` invocations in `subtitle_injector.py` and `parity.py`.
+
+### Security
+- **Pillar 4 Zero-PII Single-EXE Installer Remediation (`Dev/installer/Program.cs`, `Dev/installer/Redroom.Installer.csproj`, `Dev/scripts/build_installer.ps1` — `T6`)**:
+  - Eliminated all `D:\Programs` string literals in `Dev/installer/Program.cs` by scoping `testMode` process discovery/termination strictly to `fullInstallRoot`, GZip-staged read-only `Foundation.Core.dll.gz` and `Foundation.Installer.dll.gz` resources in `%TEMP%` with `GZipStream` decompression in `ResolveEmbeddedFoundationAssembly`, and wired `audit_installer.ps1` directly into `build_installer.ps1`.
+
 ## [0.1.22] - 2026-11-08
 
 ### Added

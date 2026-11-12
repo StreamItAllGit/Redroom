@@ -19,6 +19,13 @@ def _norm_root_prefix(raw_root: str) -> str:
     return os.path.normcase(os.path.normpath(cleaned)) if cleaned else ""
 
 
+def _infer_ledger_category(rel_p: str) -> str:
+    first_seg = (rel_p or "").replace("/", "\\").split("\\", 1)[0].strip().lower()
+    if first_seg in ("tv shows", "japanese tv shows", "anime", "series", "shows", "television"):
+        return "TV Shows"
+    return "Movies" if first_seg in ("movies", "japanese movies", "films") else "Movies"
+
+
 def build_unified_library_response(
     orch: Any,
     format_subtitle_badge_fn: Callable[[Optional[List[str]]], str],
@@ -47,23 +54,22 @@ def build_unified_library_response(
     if not all_items:
         ledger = IntegrityLedger(orch.config)
         ledger_map = ledger.load_all()
-        proc_root: Optional[Path] = None
-        if orch.config.processed_dir:
-            try:
-                proc_root = Path(orch.config.processed_dir).resolve()
-            except Exception:
-                proc_root = Path(orch.config.processed_dir)
+        lexical_ledger: Dict[str, Dict[str, Any]] = {}
+        for lk, lv in ledger_map.items():
+            lexical_ledger[lk] = lv
+            rec_p = str((lv or {}).get("path") or "")
+            if rec_p:
+                lexical_ledger.setdefault(_norm_root_prefix(rec_p), lv)
 
-        has_other_libs = False
-        if proc_root is not None:
-            for lib_p in eff_libs:
-                try:
-                    if Path(lib_p).resolve() != proc_root:
-                        has_other_libs = True
-                        break
-                except Exception:
-                    has_other_libs = True
-                    break
+        proc_root: Optional[Path] = (
+            Path(os.path.normpath(str(orch.config.processed_dir))) if orch.config.processed_dir else None
+        )
+        proc_root_norm = _norm_root_prefix(str(proc_root)) if proc_root is not None else ""
+        eff_norms = [_norm_root_prefix(str(lib_p)) for lib_p in eff_libs if str(lib_p).strip()]
+        has_other_libs = bool(proc_root_norm) and any(n != proc_root_norm for n in eff_norms)
+        proc_root_indexed = bool(proc_root_norm) and any(
+            n == proc_root_norm or proc_root_norm.startswith(n + os.sep) for n in eff_norms
+        )
 
         if refresh:
             orch.sse.publish("library_progress", {"active": True, "text": "Scanning media libraries...", "pct": 0.0})
@@ -86,19 +92,19 @@ def build_unified_library_response(
         merged_by_key: Dict[str, Dict[str, Any]] = {}
         for ent in raw_entries:
             mkv_p = Path(ent.path)
-            norm_k = ledger._norm_key(mkv_p)
-            rec = ledger_map.get(norm_k) or {}
+            norm_k = _norm_root_prefix(ent.path)
+            rec = lexical_ledger.get(norm_k) or {}
             in_proc_root, rel_p, display_p = False, str(mkv_p), mkv_p.name
-            if proc_root is not None:
-                try:
-                    rel_p = str(mkv_p.resolve().relative_to(proc_root))
-                    display_p, in_proc_root = rel_p, True
-                except Exception:
-                    pass
+            if proc_root is not None and proc_root_norm and (
+                norm_k == proc_root_norm or norm_k.startswith(proc_root_norm + os.sep)
+            ):
+                rel_p = os.path.relpath(os.path.normpath(ent.path), str(proc_root))
+                display_p, in_proc_root = rel_p, True
             if display_p == mkv_p.name and ent.library_root:
-                try:
-                    display_p = str(mkv_p.relative_to(Path(ent.library_root)))
-                except Exception:
+                lib_norm = _norm_root_prefix(str(ent.library_root))
+                if lib_norm and (norm_k == lib_norm or norm_k.startswith(lib_norm + os.sep)):
+                    display_p = os.path.relpath(os.path.normpath(ent.path), os.path.normpath(str(ent.library_root)))
+                else:
                     display_p = str(mkv_p)
 
             is_promoted = bool(rec) or (in_proc_root and (not has_other_libs or (proc_root is not None and proc_root.name.lower() == "processed")))
@@ -137,54 +143,91 @@ def build_unified_library_response(
                 "crc_verified_at": str(rec.get("verified_at") or ""), "crc_repaired": bool(rec.get("repaired")),
             }
 
-        for h_it in orch.list_promoted_history(limit=2000):
-            mkv_p = (proc_root / str(h_it.get("relative_path") or h_it.get("name") or "")) if proc_root is not None else (Path(str(h_it.get("folder") or "")) / str(h_it.get("name") or ""))
-            norm_k = ledger._norm_key(mkv_p)
-            rec = ledger_map.get(norm_k) or {}
-            is_prom = bool(rec) or (not has_other_libs or (proc_root is not None and proc_root.name.lower() == "processed"))
-            if norm_k in merged_by_key:
-                existing_item = merged_by_key[norm_k]
-                if is_prom:
-                    existing_item["is_promoted"], existing_item["source"] = True, "promoted"
-                    if h_it.get("crc32") or rec.get("crc32"):
-                        existing_item["crc32"] = str(h_it.get("crc32") or rec.get("crc32") or "")
-                    if h_it.get("crc_verified") or rec.get("verified"):
-                        existing_item["crc_verified"] = True
-                    if h_it.get("crc_verified_at") or rec.get("verified_at"):
-                        existing_item["crc_verified_at"] = str(h_it.get("crc_verified_at") or rec.get("verified_at") or "")
-                    if h_it.get("crc_repaired") or rec.get("repaired"):
-                        existing_item["crc_repaired"] = True
-                if h_it.get("subtitles"):
-                    existing_item["subtitles"] = list(h_it["subtitles"])
-                    existing_item["subtitles_badge"] = str(h_it.get("subtitles_badge") or "None")
-                if h_it.get("companion_transcodes"):
-                    rungs_l = list(h_it["companion_transcodes"])
-                    existing_item["companion_transcodes"] = rungs_l
-                    existing_item["companionTranscodes"] = rungs_l
-                    existing_item["rungs_count"] = len(rungs_l)
-                    existing_item["rungsCount"] = len(rungs_l)
-                continue
+        if proc_root_indexed:
+            for lk, rec in ledger_map.items():
+                rec_path_str = str((rec or {}).get("path") or lk)
+                norm_k = _norm_root_prefix(rec_path_str)
+                if not norm_k or norm_k in merged_by_key or lk in merged_by_key:
+                    continue
+                mkv_p = Path(os.path.normpath(rec_path_str))
+                if not mkv_p.exists() or mkv_p.suffix.lower() != ".mkv":
+                    continue
+                try:
+                    st = mkv_p.stat()
+                    sz_bytes, mtime_s = int(rec.get("size_bytes") or st.st_size), float(st.st_mtime)
+                except OSError:
+                    continue
+                rel_p = (
+                    os.path.relpath(str(mkv_p), str(proc_root))
+                    if proc_root is not None and (norm_k == proc_root_norm or norm_k.startswith(proc_root_norm + os.sep))
+                    else mkv_p.name
+                )
+                sidecar_names = sorted(Path(s).name for s in ((rec.get("sidecars") or {}).keys()))
+                date_str = str(rec.get("verified_at") or datetime.fromtimestamp(mtime_s).strftime("%Y-%m-%d %H:%M"))
+                lib_root_str = str(proc_root or mkv_p.parent)
+                merged_by_key[norm_k] = {
+                    "name": mkv_p.name, "stem": mkv_p.stem, "title": mkv_p.stem, "year": 0,
+                    "season_num": 0, "seasonNum": 0, "episode_numbers": [], "episodeNumbers": [],
+                    "part_num": None, "partNum": None, "is_multipart": False, "isMultipart": False,
+                    "path": str(mkv_p), "relative_path": rel_p, "display_path": rel_p,
+                    "library_root": lib_root_str, "libraryRoot": lib_root_str, "folder": str(mkv_p.parent),
+                    "category": _infer_ledger_category(rel_p), "edition": "STANDARD",
+                    "size_bytes": sz_bytes, "fileSizeBytes": sz_bytes, "size_gb": round(float(sz_bytes) / (1024 ** 3), 2),
+                    "is_promoted": True, "source": "promoted", "promoted_at": date_str, "added_at": date_str,
+                    "mtime": mtime_s, "subtitles": sidecar_names, "subtitles_badge": format_subtitle_badge_fn(sidecar_names),
+                    "companion_transcodes": [], "companionTranscodes": [], "rungs_count": 0, "rungsCount": 0,
+                    "crc32": str(rec.get("crc32") or ""), "crc_verified": bool(rec.get("verified")),
+                    "crc_verified_at": str(rec.get("verified_at") or ""), "crc_repaired": bool(rec.get("repaired")),
+                }
+        else:
+            for h_it in orch.list_promoted_history(limit=2000):
+                mkv_p = (proc_root / str(h_it.get("relative_path") or h_it.get("name") or "")) if proc_root is not None else (Path(str(h_it.get("folder") or "")) / str(h_it.get("name") or ""))
+                norm_k = _norm_root_prefix(str(mkv_p))
+                rec = lexical_ledger.get(norm_k) or {}
+                is_prom = bool(rec) or (not has_other_libs or (proc_root is not None and proc_root.name.lower() == "processed"))
+                if norm_k in merged_by_key:
+                    existing_item = merged_by_key[norm_k]
+                    if is_prom:
+                        existing_item["is_promoted"], existing_item["source"] = True, "promoted"
+                        if h_it.get("crc32") or rec.get("crc32"):
+                            existing_item["crc32"] = str(h_it.get("crc32") or rec.get("crc32") or "")
+                        if h_it.get("crc_verified") or rec.get("verified"):
+                            existing_item["crc_verified"] = True
+                        if h_it.get("crc_verified_at") or rec.get("verified_at"):
+                            existing_item["crc_verified_at"] = str(h_it.get("crc_verified_at") or rec.get("verified_at") or "")
+                        if h_it.get("crc_repaired") or rec.get("repaired"):
+                            existing_item["crc_repaired"] = True
+                    if h_it.get("subtitles"):
+                        existing_item["subtitles"] = list(h_it["subtitles"])
+                        existing_item["subtitles_badge"] = str(h_it.get("subtitles_badge") or "None")
+                    if h_it.get("companion_transcodes"):
+                        rungs_l = list(h_it["companion_transcodes"])
+                        existing_item["companion_transcodes"] = rungs_l
+                        existing_item["companionTranscodes"] = rungs_l
+                        existing_item["rungs_count"] = len(rungs_l)
+                        existing_item["rungsCount"] = len(rungs_l)
+                    continue
 
-            sz_gb = float(h_it.get("size_gb") or 0.0)
-            sz_bytes = int(round(sz_gb * (1024 ** 3)))
-            lib_root_str = str(proc_root or mkv_p.parent)
-            rungs_l = list(h_it.get("companion_transcodes") or [])
-            merged_by_key[norm_k] = {
-                "name": str(h_it.get("name") or mkv_p.name), "stem": str(h_it.get("stem") or mkv_p.stem),
-                "title": str(h_it.get("stem") or mkv_p.stem), "year": 0, "season_num": 0, "seasonNum": 0,
-                "episode_numbers": [], "episodeNumbers": [], "path": str(mkv_p),
-                "relative_path": str(h_it.get("relative_path") or mkv_p.name), "display_path": str(h_it.get("relative_path") or mkv_p.name),
-                "library_root": lib_root_str, "libraryRoot": lib_root_str, "folder": str(h_it.get("folder") or mkv_p.parent),
-                "category": str(h_it.get("category") or "Library"), "edition": "STANDARD",
-                "size_bytes": sz_bytes, "fileSizeBytes": sz_bytes, "size_gb": sz_gb,
-                "is_promoted": is_prom, "source": "promoted" if is_prom else "library",
-                "promoted_at": str(h_it.get("promoted_at") or ""), "added_at": str(h_it.get("promoted_at") or ""),
-                "mtime": float(h_it.get("mtime") or 0.0), "subtitles": list(h_it.get("subtitles") or []),
-                "subtitles_badge": str(h_it.get("subtitles_badge") or "None"),
-                "companion_transcodes": rungs_l, "companionTranscodes": rungs_l, "rungs_count": len(rungs_l), "rungsCount": len(rungs_l),
-                "crc32": str(h_it.get("crc32") or "") if is_prom else None, "crc_verified": bool(h_it.get("crc_verified")) if is_prom else False,
-                "crc_verified_at": str(h_it.get("crc_verified_at") or ""), "crc_repaired": bool(h_it.get("crc_repaired")),
-            }
+                sz_gb = float(h_it.get("size_gb") or 0.0)
+                sz_bytes = int(round(sz_gb * (1024 ** 3)))
+                lib_root_str = str(proc_root or mkv_p.parent)
+                rungs_l = list(h_it.get("companion_transcodes") or [])
+                merged_by_key[norm_k] = {
+                    "name": str(h_it.get("name") or mkv_p.name), "stem": str(h_it.get("stem") or mkv_p.stem),
+                    "title": str(h_it.get("stem") or mkv_p.stem), "year": 0, "season_num": 0, "seasonNum": 0,
+                    "episode_numbers": [], "episodeNumbers": [], "path": str(mkv_p),
+                    "relative_path": str(h_it.get("relative_path") or mkv_p.name), "display_path": str(h_it.get("relative_path") or mkv_p.name),
+                    "library_root": lib_root_str, "libraryRoot": lib_root_str, "folder": str(mkv_p.parent),
+                    "category": str(h_it.get("category") or "Library"), "edition": "STANDARD",
+                    "size_bytes": sz_bytes, "fileSizeBytes": sz_bytes, "size_gb": sz_gb,
+                    "is_promoted": is_prom, "source": "promoted" if is_prom else "library",
+                    "promoted_at": str(h_it.get("promoted_at") or ""), "added_at": str(h_it.get("promoted_at") or ""),
+                    "mtime": float(h_it.get("mtime") or 0.0), "subtitles": list(h_it.get("subtitles") or []),
+                    "subtitles_badge": str(h_it.get("subtitles_badge") or "None"),
+                    "companion_transcodes": rungs_l, "companionTranscodes": rungs_l, "rungs_count": len(rungs_l), "rungsCount": len(rungs_l),
+                    "crc32": str(h_it.get("crc32") or "") if is_prom else None, "crc_verified": bool(h_it.get("crc_verified")) if is_prom else False,
+                    "crc_verified_at": str(h_it.get("crc_verified_at") or ""), "crc_repaired": bool(h_it.get("crc_repaired")),
+                }
 
         all_items = list(merged_by_key.values())
         with orch._lock:

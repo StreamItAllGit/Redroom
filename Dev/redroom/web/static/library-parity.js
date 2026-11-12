@@ -127,7 +127,7 @@
     const badgesWrap = document.createElement("div");
     badgesWrap.className = "rr-lib-badges-wrap";
 
-    const ptNum = it.part_num ?? it.partNum ?? (/\s+pt(\d+)$/i.exec(it.stem || "")?.[1] || null);
+    const ptNum = it.part_num ?? it.partNum ?? ((it.stem || "").match(/\s+pt(\d+)$/i)?.[1] || null);
     if (ptNum) {
       const ptPill = document.createElement("span");
       ptPill.className = "rr-rung-badge";

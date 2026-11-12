@@ -11,11 +11,11 @@
     <Product>Redroom Media Engine</Product>
     <Company>StreamItAll</Company>
     <Description>Redroom Media Engine Native Windows Launcher</Description>
-    <Version Condition="'$(LauncherVersion)' == ''">0.1.22</Version>
+    <Version Condition="'$(LauncherVersion)' == ''">0.1.23</Version>
     <Version Condition="'$(LauncherVersion)' != ''">$(LauncherVersion)</Version>
     <InformationalVersion>$(Version)</InformationalVersion>
-    <AssemblyVersion>0.1.22.0</AssemblyVersion>
-    <FileVersion>0.1.22.0</FileVersion>
+    <AssemblyVersion>0.1.23.0</AssemblyVersion>
+    <FileVersion>0.1.23.0</FileVersion>
     <ApplicationIcon Condition="Exists('$(LauncherIconPath)')">$(LauncherIconPath)</ApplicationIcon>
     <ApplicationIcon Condition="'$(LauncherIconPath)' == '' and Exists('..\redroom\assets\redroom.ico')">..\redroom\assets\redroom.ico</ApplicationIcon>
     <Deterministic>true</Deterministic>

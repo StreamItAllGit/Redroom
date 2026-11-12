@@ -1,7 +1,7 @@
 # @module: redroom.core.subtitle_injector
 # @purpose: Non-destructive mkvmerge UTF-8 role .srt track injection and keep_ptx resolution-rung sidecar projection.
 # @depends-on: json, logging, os, re, shutil, subprocess, pathlib.Path
-# @exports: ROLE_TRACK_METADATA, ROLE_TO_PLEX_SIDECAR_SUFFIX, resolve_tier_resolution_tags, build_keep_ptx_rung_sidecar_targets, build_mkvmerge_injection_args, inject_role_srts_into_mkv
+# @exports: ROLE_TRACK_METADATA, ROLE_TO_PLEX_SIDECAR_SUFFIX, _resolve_mkvmerge_bin, resolve_tier_resolution_tags, build_keep_ptx_rung_sidecar_targets, inspect_existing_subtitle_tracks, is_mkv_srt_injection_up_to_date, build_mkvmerge_injection_args, inject_role_srts_into_mkv
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("redroom.core.subtitle_injector")
+_SUBPROC_WIN_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+_WIN_DEFAULT_MKVMERGE = r"C:\Program Files\MKVToolNix\mkvmerge.exe"
 
 ROLE_TRACK_METADATA: Dict[str, Dict[str, Any]] = {
     "Master.srt": {"lang": "eng", "track_name": "Redroom Master (SDH)", "hi": True, "forced": False, "default": True},
@@ -90,16 +92,61 @@ def build_keep_ptx_rung_sidecar_targets(
     return targets
 
 
-def inspect_existing_subtitle_tracks(mkv_path: Path, mkvmerge_bin: str = "mkvmerge") -> Tuple[List[int], List[int]]:
+def _discover_role_srt_files(
+    subs_dir: Path,
+    roles: Optional[List[str]] = None,
+) -> List[Tuple[str, Path, Dict[str, Any]]]:
+    """Discover non-empty role `.srt` files in `subs_dir` matching `ROLE_TRACK_METADATA`."""
+    if not subs_dir.exists():
+        return []
+    allowed = {r.lower() for r in roles} if roles else {k.lower() for k in ROLE_TRACK_METADATA}
+    role_files: List[Tuple[str, Path, Dict[str, Any]]] = []
+    for role_name, meta in ROLE_TRACK_METADATA.items():
+        if role_name.lower() not in allowed and Path(role_name).stem.lower() not in allowed:
+            continue
+        candidate = subs_dir / role_name
+        if not candidate.exists():
+            candidate = next((p for p in subs_dir.glob("*.srt") if p.name.lower() == role_name.lower()), candidate)
+        if candidate.exists() and candidate.is_file() and candidate.stat().st_size > 0:
+            role_files.append((role_name, candidate, meta))
+    return role_files
+
+
+def _resolve_mkvmerge_bin(config: Optional[Any] = None) -> Tuple[str, Optional[str]]:
+    """Resolve mkvmerge binary via config.mkvmerge_path / mkvmerge_bin, PATH, or Windows MKVToolNix default."""
+    raw_cfg = str(getattr(config, "mkvmerge_path", None) or getattr(config, "mkvmerge_bin", None) or "").strip()
+    if raw_cfg:
+        resolved = shutil.which(raw_cfg) or (raw_cfg if Path(raw_cfg).is_file() else None)
+        if resolved:
+            return raw_cfg, resolved
+    which_default = shutil.which("mkvmerge")
+    if which_default:
+        return raw_cfg or "mkvmerge", which_default
+    if not raw_cfg and os.name == "nt" and Path(_WIN_DEFAULT_MKVMERGE).is_file():
+        return _WIN_DEFAULT_MKVMERGE, _WIN_DEFAULT_MKVMERGE
+    return raw_cfg or "mkvmerge", None
+
+
+def inspect_existing_subtitle_tracks(
+    mkv_path: Path,
+    mkvmerge_bin: str = "mkvmerge",
+    config: Optional[Any] = None,
+) -> Tuple[List[int], List[int]]:
     """Inspect an MKV via `mkvmerge -J` and return (preserved_subtitle_track_ids, redroom_injected_track_ids)."""
     preserved_ids: List[int] = []
     redroom_ids: List[int] = []
     if not mkv_path.exists():
         return preserved_ids, redroom_ids
+    eff_bin = mkvmerge_bin
+    if not eff_bin or eff_bin == "mkvmerge":
+        _, resolved = _resolve_mkvmerge_bin(config)
+        if resolved:
+            eff_bin = resolved
     try:
         res = subprocess.run(
-            [mkvmerge_bin, "-J", str(mkv_path)],
+            [eff_bin, "-J", str(mkv_path)],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+            creationflags=_SUBPROC_WIN_FLAGS,
         )
         if res.returncode != 0 or not res.stdout.strip():
             return preserved_ids, redroom_ids
@@ -116,6 +163,53 @@ def inspect_existing_subtitle_tracks(mkv_path: Path, mkvmerge_bin: str = "mkvmer
     except Exception as exc:
         logger.debug("mkvmerge -J inspection skipped for %s: %s", mkv_path.name, exc)
     return preserved_ids, redroom_ids
+
+
+def is_mkv_srt_injection_up_to_date(
+    mkv_path: Path,
+    subs_dir: Path,
+    config: Optional[Any] = None,
+    roles: Optional[List[str]] = None,
+) -> bool:
+    """Return True when `mkv_path` is newer than all candidate role `.srt` files and already holds their `Redroom *` tracks."""
+    mkv_path, subs_dir = Path(mkv_path), Path(subs_dir)
+    role_files = _discover_role_srt_files(subs_dir, roles=roles)
+    if not role_files:
+        return True
+    if not mkv_path.exists():
+        return False
+    try:
+        mkv_mtime = mkv_path.stat().st_mtime
+        newest_srt_mtime = max(srt.stat().st_mtime for _, srt, _ in role_files)
+    except OSError:
+        return False
+    if mkv_mtime < newest_srt_mtime:
+        return False
+
+    _, resolved_bin = _resolve_mkvmerge_bin(config)
+    if not resolved_bin:
+        return False
+    try:
+        res = subprocess.run(
+            [resolved_bin, "-J", str(mkv_path)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+            creationflags=_SUBPROC_WIN_FLAGS,
+        )
+        if res.returncode != 0 or not res.stdout.strip():
+            return False
+        data = json.loads(res.stdout)
+        existing_names = {
+            str((tr.get("properties") or {}).get("track_name") or "").strip().lower()
+            for tr in data.get("tracks", [])
+            if str(tr.get("type", "")).lower() == "subtitles"
+        }
+        expected_names = {
+            str(meta.get("track_name", f"Redroom {role_name}")).strip().lower()
+            for role_name, _, meta in role_files
+        }
+        return expected_names.issubset(existing_names)
+    except Exception:
+        return False
 
 
 def build_mkvmerge_injection_args(
@@ -164,22 +258,11 @@ def inject_role_srts_into_mkv(
     if not mkv_path.exists() or not subs_dir.exists():
         return {"status": "missing_inputs", "mkv_path": str(mkv_path), "injected_roles": []}
 
-    allowed = {r.lower() for r in roles} if roles else {k.lower() for k in ROLE_TRACK_METADATA}
-    role_files: List[Tuple[str, Path, Dict[str, Any]]] = []
-    for role_name, meta in ROLE_TRACK_METADATA.items():
-        if role_name.lower() not in allowed and Path(role_name).stem.lower() not in allowed:
-            continue
-        candidate = subs_dir / role_name
-        if not candidate.exists():
-            candidate = next((p for p in subs_dir.glob("*.srt") if p.name.lower() == role_name.lower()), candidate)
-        if candidate.exists() and candidate.is_file() and candidate.stat().st_size > 0:
-            role_files.append((role_name, candidate, meta))
-
+    role_files = _discover_role_srt_files(subs_dir, roles=roles)
     if not role_files:
         return {"status": "no_role_srts", "mkv_path": str(mkv_path), "injected_roles": []}
 
-    mkvmerge_bin = str(getattr(config, "mkvmerge_bin", "") or "mkvmerge")
-    resolved_bin = shutil.which(mkvmerge_bin) or (mkvmerge_bin if Path(mkvmerge_bin).exists() else None)
+    mkvmerge_bin, resolved_bin = _resolve_mkvmerge_bin(config)
     preserved_ids, removed_redroom_ids = (
         inspect_existing_subtitle_tracks(mkv_path, resolved_bin) if resolved_bin else ([], [])
     )
@@ -208,7 +291,11 @@ def inject_role_srts_into_mkv(
         }
 
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+        res = subprocess.run(
+            cmd,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
+            creationflags=_SUBPROC_WIN_FLAGS,
+        )
         if res.returncode in (0, 1) and temp_out.exists() and temp_out.stat().st_size > 0:
             os.replace(str(temp_out), str(mkv_path))
             return {

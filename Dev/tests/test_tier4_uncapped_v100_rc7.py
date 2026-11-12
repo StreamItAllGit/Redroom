@@ -219,7 +219,8 @@ class TestTier4UncappedV100RC7(unittest.TestCase):
     # 1. Version Stamp & Optional Auto Tier 4 Config / Env Persistence
     # ------------------------------------------------------------------
     def test_version_and_tier4_config_persistence_and_env(self):
-        self.assertEqual(redroom.__version__, "0.1.22")
+        expected_ver = json.loads((Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig"))["version"]
+        self.assertEqual(redroom.__version__, expected_ver)
         self.assertFalse(self.cfg.enable_tier4_auto)
 
         self.cfg.enable_tier4_auto = True
@@ -630,7 +631,8 @@ class TestTier4UncappedV100RC7(unittest.TestCase):
             st_resp = client.get("/api/v1/state")
             self.assertEqual(st_resp.status_code, 200)
             st_data = st_resp.json()
-            self.assertEqual(st_data["version"], "0.1.22")
+            expected_ver = json.loads((Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig"))["version"]
+            self.assertEqual(st_data["version"], expected_ver)
             self.assertFalse(st_data["config"]["enable_tier4_auto"])
 
             # Verify new Tier 4 controls exist in served HTML shell

@@ -143,8 +143,9 @@ class TestRC14DeploymentLibraryAndControls(unittest.TestCase):
     # 1. Standard 12 §3 Clean Deployment Layout & Operational Scripts
     # ------------------------------------------------------------------
     def test_standard_12_clean_layout_and_scripts_zero_pause(self) -> None:
-        self.assertEqual(redroom.__version__, "0.1.22")
         dev_root = Path(__file__).resolve().parents[1]
+        expected_ver = json.loads((dev_root.parent / "active.state").read_text(encoding="utf-8-sig"))["version"]
+        self.assertEqual(redroom.__version__, expected_ver)
 
         launch_bat = dev_root / "Launch.bat"
         self.assertTrue(launch_bat.exists(), "Dev/Launch.bat must exist")

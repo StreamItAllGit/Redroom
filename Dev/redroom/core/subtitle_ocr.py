@@ -1,4 +1,10 @@
-"""Resilient Google Lens composite sheet OCR runner with per-sheet retry and isolated fallback."""
+# @module: redroom.core.subtitle_ocr
+# @purpose: Resilient Google Lens composite sheet OCR runner with deterministic crash fast-abort, session circuit breaker, and isolated fallback.
+# @depends-on: json, os, subprocess, sys, time, pathlib.Path
+# @exports: LENS_CIRCUIT_COOLDOWN_SECONDS, is_lens_circuit_open, trip_lens_circuit_breaker, reset_lens_circuit_breaker, is_deterministic_lens_cli_crash, ocr_lens_sheet_with_retry, isolated_sheet_tesseract_fallback, process_google_lens_sheet_batch
+
+from __future__ import annotations
+
 import json
 import os
 import subprocess
@@ -6,6 +12,48 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+LENS_CIRCUIT_COOLDOWN_SECONDS: float = 600.0
+_LENS_CIRCUIT_OPEN_UNTIL: float = 0.0
+_LENS_CIRCUIT_REASON: str = ""
+_DETERMINISTIC_LENS_MARKERS: Tuple[str, ...] = (
+    "traceback (most recent call last):",
+    "modulenotfounderror",
+    "importerror",
+    "syntaxerror",
+    "is not recognized as an internal or external command",
+)
+
+
+def is_lens_circuit_open() -> bool:
+    """Return True if the Google Lens CLI circuit breaker is currently open (cooldown active)."""
+    return time.monotonic() < _LENS_CIRCUIT_OPEN_UNTIL
+
+
+def trip_lens_circuit_breaker(reason: str, cooldown_seconds: float = LENS_CIRCUIT_COOLDOWN_SECONDS) -> None:
+    """Open the session circuit breaker so subsequent sheets/tracks bypass doomed Lens CLI invocations."""
+    global _LENS_CIRCUIT_OPEN_UNTIL, _LENS_CIRCUIT_REASON
+    _LENS_CIRCUIT_OPEN_UNTIL = time.monotonic() + max(0.0, float(cooldown_seconds))
+    _LENS_CIRCUIT_REASON = str(reason or "deterministic_failure")
+
+
+def reset_lens_circuit_breaker() -> None:
+    """Reset the Google Lens CLI circuit breaker state (used for deterministic test isolation)."""
+    global _LENS_CIRCUIT_OPEN_UNTIL, _LENS_CIRCUIT_REASON
+    _LENS_CIRCUIT_OPEN_UNTIL = 0.0
+    _LENS_CIRCUIT_REASON = ""
+
+
+def is_deterministic_lens_cli_crash(
+    stdout_txt: str,
+    stderr_txt: str,
+    exc: Optional[BaseException] = None,
+) -> bool:
+    """Return True when CLI output or exception indicates a non-transient crash (missing binary, Python Traceback, import error)."""
+    if isinstance(exc, FileNotFoundError):
+        return True
+    combined = f"{stdout_txt or ''}\n{stderr_txt or ''}\n{exc or ''}".lower()
+    return any(marker in combined for marker in _DETERMINISTIC_LENS_MARKERS)
 
 
 def ocr_lens_sheet_with_retry(
@@ -24,7 +72,15 @@ def ocr_lens_sheet_with_retry(
     max_retries: int = 2,
     retry_delay: Optional[float] = None,
 ) -> Optional[Any]:
-    """Runs `chrome-lens-cli.exe` on a single composite sheet with up to `max_retries` retries (1.5s backoff)."""
+    """Runs `chrome-lens-cli.exe` on a single composite sheet with fast-abort on deterministic CLI crashes."""
+    if is_lens_circuit_open():
+        return None
+    if not Path(lens_bin).exists():
+        trip_lens_circuit_breaker(f"missing lens binary: {lens_bin}")
+        if log_callback and callable(log_callback):
+            log_callback(f"  [OCR] Google Lens CLI binary missing ({lens_bin}) — tripping circuit breaker.")
+        return None
+
     eff_delay = (
         float(retry_delay)
         if retry_delay is not None
@@ -53,13 +109,25 @@ def ocr_lens_sheet_with_retry(
                 ),
             )
             stdout_txt = (res_lens.stdout or "").strip() if res_lens is not None else ""
+            stderr_txt = (res_lens.stderr or "").strip() if res_lens is not None else ""
             if res_lens is not None and res_lens.returncode == 0 and stdout_txt:
                 return json.loads(stdout_txt)
+            if is_deterministic_lens_cli_crash(stdout_txt, stderr_txt):
+                trip_lens_circuit_breaker("Google Lens CLI deterministic crash (Python Traceback / import error)")
+                if log_callback and callable(log_callback):
+                    log_callback(
+                        f"  [OCR] Google Lens CLI crashed deterministically on sheet {sheet_idx}/{total_sheets} "
+                        f"(attempt {attempt}) — tripping circuit breaker without retry."
+                    )
+                return None
         except Exception as exc:
             if log_callback and callable(log_callback):
                 log_callback(
                     f"  [OCR] Google Lens sheet {sheet_idx}/{total_sheets} attempt {attempt}/{total_attempts} error: {exc}"
                 )
+            if is_deterministic_lens_cli_crash("", "", exc):
+                trip_lens_circuit_breaker(f"Google Lens CLI deterministic exception: {type(exc).__name__}")
+                return None
 
         if attempt < total_attempts:
             if log_callback and callable(log_callback):
@@ -132,11 +200,16 @@ def process_google_lens_sheet_batch(
     max_retries: int = 2,
     retry_delay: Optional[float] = None,
 ) -> Tuple[List[Tuple[int, int, str]], int, int]:
-    """Processes all composite sheets in `manifest_list` with per-sheet retry and isolated fallback.
-
-    Returns `(all_entries, succeeded_sheets, failed_sheets)`.
-    """
+    """Processes composite sheets in `manifest_list` with retry, circuit breaker, and isolated fallback."""
     total_sheets = len(manifest_list)
+    if is_lens_circuit_open():
+        if log_callback and callable(log_callback):
+            log_callback(
+                f"  [OCR] Google Lens circuit breaker open ({_LENS_CIRCUIT_REASON or 'cooldown active'}) — "
+                f"skipping {total_sheets} sheet(s) for immediate Tesseract fallback."
+            )
+        return ([], 0, total_sheets)
+
     total_subs = sum(
         len(s.get("bands", []) if isinstance(s.get("bands", []), list) else [s.get("bands")])
         for s in manifest_list
@@ -145,6 +218,7 @@ def process_google_lens_sheet_batch(
     done_subs = 0
     succeeded_sheets = 0
     failed_sheets = 0
+    consecutive_initial_failures = 0
 
     ocr_env = os.environ.copy()
     ocr_env["TMP"] = str(sheets_dir)
@@ -183,8 +257,21 @@ def process_google_lens_sheet_batch(
             sheet_entries = map_coords_fn(words_data, bands)
             all_entries.extend(sheet_entries)
             succeeded_sheets += 1
+            consecutive_initial_failures = 0
         else:
             failed_sheets += 1
+            if succeeded_sheets == 0:
+                consecutive_initial_failures += 1
+            if is_lens_circuit_open() or (succeeded_sheets == 0 and consecutive_initial_failures >= 2):
+                if not is_lens_circuit_open():
+                    trip_lens_circuit_breaker("2 consecutive initial sheets failed with 0 successes")
+                if log_callback and callable(log_callback):
+                    log_callback(
+                        f"  [Warning] Google Lens circuit breaker open on sheet {sheet_idx}/{total_sheets} — "
+                        "aborting remaining sheets for full-stream Tesseract fallback."
+                    )
+                return ([], 0, total_sheets)
+
             if log_callback and callable(log_callback):
                 log_callback(
                     f"  [Warning] Google Lens sheet {sheet_idx}/{total_sheets} failed after {max_retries + 1} attempts — running isolated sheet fallback."
@@ -199,7 +286,6 @@ def process_google_lens_sheet_batch(
             if fallback_entries:
                 all_entries.extend(fallback_entries)
             elif succeeded_sheets == 0 and sheet_idx == 1 and total_sheets == 1:
-                # Single-sheet failure with no fallback: abort immediately
                 return ([], 0, 1)
 
         done_subs += len(bands)

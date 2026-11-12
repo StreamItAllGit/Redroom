@@ -6,7 +6,7 @@
   "id": "redroom",
   "displayName": "Redroom",
   "display_name": "Redroom",
-  "version": "0.1.22",
+  "version": "0.1.23",
   "sdkVersion": "1.0.0",
   "minSuiteVersion": "1.0.0",
   "archetype": "companion_daemon",

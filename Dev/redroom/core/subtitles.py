@@ -916,6 +916,12 @@ class SubtitleManager:
         if not lens_bin.exists() or not libse_dll.exists():
             return False
 
+        from redroom.core.subtitle_ocr import is_lens_circuit_open, process_google_lens_sheet_batch
+
+        if is_lens_circuit_open():
+            self.log(f"  [OCR] Google Lens circuit breaker open — bypassing sheet unpacking for {bitmap_path.name}.")
+            return False
+
         ext = bitmap_path.suffix.lower()
         if ext not in (".sup", ".sub"):
             return False
@@ -1007,7 +1013,7 @@ for ($b = 0; $b -lt $items.Count; $b += $batchSize) {{
         bands = $bands
     }}
 }}
-$manifest | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $outDir 'manifest.json') -Encoding UTF8
+[System.IO.File]::WriteAllText((Join-Path $outDir 'manifest.json'), ($manifest | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
 """
             self.log(f"  [OCR] Unpacking {bitmap_path.name} into composite sheets for Google Lens...")
             if progress_callback and callable(progress_callback):
@@ -1033,8 +1039,6 @@ $manifest | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $outDir 'mani
             total_subs = sum(len(s.get("bands", [])) for s in manifest_list)
             if total_sheets == 0 or total_subs == 0:
                 return False
-
-            from redroom.core.subtitle_ocr import process_google_lens_sheet_batch
 
             all_entries, ok_sheets, failed_sheets = process_google_lens_sheet_batch(
                 config=self.config,

@@ -309,8 +309,9 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
     # Phase 4 & 5: Sister-App Parity REST APIs, Mother Manifest & C# Wizard
     # ------------------------------------------------------------------
     def test_phase4_and_5_sister_app_parity_endpoints_and_installer_wizard(self) -> None:
-        self.assertEqual(redroom.__version__, "0.1.22")
         dev_root = Path(__file__).resolve().parents[1]
+        expected_ver = json.loads((dev_root.parent / "active.state").read_text(encoding="utf-8-sig"))["version"]
+        self.assertEqual(redroom.__version__, expected_ver)
 
         manifest = json.loads((dev_root / "mother.manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["app_id"], "redroom")
@@ -344,7 +345,7 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
         csproj_txt = (dev_root / "installer" / "Redroom.Installer.csproj").read_text(encoding="utf-8")
         self.assertIn("<OutputType>WinExe</OutputType>", csproj_txt)
         self.assertIn("<UseWindowsForms>true</UseWindowsForms>", csproj_txt)
-        self.assertIn("0.1.22", csproj_txt)
+        self.assertIn(expected_ver, csproj_txt)
 
         wizard_cs = (dev_root / "installer" / "InstallerWizardForm.cs").read_text(encoding="utf-8")
         prog_cs = (dev_root / "installer" / "Program.cs").read_text(encoding="utf-8")

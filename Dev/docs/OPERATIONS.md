@@ -1,10 +1,10 @@
 # Redroom Media Engine — Operations Runbook
 
 - **Project:** `Redroom` (`D:\Projects\Personal\Redroom\`)
-- **Active Build Version:** `v0.1.22` (Next In-Dev Target: `v0.1.23`)
+- **Active Build Version:** `v0.1.23` (Next In-Dev Target: `v0.1.24`)
 - **Canonical Production Root:** `D:\Programs\Redroom\`
 - **Default Ports:** `:5180` (Production Web Server & REST/SSE API), `:8580` (Tailscale Serve HTTPS PWA), `:15180` (Isolated Sandbox Verification)
-- **Last Updated:** `2026-11-08`
+- **Last Updated:** `2026-11-11`
 
 ---
 
@@ -15,21 +15,21 @@ Redroom follows the Dev Bible 6-Folder Project Hierarchy ([Standard 01](file:///
 ### 1.1 Development Workspace (`D:\Projects\Personal\Redroom\`)
 ```text
 D:\Projects\Personal\Redroom\
-├── active.state                    # Project lifecycle state & active version (0.1.22)
+├── active.state                    # Project lifecycle state & active version (0.1.23)
 ├── README.md                       # Root Documentation Quartet (1/4)
 ├── FEATURES.md                     # Root Documentation Quartet (2/4)
 ├── ROADMAP.md                      # Root Documentation Quartet (3/4)
 ├── CHANGELOG.md                    # Root Documentation Quartet (4/4)
 ├── AGENTS.md                       # 4-Section Project Context Anchor (<= 40 lines / 2 KB)
 ├── Archive\                        # Historical .7z snapshots & docs-folded-20261104.7z
-├── Builds\                         # Versioned staged build roots (Builds\v0.1.22\)
+├── Builds\                         # Versioned staged build roots (Builds\v0.1.23\)
 ├── Dev\                            # Active Python & C# source code, lib\, tests\, and docs\
 │   ├── launcher\                   # Native .NET 8 root launcher (Redroom.Launcher.csproj)
 │   ├── installer\                  # Native .NET 8 single-EXE WinForms installer (Redroom.Installer.csproj)
-│   ├── lib\                        # Pinned Foundation C# SDK DLLs (Foundation.*.dll v0.2.1)
+│   ├── lib\                        # Pinned read-only Foundation C# SDK DLLs (Foundation.*.dll v0.2.1)
 │   ├── redroom\                    # Python package (core\, web\, ui\, foundation_core\ v0.2.0, assets\)
 │   ├── scripts\                    # Automation & build scripts (build_installer.ps1, *.bat)
-│   ├── tests\                      # 43 pytest suites (262 unit & integration tests)
+│   ├── tests\                      # 44 unittest/pytest suites (270 unit & integration tests)
 │   └── docs\                       # 4-Doc Manual Shelf + plans\ + reports\
 ├── Installers\                     # Signed single-EXE installers (mirrored to D:\Projects\Installers\)
 ├── Releases\                       # 6-file distribution bundles (Latest\, Latest.7z, v*.7z)
@@ -114,7 +114,7 @@ All global options (`--data-dir`, `--config`, `--log-dir`, `--test-mode`, `--hea
 | `--no-shortcuts` | Skips Start Menu and installation root `.lnk` shortcut creation. |
 | `--uninstall` | Removes application binaries (`Redroom.exe`, `app\`, `scripts\`), shortcuts, and Windows Uninstall registry keys while preserving `data\` and `logs\`. |
 | `--purge-data` | Used with `--uninstall` to also delete `data\`, `logs\`, and `backups\`. |
-| `--test-mode` | Enforces fail-closed sandbox containment (requires `--data-dir`, blocks `D:\Programs\`, and virtualizes registry writes to `<data-dir>\uninstall-registry.json`). |
+| `--test-mode` | Enforces fail-closed sandbox containment (requires `--data-dir`, scopes process discovery/termination strictly to `fullInstallRoot` with zero hardcoded host `Programs` literals, and virtualizes registry writes to `<data-dir>\uninstall-registry.json`). |
 | `--data-dir <dir>`, `--config <path>`, `--log-dir <dir>` | Overrides sandbox containment root, JSON config path, and `installer.log` output directory. |
 
 ### 2.4 Environment Variables ([`Dev/redroom/core/config.py`](file:///D:/Projects/Personal/Redroom/Dev/redroom/core/config.py#L36-L2205))
@@ -165,8 +165,9 @@ All global options (`--data-dir`, `--config`, `--log-dir`, `--test-mode`, `--hea
 | `write_hash_sidecars_on_promote` | `bool` | `true` | Write Housekeeping-compatible `<File>.mkv.hash` CRC32 sidecar JSON files alongside promoted `.mkv` masters (`v1.0.0-rc.20`). |
 | `auto_align_with_sister_apps` | `bool` | `false` | Opt-in automatic coexistence preset alignment when a sister application (`Housekeeping`) is detected on shared library roots (`v1.0.0-rc.20`). |
 | `multipart_handling_mode` | `string` | `"merge"` | `"merge"` (losslessly stitch `pt1+pt2` via `mkvmerge`) or `"keep_ptx"` (keep separate `* - * ptX.mkv` files with resolution-rung sidecars) (`v0.1.22`). |
-| `subtitle_delivery_mode` | `string` | `"both"` | `"both"` (inject `.srt` tracks into `.mkv` + write external sidecars), `"sidecar_only"`, or `"inject_only"` (`v0.1.22`). |
+| `subtitle_delivery_mode` | `string` | `"both"` | `"both"` (inject `.srt` tracks into `.mkv` + write external sidecars), `"sidecar_only"`, or `"inject_only"` (skips duplicate remuxing via `is_mkv_srt_injection_up_to_date()` and fails closed in `v0.1.23` by preserving external `.srt` sidecars with a warning whenever MKV track injection did not succeed). |
 | `tv_episode_ordering_source` | `string` | `"tvdb_aired"` | `"tvdb_aired"` (align episodes, inline holiday specials, and 4-digit Year-Seasons to TheTVDB Aired order) or `"tmdb"` (`v0.1.22`). |
+| `mkvmerge_path` | `string` | `"mkvmerge"` | Explicit `mkvmerge` binary path resolved by `_resolve_mkvmerge_bin(config)` (with fallback to `mkvmerge_bin`, `PATH`, and `C:\Program Files\MKVToolNix\mkvmerge.exe`). |
 | `movie_runtime_tolerance_pct` | `float` | `0.15` | Allowed runtime variance (`15%`) when matching movies against TMDB. |
 | `tv_runtime_tolerance_pct` | `float` | `0.20` | Allowed runtime variance (`20%`) when matching TV episodes against TMDB. |
 | `max_path_limit` | `int` | `240` | Maximum Windows path length ceiling before title truncation is applied during staging/promotion. |
@@ -193,7 +194,7 @@ All global options (`--data-dir`, `--config`, `--log-dir`, `--test-mode`, `--hea
 
 ### 4.2 PID Files & Active Directory Lock Sentinels
 1. **Daemon PID Sentinel (`<cache_dir>\redroom_web.pid` — [`web/daemon.py#L56-L102`](file:///D:/Projects/Personal/Redroom/Dev/redroom/web/daemon.py#L56-L102)):**
-   - Written on daemon startup (`run_foreground_server()`) with `{"pid": <int>, "host": "0.0.0.0", "port": 5180, "started_at": <epoch>, "version": "1.0.0-rc.21"}` (or `redroom_web_<port>.pid` when running on a non-5180 port like `:15180`).
+   - Written on daemon startup (`run_foreground_server()`) with `{"pid": <int>, "host": "0.0.0.0", "port": 5180, "started_at": <epoch>, "version": "0.1.23"}` (or `redroom_web_<port>.pid` when running on a non-5180 port like `:15180`).
    - Verified via both `is_pid_alive(pid)` (`OpenProcess` `PROCESS_QUERY_LIMITED_INFORMATION`) and `GET /api/health`.
 2. **Staging & Scratch Work-Dir Lock (`<dir>\.in_progress.lock` — [`core/config.py#L404-L421`](file:///D:/Projects/Personal/Redroom/Dev/redroom/core/config.py#L404-L421)):**
    - Written inside active `.staging\<folder>\` and `scratch_dir\<task>\` directories with `{"pid": <int>, "timestamp": <epoch>}`.
@@ -219,12 +220,17 @@ All global options (`--data-dir`, `--config`, `--log-dir`, `--test-mode`, `--hea
   - The SSE hub emits a `: keepalive` / `ping` frame every `15s` when idle and pushes a `telemetry` event every `6s` while clients are connected.
   - Subprocess runners (`mkvextract`, `mkvmerge`, `ffmpeg`, `chrome-lens-cli`, `faster-whisper`) emit live step progress (`\r\x1b[K` in CLI, `progress` SSE events in Web UI) at `<= 15s` intervals.
 
-### 5.3 System Doctor (`POST /api/v1/system/doctor/run` — [`web/parity.py#L323-L460`](file:///D:/Projects/Personal/Redroom/Dev/redroom/web/parity.py#L323-L460))
-Executes non-destructive verification across:
+### 5.3 System Doctor & Scheduled Maintenance Jobs (`web/parity.py`, `web/orchestrator.py`)
+`POST /api/v1/system/doctor/run` ([`web/parity.py#L323-L460`](file:///D:/Projects/Personal/Redroom/Dev/redroom/web/parity.py#L323-L460)) executes non-destructive verification across:
 1. Python runtime version & `faster-whisper` / `rapidfuzz` / `psutil` availability.
 2. External binary existence and `--version` execution for `mkvmerge`, `mkvextract`, `mkvinfo`, `ffmpeg`, `ffprobe`, `SubtitleEdit`, `chrome-lens-cli`, `tesseract`, and `MediaInfo`.
 3. Directory existence and write-permission probes on `source_dir`, `processed_dir`, `scratch_dir`, and `cache_dir`.
 4. TMDB API key presence, Antigravity AI runtime (`localharness.exe` / `GEMINI_API_KEY`) readiness, and `sister_coexistence` status (checking active `.hklock` sentinels, `.mkv.hash` sidecar settings, and schedule window overlaps).
+
+Built-in scheduled jobs managed by `ScheduleManager` (`cache\schedules.json`) and executed on `RedroomWebOrchestrator` ([`web/orchestrator.py#L1945-L2015`](file:///D:/Projects/Personal/Redroom/Dev/redroom/web/orchestrator.py#L1945-L2015)):
+- **`nightly_scan`** $\rightarrow$ `start_scan()`: Runs asynchronous source rip scanning and staging when Load Guard is clear.
+- **`weekly_scratch_clean`** $\rightarrow$ `clean_scratch(max_age_hours=12.0)`: Delegates to `clean_temp_files(dry_run=False, max_age_hours=12.0)` to reclaim stale `scratch_dir` subfolders (`>= 12h`) whose `.in_progress.lock` PID is no longer alive.
+- **`daily_integrity_audit`** $\rightarrow$ `audit_library_integrity()`: Non-destructively iterates `self.integrity_ledger.load_all()` (`promoted_integrity.json`), verifies file existence and Matroska EBML header/tail readability (`verify_mkv_ebml_header`), logs a structured summary, and returns Standard 18 dual-case telemetry (`total_item_count`/`totalItemCount`, `verified_count`/`verifiedCount`, `missing_count`/`missingCount`, `corrupt_count`/`corruptCount`, `verified_at_utc`/`verifiedAtUtc` ISO-8601 `YYYY-MM-DDTHH:mm:ss.fffZ`).
 
 ---
 
@@ -236,7 +242,7 @@ Executes non-destructive verification across:
   ```powershell
   D:\Programs\Redroom\Redroom.exe backup
   ```
-- **Output Location:** `<data_dir>\backups\redroom-backup-v<Version>-YYYYMMDD_HHMMSS.7z` (contains `config.json`, `cache\promoted_integrity.json`, `cache\library_master_cache.json`, `cache\schedules.json`, `cache\notifications.json`, `cache\config_snapshots.json`, and recent `logs\`).
+- **Output Location:** `<data_dir>\backups\redroom-backup-v<Version>-YYYYMMDD_HHMMSS.7z` (runs headlessly via `CREATE_NO_WINDOW` and archives `config.json`, `cache\promoted_integrity.json` + legacy `cache\integrity_ledger.json`, `cache\library_master_cache.json`, `cache\schedules.json`, `cache\notifications.json`, `cache\config_snapshots.json`, and recent `logs\`).
 
 ### 6.2 Rolling Back Configuration Changes (20-Snapshot Ring Buffer)
 Every configuration save automatically records a snapshot in `cache\config_snapshots.json`.
@@ -247,7 +253,7 @@ Every configuration save automatically records a snapshot in `cache\config_snaps
 Before every upgrade, `Redroom-Setup-v*.exe` creates `D:\Programs\Redroom\backups\pre-upgrade-v<PreviousVersion>-YYYYMMDD_HHMMSS.zip` containing the previous `Redroom.exe`, `app\`, and `scripts\`. To manually roll back to the previous binary state:
 ```powershell
 D:\Programs\Redroom\Redroom.exe stop
-Expand-Archive -LiteralPath "D:\Programs\Redroom\backups\pre-upgrade-v1.0.0-rc.19-hf.3-*.zip" -DestinationPath "D:\Programs\Redroom" -Force
+Expand-Archive -LiteralPath "D:\Programs\Redroom\backups\pre-upgrade-v0.1.22-*.zip" -DestinationPath "D:\Programs\Redroom" -Force
 D:\Programs\Redroom\Redroom.exe
 ```
 
@@ -256,18 +262,18 @@ D:\Programs\Redroom\Redroom.exe
 ## 7. Build, Deployment, Upgrade & Rollback Runbook
 
 ### 7.1 Building & Signing the Single-EXE Installer and `Releases\` Bundle
-From `D:\Projects\Personal\Redroom\Dev\`, run [`scripts\build_installer.ps1`](file:///D:/Projects/Personal/Redroom/Dev/scripts/build_installer.ps1#L1-L402):
+From `D:\Projects\Personal\Redroom\Dev\`, run [`scripts\build_installer.ps1`](file:///D:/Projects/Personal/Redroom/Dev/scripts/build_installer.ps1#L1-L452):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File "D:\Projects\Personal\Redroom\Dev\scripts\build_installer.ps1"
 ```
 
 What `build_installer.ps1` executes deterministically:
-1. Reads the active version from `Dev\pyproject.toml` (`1.0.0-rc.21`).
-2. Compiles and Authenticode-signs `Redroom.exe` (`Dev\launcher\Redroom.Launcher.csproj`) in an ephemeral `%TEMP%\rr_lnch_*` directory and stages the clean release tree in `Builds\v<Version>\` (`Redroom.exe` + `AGENTS.md` + `app\` + `scripts\`).
+1. Reads the active version from `Dev\pyproject.toml` (`0.1.23`).
+2. Compiles and Authenticode-signs `Redroom.exe` (`Dev\launcher\Redroom.Launcher.csproj`) in an ephemeral `%TEMP%\rr_lnch_*` directory and stages the clean release tree in `Builds\v<Version>\` (`Redroom.exe` + sanitized `AGENTS.md` + `app\` + `scripts\`).
 3. Runs the **PII / Path Sanitization Regex Gate** across all staged files (blocking `C:\Users\<name>`, `D:\Projects\`, `D:\Programs\`, `AIza*`, and `sk-*`) and verifies the **Payload Completeness Gate** (`>= 45` files).
-4. Packages `payload.zip` + `metadata.json` (`PayloadSha256`, `FileCount`) in `%TEMP%\rr_inst_*`, compiles `Redroom.Installer.csproj` (`win-x64`, self-contained, single-file, zero PDBs), and signs `Installers\Redroom-Setup-v<Version>-win-x64.exe` with the `CN=StreamItAll Dev Certification` SHA-256 certificate.
-5. Mirrors the newest signed installer to `D:\Projects\Installers\` (removing superseded `Redroom-Setup-*.exe` copies there).
+4. Leaves `Dev\lib\Foundation.*.dll` 100% read-only while GZip-staging `Foundation.Core.dll.gz` and `Foundation.Installer.dll.gz` in `%TEMP%` (`/p:FoundationResourceStageDir=...`, decompressed at runtime via `GZipStream` in `ResolveEmbeddedFoundationAssembly`), packages `payload.zip` + `metadata.json` (`PayloadSha256`, `FileCount`) in `%TEMP%\rr_inst_*`, compiles `Redroom.Installer.csproj` (`win-x64`, self-contained, single-file, zero PDBs), and signs `Installers\Redroom-Setup-v<Version>-win-x64.exe`.
+5. Mirrors the newest signed installer to `D:\Projects\Installers\` (removing superseded `Redroom-Setup-*.exe` copies there) and runs `audit_installer.ps1` (`FindingCount: 0` across Pillars 1–4).
 6. Generates the 6-file distribution bundle in `Releases\Latest\` (`Redroom-Setup-v<Version>-win-x64.exe`, sanitized `README.md` generated directly from `Dev\docs\USER_GUIDE.md` per [Standard 16 §3.5](file:///D:/Projects/Personal/_DevBible/16_PROJECT_DOSSIERS_AND_FEATURE_TRACKING.md), `FEATURES.md`, `RELEASE_NOTES.md`, `CHANGELOG.md`, and `SHA256SUMS.txt`) and compresses `Releases\Latest.7z` and `Releases\v<Version>.7z`.
 
 ### 7.2 Deploying an Approved Release to Canonical Production (`D:\Programs\Redroom\`)
@@ -276,11 +282,11 @@ What `build_installer.ps1` executes deterministically:
 
 ```powershell
 # 1. Verify installer signature and embedded payload hash
-Get-AuthenticodeSignature "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.22-win-x64.exe"
-& "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.22-win-x64.exe" --verify
+Get-AuthenticodeSignature "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.23-win-x64.exe"
+& "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.23-win-x64.exe" --verify
 
 # 2. Execute in-place upgrade (automatically stops daemon, backs up app\, preserves data\ & logs\)
-& "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.22-win-x64.exe" --silent --install-dir "D:\Programs\Redroom"
+& "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.23-win-x64.exe" --silent --install-dir "D:\Programs\Redroom"
 
 # 3. Relaunch daemon and verify health on :5180
 & "D:\Programs\Redroom\Redroom.exe" --no-browser
@@ -295,7 +301,7 @@ All live runtime verification and installer testing must execute inside `D:\Proj
 
 ```powershell
 $sb = "D:\Projects\Personal\Redroom\Sandbox"
-$inst = "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.22-win-x64.exe"
+$inst = "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.23-win-x64.exe"
 
 # 1. Verify embedded payload SHA-256
 & $inst --verify
@@ -357,10 +363,10 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:15180/api/v1/system/doctor
   2. Click **🧹 Clean Temp Files Now** under `Settings & Tools` (`POST /api/v1/clean`) to purge any orphaned `.redroom-part` or `split_*` scratch directories.
   3. Re-run **▶ Scan & Stage** or **✅ Promote Verified**.
 
-### Playbook 3: Subtitle OCR Timeouts on Embedded VobSub/PGS Streams or `mkvmerge -J` Exit Code 2 on Active Rips
-- **Historical Incident:** [`v1.0.0-rc.19-hf.2.2026-11-03_0025`](file:///D:/Projects/Personal/Redroom/Dev/docs/reports/archive/v1.0.0-rc.19-hf.2.2026-11-03_0025.-.production-log-crashes-timeouts-and-spam.md)
-- **Symptoms:** Log shows `'SubtitleEdit.exe' timed out` during an AI consultation or `'mkvmerge.exe' exited with code 2 ... could not be opened for reading: open file error` while MakeMKV is ripping another track in the same folder.
-- **Root Cause & Built-In Guard (`rc.19-hf.3`):** `ocr_embedded_subtitle_stream()` now fast-paths staged `.srt` files and slices VobSub `.idx` cue timestamps to the requested `[start_sec, end_sec]` window (`_slice_vobsub_idx_to_window()`) instead of OCR-ing all 1,500+ full-disc cues. Furthermore, `inspect_disc_folder_topology()` and `inspect_container_and_chapters()` check `prober.is_file_locked(sib)` upfront and skip actively writing MakeMKV files (`{"writing_in_progress": True}`).
+### Playbook 3: Subtitle OCR Timeouts, Bracketed Path Crashes, or Google Lens CLI Traceback Storms
+- **Historical Incidents:** [`v1.0.0-rc.19-hf.2.2026-11-03_0025`](file:///D:/Projects/Personal/Redroom/Dev/docs/reports/archive/v1.0.0-rc.19-hf.2.2026-11-03_0025.-.production-log-crashes-timeouts-and-spam.md), [`0.1.22.2026-11-11_1955`](file:///D:/Projects/Personal/Redroom/Dev/docs/reports/archive/0.1.22.2026-11-11_1955.-.full-audit-errors-and-optimizations.md)
+- **Symptoms:** `'SubtitleEdit.exe' timed out` during an AI consultation, PowerShell `Set-Content` wildcard failures on `[`/`]` edition folders, or `chrome-lens-cli.exe` Python `Traceback` errors retrying across dozens of composite sheets.
+- **Root Cause & Built-In Guard (`rc.19-hf.3` & `v0.1.23`):** `ocr_embedded_subtitle_stream()` fast-paths staged `.srt` files and slices VobSub `.idx` cue timestamps (`_slice_vobsub_idx_to_window()`); `core/subtitles.py` writes composite `manifest.json` via `[System.IO.File]::WriteAllText` (bypassing PowerShell wildcard globbing); and `core/subtitle_ocr.py` detects deterministic `chrome-lens-cli` crashes (`is_deterministic_lens_cli_crash()`) or `>= 2` consecutive initial failed sheets (`0` successes) to trip a 10-minute session circuit breaker (`is_lens_circuit_open()`) and fall back in `<3s` to SubtitleEdit Tesseract OCR. Furthermore, under `subtitle_delivery_mode == "inject_only"`, `transactional_promote_item()` fails closed by preserving external `.srt` sidecars whenever `mkvmerge` (`_resolve_mkvmerge_bin(config)`) is unavailable or track muxing fails.
 
 ### Playbook 4: Cross-App Media Library Collision Between Redroom (`:5180`) and Housekeeping (`:5178`)
 - **Historical Incident:** [`v1.0.0-rc.19-hf.3.2026-11-03_1715`](file:///D:/Projects/Personal/Redroom/Dev/docs/reports/archive/v1.0.0-rc.19-hf.3.2026-11-03_1715.-.interapp-media-library-coexistence.md)

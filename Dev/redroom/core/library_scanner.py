@@ -24,9 +24,10 @@ _SOURCE_TOKEN_RE = re.compile(
     re.IGNORECASE,
 )
 _MKV_TRANSCODE_RUNG_RE = re.compile(
-    r"\((?:144p|240p|360p|480p|720p|1080p|1440p|2160p|4k)\)(?:\s*\{edition-[^}]+\})?(?:\s+pt\d+)?\.mkv$",
+    r"\((?:144p|240p|360p|480p|720p|1080p|1440p|2160p|4k)\)(?:\s*\{edition-[^}]+\})?(?:\s+(?:-\s+)?pt\d+)?\.mkv$",
     re.IGNORECASE,
 )
+_RES_TOKEN_STRIP_RE = re.compile(r"\((?:Original|144p|240p|360p|480p|720p|1080p|1440p|2160p|4K)\)", re.IGNORECASE)
 _TRANSCODE_EXTS = {".mp4", ".m4v"}
 _SIDECAR_SUB_EXTS = {".srt", ".ass", ".ssa", ".sub", ".idx", ".sup", ".vtt"}
 _EXTRA_FOLDER_NAMES = {"extras", "featurettes", "behind the scenes", "deleted scenes", "interviews", "scenes", "shorts", "trailers", "other"}
@@ -41,8 +42,23 @@ _GENERIC_MOVIE_SIDECARS = {
     "master.srt", "regular.srt", "auto.srt", "translation.srt", "forced.srt", "commentary.srt",
     "jpn.srt", "extra.srt", "plain.srt", "sdh.srt", "tagged.srt", "master_sdh.srt", "transcript.srt", "hearing_impaired.srt",
 }
+_MAX_STAT_CACHE_ENTRIES = 25_000
 _RECENT_FOLDER_MTIME_NS: Dict[str, int] = {}
 _RECENT_FILE_STATS: Dict[str, Tuple[int, int]] = {}
+
+
+def _put_bounded(cache: Dict[str, Any], key: str, val: Any) -> None:
+    if key not in cache and len(cache) >= _MAX_STAT_CACHE_ENTRIES:
+        for k in list(cache.keys())[: max(1, _MAX_STAT_CACHE_ENTRIES // 5)]:
+            cache.pop(k, None)
+    cache[key] = val
+
+
+def _normalize_rung_base_stem(raw_stem: str) -> Tuple[str, Optional[int]]:
+    pt_m = _PART_NUM_RE.search(raw_stem or "")
+    pt_num = int(pt_m.group("pt")) if pt_m else None
+    s = _RES_TOKEN_STRIP_RE.sub("", _EDITION_BRACE_RE.sub("", _PART_NUM_RE.sub("", raw_stem or "")))
+    return re.sub(r"\s+", " ", s).strip(" -_.").lower(), pt_num
 
 
 def normalize_lookup_title(title: str) -> str:
@@ -192,7 +208,7 @@ def iter_media_leaf_folders_fast(
 
         if has_mkv:
             try:
-                _RECENT_FOLDER_MTIME_NS[cur_str] = int(current.stat().st_mtime_ns)
+                _put_bounded(_RECENT_FOLDER_MTIME_NS, cur_str, int(current.stat().st_mtime_ns))
             except OSError:
                 pass
             folders.append(current)
@@ -224,7 +240,7 @@ def scan_single_media_folder_fast(
                     if ext == ".mkv":
                         try:
                             st = entry.stat(follow_symlinks=False)
-                            _RECENT_FILE_STATS[str(p)] = (int(st.st_size), int(st.st_mtime_ns))
+                            _put_bounded(_RECENT_FILE_STATS, str(p), (int(st.st_size), int(st.st_mtime_ns)))
                         except OSError:
                             pass
                         mkv_files.append(p)
@@ -356,14 +372,18 @@ def parse_mkv_master(
     norm_ed = normalize_edition_token(edition_tag, source_type, filename)
     if not (norm_title := normalize_lookup_title(title)):
         return None
-    stem_lower = stem.lower()
-    base_stem_no_ed = re.sub(r"\s*\{edition-[^}]+\}", "", stem, flags=re.IGNORECASE).strip().lower()
-    base_stem_no_orig = re.sub(r"\s*\(original\)$", "", base_stem_no_ed, flags=re.IGNORECASE).strip()
-    matched_transcodes = [
-        str(tf) for tf in transcode_files
-        if single_master_in_folder or tf.stem.lower() == stem_lower or tf.stem.lower().startswith(stem_lower)
-        or (base_stem_no_orig and tf.stem.lower().startswith(base_stem_no_orig)) or (not is_tv and tf.stem.lower() == base_stem_no_ed)
-    ]
+    stem_lower, master_ed_l = stem.lower(), edition_tag.lower()
+    master_base, _ = _normalize_rung_base_stem(stem)
+    matched_transcodes: List[str] = []
+    for tf in transcode_files:
+        tf_s, tf_low = tf.stem, tf.stem.lower()
+        tf_base, tf_pt = _normalize_rung_base_stem(tf_s)
+        tf_ed_l = m_ted.group("ed").strip().lower() if (m_ted := _EDITION_BRACE_RE.search(tf_s)) else ""
+        ed_ok = not tf_ed_l or not master_ed_l or tf_ed_l == master_ed_l
+        if (single_master_in_folder and (tf_pt is None or tf_pt == part_num)) or (
+            ed_ok and tf_pt == part_num and (tf_low.startswith(stem_lower) or (bool(master_base) and tf_base.startswith(master_base)))
+        ):
+            matched_transcodes.append(str(tf))
     pt_token_low = f" pt{part_num}." if part_num is not None else ""
     matched_subtitles = [
         str(sf) for sf in subtitle_files

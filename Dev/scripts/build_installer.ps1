@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $false)]
     [string]$Version = "",
@@ -267,11 +267,31 @@ try {
     }
     Set-Content -LiteralPath $metaJsonPath -Encoding UTF8 -Value ($metaObj | ConvertTo-Json)
 
-    # Copy C# installer source + Foundation lib DLLs + icon into %TEMP%\rr_inst_*\src so MSBuild never touches workspace path strings
+    # Copy C# installer source + Foundation lib DLLs + GZip-staged Foundation.*.dll.gz + icon into %TEMP%\rr_inst_* so MSBuild never touches workspace path strings
     $tempLibDir = Join-Path $tempStage "lib"
-    New-Item -ItemType Directory -Force -Path $tempLibDir | Out-Null
+    $foundationStageDir = Join-Path $tempStage "foundation_gz"
+    New-Item -ItemType Directory -Force -Path $tempLibDir, $foundationStageDir | Out-Null
     if (Test-Path -LiteralPath (Join-Path $devRoot "lib")) {
         Copy-Item -Path (Join-Path $devRoot "lib\*.dll") -Destination $tempLibDir -Force
+        foreach ($fDllName in @("Foundation.Core.dll", "Foundation.Installer.dll")) {
+            $srcDll = Join-Path $tempLibDir $fDllName
+            if (Test-Path -LiteralPath $srcDll) {
+                $dstGz = Join-Path $foundationStageDir "$fDllName.gz"
+                $inDllStream = [System.IO.File]::OpenRead($srcDll)
+                $outGzFile = [System.IO.File]::Create($dstGz)
+                try {
+                    $gzStream = New-Object System.IO.Compression.GZipStream($outGzFile, [System.IO.Compression.CompressionLevel]::Optimal)
+                    try {
+                        $inDllStream.CopyTo($gzStream)
+                    } finally {
+                        $gzStream.Dispose()
+                    }
+                } finally {
+                    $outGzFile.Dispose()
+                    $inDllStream.Dispose()
+                }
+            }
+        }
     }
     Copy-Item -LiteralPath (Join-Path $devRoot "installer\Redroom.Installer.csproj") -Destination (Join-Path $projCopyDir "Redroom.Installer.csproj") -Force
     Copy-Item -LiteralPath (Join-Path $devRoot "installer\Program.cs") -Destination (Join-Path $projCopyDir "Program.cs") -Force
@@ -293,6 +313,7 @@ try {
         "/p:InstallerPayloadZip=$payloadZip",
         "/p:InstallerMetadataJson=$metaJsonPath",
         "/p:InstallerIconPath=$iconDst",
+        "/p:FoundationResourceStageDir=$foundationStageDir",
         "/nologo"
     )
     & dotnet @dotnetArgs
@@ -305,45 +326,22 @@ try {
         throw "Expected single-file output missing: $compiledExe"
     }
 
-    # 4. Validate zero loose sidecar folders/non-.exe files in Installers\ while retaining historical versioned .exe installers side-by-side
+    # 4. Validate zero loose sidecar folders/non-.exe files in Installers\ and retain only the latest signed installer .exe
     $outExeName = "Redroom-Setup-v$Version-win-x64.exe"
     $finalExePath = Join-Path $installersDir $outExeName
     foreach ($existing in @(Get-ChildItem -LiteralPath $installersDir -Force)) {
         if ($existing.PSIsContainer -or ($existing.Extension -ine ".exe")) {
             throw "Single-EXE Violation inside Installers\ (loose sidecar found): $($existing.FullName)"
         }
+        if ($existing.Name -ine $outExeName) {
+            Remove-Item -LiteralPath $existing.FullName -Force -ErrorAction SilentlyContinue
+        }
     }
 
     Copy-Item -LiteralPath $compiledExe -Destination $finalExePath -Force
 
     # 5. Cryptographically sign with Authenticode SHA-256
-    $cert = $null
-    if ($CertThumbprint) {
-        $cert = Get-Item "Cert:\CurrentUser\My\$CertThumbprint" -ErrorAction SilentlyContinue
-    }
-    if (-not $cert) {
-        $cert = @(Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue |
-            Where-Object { $_.NotAfter -gt (Get-Date) } |
-            Sort-Object @{Expression = { if ($_.Subject -match "StreamItAll") { 0 } else { 1 } }; Ascending = $true}, @{Expression = "NotAfter"; Descending = $true} |
-            Select-Object -First 1)
-        if ($cert -is [array]) { $cert = if ($cert.Count -gt 0) { $cert[0] } else { $null } }
-    }
-    if (-not $cert) {
-        throw "No active Code Signing certificate found in Cert:\CurrentUser\My."
-    }
-
-    $signtool = @(Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter "signtool.exe" -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -match "\\x64\\signtool\.exe$" } |
-        Sort-Object FullName -Descending |
-        Select-Object -First 1)
-    if ($signtool -and $signtool.Count -gt 0) {
-        & $signtool[0].FullName sign /fd SHA256 /sha1 $cert.Thumbprint /q $finalExePath
-        if ($LASTEXITCODE -ne 0) {
-            throw "signtool.exe failed with exit code $LASTEXITCODE"
-        }
-    } else {
-        Set-AuthenticodeSignature -LiteralPath $finalExePath -Certificate $cert -HashAlgorithm SHA256 | Out-Null
-    }
+    Invoke-SignBinary $finalExePath
 
     # 6. Mirror latest installer to central Installers directory and remove superseded copies
     $workspaceRoot = (Resolve-Path (Join-Path $projectRoot "..\..")).Path
@@ -355,19 +353,15 @@ try {
         Copy-Item -LiteralPath $finalExePath -Destination (Join-Path $centralInstallersDir $outExeName) -Force
     }
 
-    # 7. Package Standard 03 §6 6-file End-User Distribution Bundle in Releases\Latest\, Releases\Latest.7z, and Releases\v$Version.7z
-    function ConvertTo-SanitizedEndUserMarkdown([string]$RawText) {
-        if (-not $RawText) { return "" }
-        $clean = $RawText
-        $clean = [regex]::Replace($clean, '(?i)file:///[A-Za-z]:/Projects/[^)\s"]+', '')
-        $clean = [regex]::Replace($clean, '(?i)file:///[A-Za-z]:/Programs/[^)\s"]+', '')
-        $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Projects[\\/]+(?:Personal[\\/]+)?Redroom[\\/]*', '<ProjectRoot>\')
-        $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Projects[\\/]+', '<Workspace>\')
-        $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Programs[\\/]+Redroom[\\/]*', '<InstallDir>\')
-        $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Programs[\\/]+', '<ProgramsDir>\')
-        $clean = [regex]::Replace($clean, '(?i)C:[\\/]+Users[\\/]+(?!Public|Default)[A-Za-z0-9._-]+', '%USERPROFILE%')
-        return $clean
+    $auditScript = Join-Path $env:USERPROFILE ".gemini\config\skills\release-packaging\scripts\audit_installer.ps1"
+    if (Test-Path -LiteralPath $auditScript) {
+        & $auditScript -InstallerPath $finalExePath -StagingDir $buildSource -ExpectedVersion $Version
+        if ($LASTEXITCODE -ne 0) {
+            throw "audit_installer.ps1 failed for '$finalExePath' (exit code $LASTEXITCODE)"
+        }
     }
+
+    # 7. Package Standard 03 §6 6-file End-User Distribution Bundle in Releases\Latest\, Releases\Latest.7z, and Releases\v$Version.7z
 
     $releasesDir = Join-Path $projectRoot "Releases"
     $latestReleaseDir = Join-Path $releasesDir "Latest"

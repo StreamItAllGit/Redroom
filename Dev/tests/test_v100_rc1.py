@@ -72,12 +72,13 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_version_is_1_0_0_rc7_and_cli_version_flag(self):
-        """Verifies __version__ is strictly '1.0.0-rc.18' and CLI --version reports it cleanly."""
-        self.assertEqual(redroom.__version__, "0.1.22")
+        """Verifies __version__ matches active.state and CLI --version reports it cleanly."""
+        expected_ver = json.loads((Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig"))["version"]
+        self.assertEqual(redroom.__version__, expected_ver)
         runner = CliRunner()
         res = runner.invoke(cli_app, ["--version"])
         self.assertEqual(res.exit_code, 0)
-        self.assertIn("Redroom v0.1.22", res.stdout)
+        self.assertIn(f"Redroom v{expected_ver}", res.stdout)
 
     @unittest.skipUnless(os.name == "nt", "Win32 priority enforcement test requires Windows")
     def test_post_spawn_priority_enforcement_overrides_child_self_downgrade(self):

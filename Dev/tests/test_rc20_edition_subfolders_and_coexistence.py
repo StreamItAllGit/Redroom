@@ -44,7 +44,9 @@ from redroom.web.server import create_web_app
 
 class TestRC20EditionSubfoldersAndCoexistence(unittest.TestCase):
     def test_version_is_rc20(self) -> None:
-        self.assertEqual(__version__, "0.1.22")
+        dev_root = Path(__file__).resolve().parents[1]
+        expected_ver = json.loads((dev_root.parent / "active.state").read_text(encoding="utf-8-sig"))["version"]
+        self.assertEqual(__version__, expected_ver)
 
     def test_t1_t2_movie_and_tv_edition_subfolders_and_unified_extras(self) -> None:
         """Movies and TV Episodes must route into <Edition> subfolders, and all extras route into Extras\\."""

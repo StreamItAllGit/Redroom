@@ -167,13 +167,22 @@ def validate_media_file_header(path: Path) -> Tuple[bool, str]:
     return True, "ok"
 
 
+verify_mkv_ebml_header = validate_media_file_header
+
+
 class IntegrityLedger:
     """Thread-safe JSON ledger storing verified CRC32 checksums for promoted library items in `cache_dir`."""
 
     _lock = threading.Lock()
+    _mem_cache: Dict[str, Tuple[int, int, Dict[str, Dict[str, Any]]]] = {}
 
     def __init__(self, config: RedroomConfig):
         self.config = config
+
+    @classmethod
+    def clear_cache(cls) -> None:
+        with cls._lock:
+            cls._mem_cache.clear()
 
     @property
     def ledger_path(self) -> Path:
@@ -191,20 +200,43 @@ class IntegrityLedger:
 
     def load_all(self) -> Dict[str, Dict[str, Any]]:
         p = self.ledger_path
-        if not p.exists():
+        norm_p = os.path.normcase(os.path.normpath(str(p)))
+        try:
+            st = p.stat()
+        except OSError:
+            with self._lock:
+                self._mem_cache.pop(norm_p, None)
             return {}
+        sig = (int(st.st_mtime_ns), int(st.st_size))
         with self._lock:
+            cached = self._mem_cache.get(norm_p)
+            if cached is not None and cached[0] == sig[0] and cached[1] == sig[1]:
+                return {k: dict(v) for k, v in cached[2].items()}
             try:
-                data = json.loads(p.read_text(encoding="utf-8"))
-                return data if isinstance(data, dict) else {}
+                raw = json.loads(p.read_text(encoding="utf-8"))
+                parsed: Dict[str, Dict[str, Any]] = (
+                    {str(k): dict(v) for k, v in raw.items() if isinstance(v, dict)}
+                    if isinstance(raw, dict)
+                    else {}
+                )
+                self._mem_cache[norm_p] = (sig[0], sig[1], parsed)
+                return {k: dict(v) for k, v in parsed.items()}
             except (OSError, json.JSONDecodeError):
+                self._mem_cache.pop(norm_p, None)
                 return {}
 
     def _save_all_locked(self, data: Dict[str, Dict[str, Any]]) -> None:
         p = self.ledger_path
+        norm_p = os.path.normcase(os.path.normpath(str(p)))
         tmp = p.with_suffix(f".{os.getpid()}.tmp")
         tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
         os.replace(str(tmp), str(p))
+        try:
+            st = p.stat()
+            snapshot = {str(k): dict(v) for k, v in data.items() if isinstance(v, dict)}
+            self._mem_cache[norm_p] = (int(st.st_mtime_ns), int(st.st_size), snapshot)
+        except OSError:
+            self._mem_cache.pop(norm_p, None)
 
     def get_record(self, mkv_path: Path) -> Optional[Dict[str, Any]]:
         data = self.load_all()
@@ -521,6 +553,7 @@ def transactional_promote_item(
     reserved_targets: set = set()
     created_dirs: List[Path] = []
     target_final_dirs: List[Path] = []
+    srt_injected_mkvs: set[str] = set()
 
     for staged_d in staged_dirs:
         is_primary_dir = staged_d == getattr(item, "staged_dir", None)
@@ -575,22 +608,43 @@ def transactional_promote_item(
         sub_delivery_mode = str(getattr(config, "subtitle_delivery_mode", "both") or "both").strip().lower()
         inject_srt_flag = bool(getattr(config, "inject_srt_into_mkv", True)) and sub_delivery_mode in ("both", "inject_only")
 
+        primary_mkvs: List[Path] = []
         if is_primary_dir and inject_srt_flag:
             primary_mkvs = [p for p in staged_d.iterdir() if p.is_file() and p.suffix.lower() == ".mkv"]
             if primary_mkvs:
                 try:
-                    from redroom.core.subtitle_injector import inject_role_srts_into_mkv
+                    from redroom.core.subtitle_injector import (
+                        inject_role_srts_into_mkv,
+                        is_mkv_srt_injection_up_to_date,
+                    )
 
-                    inject_role_srts_into_mkv(primary_mkvs[0], staged_d, config=config)
+                    if is_mkv_srt_injection_up_to_date(primary_mkvs[0], staged_d, config=config):
+                        srt_injected_mkvs.add(os.path.normcase(str(primary_mkvs[0])))
+                    else:
+                        inj_res = inject_role_srts_into_mkv(primary_mkvs[0], staged_d, config=config)
+                        if inj_res.get("status") == "injected":
+                            srt_injected_mkvs.add(os.path.normcase(str(primary_mkvs[0])))
                 except Exception:
                     pass
+
+        primary_mkv_injected = bool(
+            primary_mkvs and os.path.normcase(str(primary_mkvs[0])) in srt_injected_mkvs
+        )
+        warned_inject_fallback = False
 
         for f in sorted(staged_d.iterdir(), key=lambda p: (0 if p.suffix.lower() != ".mkv" else 1, p.name.lower())):
             if f.name in (".staged_meta.json", ".in_progress.lock") or f.name.endswith((".hklock", ".hash")) or not f.is_file():
                 continue
             if f.suffix.lower() == ".srt":
                 if sub_delivery_mode == "inject_only":
-                    continue
+                    if primary_mkv_injected and bool(srt_injected_mkvs):
+                        continue
+                    if not warned_inject_fallback:
+                        log_fn(
+                            f"[Warning] Subtitle delivery is 'inject_only', but MKV track injection did not succeed "
+                            f"for '{staged_d.name}'; preserving external .srt sidecar(s) so subtitles are never lost."
+                        )
+                        warned_inject_fallback = True
                 if is_primary_dir and item_part_num is not None and int(item_part_num) >= 1 and clean_can_stem:
                     from redroom.core.subtitle_injector import build_keep_ptx_rung_sidecar_targets
 
@@ -677,8 +731,9 @@ def transactional_promote_item(
                     and canonical_raw is not None
                 )
 
-                # Pre-flight staged source check & self-healing from canonical raw rip if staged copy was damaged
-                src_ok, src_reason = validate_media_file_header(active_src)
+                # Pre-flight staged source check & self-healing from canonical raw rip ONLY when staged header/tail is damaged.
+                # Legitimate size divergence (e.g. injected Redroom UTF-8 subtitle tracks) must preserve `active_src` and `repaired=False`.
+                src_ok, src_reason = verify_mkv_ebml_header(active_src)
                 if not src_ok:
                     if can_self_heal_from_raw and canonical_raw is not None:
                         log_fn(
@@ -691,17 +746,6 @@ def transactional_promote_item(
                         raise PromotionIntegrityError(
                             f"Staged file '{active_src.name}' failed pre-flight integrity check ({src_reason})."
                         )
-                elif can_self_heal_from_raw and canonical_raw is not None:
-                    try:
-                        if active_src.stat().st_size != canonical_raw.stat().st_size:
-                            log_fn(
-                                f"[Integrity Self-Heal] Staged MKV '{active_src.name}' byte count ({active_src.stat().st_size}) "
-                                f"differs from raw source ({canonical_raw.stat().st_size}); repairing from canonical raw rip..."
-                            )
-                            active_src = canonical_raw
-                            repaired = True
-                    except OSError:
-                        pass
 
                 last_err: Optional[Exception] = None
                 verified_rec: Optional[VerifiedFileRecord] = None
@@ -819,25 +863,6 @@ def transactional_promote_item(
                                 if transfer_mode == "copy" and src_crc and dst_crc != src_crc:
                                     raise OSError(f"CRC32 checksum mismatch (source {src_crc} != destination {dst_crc})")
 
-                            # If hardlinked from a non-hardlinked staged copy (<64 MiB), cross-check against canonical raw rip too!
-                            if (
-                                is_mkv
-                                and transfer_mode == "hardlink"
-                                and can_self_heal_from_raw
-                                and canonical_raw is not None
-                                and dst_crc not in ("", "HARDLINK")
-                            ):
-                                try:
-                                    same_inode = active_src.stat().st_ino == canonical_raw.stat().st_ino
-                                except OSError:
-                                    same_inode = False
-                                if not same_inode and expected_sz <= FAST_LOCAL_VERIFY_LIMIT_BYTES:
-                                    raw_crc, raw_sz = compute_file_crc32(canonical_raw)
-                                    if dst_crc != raw_crc or dst_sz != raw_sz:
-                                        raise OSError(
-                                            f"staged copy differed from canonical source rip (raw {raw_crc} != staged {dst_crc})"
-                                        )
-
                         verified_rec = VerifiedFileRecord(
                             source_name=src_file.name,
                             target_path=target,
@@ -864,8 +889,13 @@ def transactional_promote_item(
                             f"[Integrity Warning] Promotion verification failed for '{target.name}' "
                             f"(attempt {attempt}/{max_attempts}: {exc})"
                         )
-                        # Escalate to canonical raw rip on retry if available for unsplit single MKVs
-                        if can_self_heal_from_raw and canonical_raw is not None and active_src != canonical_raw:
+                        # Escalate to canonical raw rip on retry ONLY when active_src header/tail itself is damaged
+                        if (
+                            can_self_heal_from_raw
+                            and canonical_raw is not None
+                            and active_src != canonical_raw
+                            and not verify_mkv_ebml_header(active_src)[0]
+                        ):
                             log_fn(f"[Integrity Auto-Heal] Switching retry source to canonical raw rip: {canonical_raw.name}")
                             active_src = canonical_raw
                             repaired = True

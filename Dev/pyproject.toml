@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "redroom"
-version = "0.1.22"
+version = "0.1.23"
 description = "Redroom: Local-first autonomous media processing, VobSub/PGS OCR, progressive dialogue matching, Tier 4 forensic sandbox, and CRC32-verified library promotion engine."
 readme = "README.md"
 requires-python = ">=3.11"

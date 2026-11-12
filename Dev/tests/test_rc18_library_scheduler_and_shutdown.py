@@ -33,22 +33,23 @@ from redroom.web.server import create_web_app
 
 class TestRC18LibrarySchedulerAndShutdown(unittest.TestCase):
     def test_version_lockstep_rc18(self) -> None:
-        self.assertEqual(redroom.__version__, "0.1.22")
+        active_state = json.loads((PROJECT_ROOT / "active.state").read_text(encoding="utf-8-sig"))
+        expected_ver = active_state["version"]
+        self.assertEqual(redroom.__version__, expected_ver)
         pyproject = (DEV_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.1.22"', pyproject)
+        self.assertIn(f'version = "{expected_ver}"', pyproject)
         installer_csproj = (DEV_ROOT / "installer" / "Redroom.Installer.csproj").read_text(encoding="utf-8")
-        self.assertIn(">0.1.22</Version>", installer_csproj)
+        self.assertIn(f">{expected_ver}</Version>", installer_csproj)
         launcher_csproj = (DEV_ROOT / "launcher" / "Redroom.Launcher.csproj").read_text(encoding="utf-8")
-        self.assertIn(">0.1.22</Version>", launcher_csproj)
+        self.assertIn(f">{expected_ver}</Version>", launcher_csproj)
         sw_js = (DEV_ROOT / "redroom" / "web" / "static" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("redroom-shell-v0.1.22", sw_js)
+        self.assertIn(f"redroom-shell-v{expected_ver}", sw_js)
         index_html = (DEV_ROOT / "redroom" / "web" / "static" / "index.html").read_text(encoding="utf-8")
-        self.assertIn(">v0.1.22</span>", index_html)
+        self.assertIn(f">v{expected_ver}</span>", index_html)
         self.assertIn('<span class="rr-tab-label">Library</span>', index_html)
         self.assertIn('id="lib-source-pills"', index_html)
         self.assertIn('id="lib-pagination-bar"', index_html)
-        active_state = json.loads((PROJECT_ROOT / "active.state").read_text(encoding="utf-8"))
-        self.assertEqual(active_state["version"], "0.1.22")
+        self.assertTrue(expected_ver.startswith("0.1."))
         changelog = (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn("## [1.0.0-rc.18] - 2026-11-02", changelog)
 

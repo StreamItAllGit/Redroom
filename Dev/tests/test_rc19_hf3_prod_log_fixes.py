@@ -31,7 +31,7 @@ class TestRC19HF3ProdLogFixes(unittest.TestCase):
             with patch("redroom.ui.cli.sys.stdout") as mock_stdout:
                 mock_stdout.write.side_effect = OSError(22, "Invalid argument")
                 # Neither _safe_echo nor _cli_echo may raise
-                _safe_echo("Redroom v0.1.22")
+                _safe_echo(f"Redroom v{__version__}")
                 _cli_echo(cfg, "⏹ Redroom Web Daemon stopped on :5180 (PID: 143644).")
         cfg.log_to_file.assert_called_once()
 

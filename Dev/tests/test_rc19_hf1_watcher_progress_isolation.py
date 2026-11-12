@@ -29,25 +29,25 @@ from redroom.web.orchestrator import ProgressTrack, QueueEntry, RedroomWebOrches
 
 class TestRC19HF1WatcherProgressIsolation(unittest.TestCase):
     def test_version_lockstep_rc19_hf1(self) -> None:
-        self.assertEqual(redroom.__version__, "0.1.22")
+        active_state = json.loads((PROJECT_ROOT / "active.state").read_text(encoding="utf-8-sig"))
+        expected_ver = active_state["version"]
+        self.assertEqual(redroom.__version__, expected_ver)
         pyproject = (DEV_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.1.22"', pyproject)
+        self.assertIn(f'version = "{expected_ver}"', pyproject)
         installer_csproj = (DEV_ROOT / "installer" / "Redroom.Installer.csproj").read_text(encoding="utf-8")
-        self.assertIn(">0.1.22</Version>", installer_csproj)
-        self.assertIn("<FileVersion>0.1.22.0</FileVersion>", installer_csproj)
+        self.assertIn(f">{expected_ver}</Version>", installer_csproj)
+        self.assertIn(f"<FileVersion>{expected_ver}.0</FileVersion>", installer_csproj)
         launcher_csproj = (DEV_ROOT / "launcher" / "Redroom.Launcher.csproj").read_text(encoding="utf-8")
-        self.assertIn(">0.1.22</Version>", launcher_csproj)
-        self.assertIn("<FileVersion>0.1.22.0</FileVersion>", launcher_csproj)
+        self.assertIn(f">{expected_ver}</Version>", launcher_csproj)
+        self.assertIn(f"<FileVersion>{expected_ver}.0</FileVersion>", launcher_csproj)
         sw_js = (DEV_ROOT / "redroom" / "web" / "static" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("redroom-shell-v0.1.22", sw_js)
+        self.assertIn(f"redroom-shell-v{expected_ver}", sw_js)
         index_html = (DEV_ROOT / "redroom" / "web" / "static" / "index.html").read_text(encoding="utf-8")
-        self.assertIn(">v0.1.22</span>", index_html)
+        self.assertIn(f">v{expected_ver}</span>", index_html)
         app_js = (DEV_ROOT / "redroom" / "web" / "static" / "app.js").read_text(encoding="utf-8")
-        self.assertIn('version: "0.1.22"', app_js)
-        active_state = json.loads((PROJECT_ROOT / "active.state").read_text(encoding="utf-8"))
-        self.assertEqual(active_state["version"], "0.1.22")
+        self.assertIn(f'version: "{expected_ver}"', app_js)
         changelog = (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertIn("## [0.1.22] -", changelog)
+        self.assertIn(f"## [{expected_ver}] -", changelog)
 
     def test_debouncer_loop_does_not_fire_progress_callback(self) -> None:
         """Verify candidate file debounce countdown updates row-level status ONLY and NEVER touches global progress."""

@@ -48,7 +48,7 @@ public static class Program
         AppDomain.CurrentDomain.AssemblyResolve += ResolveEmbeddedFoundationAssembly;
     }
 
-    private static Assembly? ResolveEmbeddedFoundationAssembly(object? sender, ResolveEventArgs args)
+    internal static Assembly? ResolveEmbeddedFoundationAssembly(object? sender, ResolveEventArgs args)
     {
         try
         {
@@ -57,8 +57,19 @@ public static class Program
             {
                 return null;
             }
+            var asm = Assembly.GetExecutingAssembly();
+            string gzResourceName = $"Redroom.Installer.Embedded.{shortName}.dll.gz";
+            using var gzStream = asm.GetManifestResourceStream(gzResourceName);
+            if (gzStream != null)
+            {
+                using var decompressor = new GZipStream(gzStream, CompressionMode.Decompress);
+                using var decompressedMs = new MemoryStream();
+                decompressor.CopyTo(decompressedMs);
+                return Assembly.Load(decompressedMs.ToArray());
+            }
+
             string resourceName = $"Redroom.Installer.Embedded.{shortName}.dll";
-            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName);
+            using var stream = asm.GetManifestResourceStream(resourceName);
             if (stream == null)
             {
                 return null;
@@ -919,11 +930,12 @@ public static class Program
 
         bool hadActiveDaemon = false;
         int currentSelfPid = Environment.ProcessId;
+        string fullInstallRoot = Path.GetFullPath(installDir)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
         // Task 2.1: Native .NET Termination of Redroom.exe Launcher Processes
         try
         {
-            string fullInstallRoot = Path.GetFullPath(installDir);
             foreach (var redroomProc in Process.GetProcessesByName("Redroom"))
             {
                 using (redroomProc)
@@ -945,8 +957,7 @@ public static class Program
                             {
                                 Debug.WriteLine($"MainModule inspect notice for PID {redroomProc.Id}: {ex.Message}");
                             }
-                            if (!string.IsNullOrEmpty(modPath) &&
-                                modPath.Contains(@"D:\Programs", StringComparison.OrdinalIgnoreCase) &&
+                            if (string.IsNullOrEmpty(modPath) ||
                                 !modPath.StartsWith(fullInstallRoot, StringComparison.OrdinalIgnoreCase))
                             {
                                 continue;
@@ -988,7 +999,7 @@ public static class Program
                 discoveredPids.Add(browserPid);
             }
 
-            foreach (int daemonPid in FindRunningDaemonProcessIds(logDir, testMode))
+            foreach (int daemonPid in FindRunningDaemonProcessIds(fullInstallRoot, logDir, testMode))
             {
                 discoveredPids.Add(daemonPid);
             }
@@ -1080,7 +1091,7 @@ public static class Program
                 discoveredPids.Add(browserPid);
             }
 
-            foreach (int daemonPid in FindRunningDaemonProcessIds(logDir, testMode))
+            foreach (int daemonPid in FindRunningDaemonProcessIds(fullInstallRoot, logDir, testMode))
             {
                 discoveredPids.Add(daemonPid);
             }
@@ -1137,26 +1148,27 @@ public static class Program
         return hadActiveDaemon;
     }
 
-    private static List<int> FindRunningDaemonProcessIds(string? logDir, bool testMode = false)
+    private static List<int> FindRunningDaemonProcessIds(string fullInstallRoot, string? logDir, bool testMode = false)
     {
         var pids = new List<int>();
         var protectedProdPids = new HashSet<int>();
+        string normRoot = (fullInstallRoot ?? string.Empty).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string normRootPrefix = string.IsNullOrEmpty(normRoot) ? string.Empty : normRoot + Path.DirectorySeparatorChar;
         if (testMode)
         {
-            string[] prodPidFiles =
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string[] userPidFiles =
             [
-                @"D:\Programs\Redroom\data\cache\redroom_web.pid",
-                @"D:\Programs\Redroom\data\cache\redroom_web_5180.pid",
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".mkv-episode-matcher", "cache", "redroom_web.pid"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".mkv-episode-matcher", "cache", "redroom_web_5180.pid"),
+                Path.Combine(userProfile, ".mkv-episode-matcher", "cache", "redroom_web.pid"),
+                Path.Combine(userProfile, ".mkv-episode-matcher", "cache", "redroom_web_5180.pid"),
             ];
-            foreach (string prodPidFile in prodPidFiles)
+            foreach (string pidFile in userPidFiles)
             {
                 try
                 {
-                    if (File.Exists(prodPidFile))
+                    if (File.Exists(pidFile))
                     {
-                        using var doc = JsonDocument.Parse(File.ReadAllText(prodPidFile, Encoding.UTF8));
+                        using var doc = JsonDocument.Parse(File.ReadAllText(pidFile, Encoding.UTF8));
                         if (doc.RootElement.TryGetProperty("pid", out var pProp) && pProp.TryGetInt32(out int prodPid) && prodPid > 0)
                         {
                             protectedProdPids.Add(prodPid);
@@ -1165,15 +1177,17 @@ public static class Program
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine($"Prod PID file inspect notice: {ex.Message}");
+                    Debug.WriteLine($"PID file inspect notice: {ex.Message}");
                 }
             }
         }
         try
         {
-            string psScript = testMode
-                ? "Get-CimInstance Win32_Process -Filter \"Name LIKE 'python%'\" | Where-Object { $_.CommandLine -match 'redroom' -and $_.CommandLine -notmatch '5180' -and $_.CommandLine -notmatch 'D:\\\\Programs' -and $_.CommandLine -notmatch 'unittest' -and $_.CommandLine -notmatch 'pytest' } | Select-Object -ExpandProperty ProcessId"
-                : "Get-CimInstance Win32_Process -Filter \"Name LIKE 'python%'\" | Where-Object { $_.CommandLine -match 'redroom' -and $_.CommandLine -notmatch 'unittest' -and $_.CommandLine -notmatch 'pytest' } | Select-Object -ExpandProperty ProcessId";
+            const string psScript =
+                "$items = @(Get-CimInstance Win32_Process -Filter \"Name LIKE 'python%'\" | " +
+                "Where-Object { $_.CommandLine -match 'redroom' -and $_.CommandLine -notmatch 'unittest' -and $_.CommandLine -notmatch 'pytest' } | " +
+                "ForEach-Object { [PSCustomObject]@{ Pid = [int]$_.ProcessId; Cmd = [string]$_.CommandLine; Exe = [string]$_.ExecutablePath } }); " +
+                "if ($items.Count -gt 0) { ConvertTo-Json -InputObject $items -Compress }";
             string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(psScript));
             var psi = new ProcessStartInfo
             {
@@ -1187,12 +1201,37 @@ public static class Program
             using var proc = Process.Start(psi);
             if (proc != null)
             {
-                string output = proc.StandardOutput.ReadToEnd();
+                string output = proc.StandardOutput.ReadToEnd().Trim();
                 proc.WaitForExit(4000);
-                foreach (string line in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+                if (!string.IsNullOrWhiteSpace(output))
                 {
-                    if (int.TryParse(line.Trim(), out int pid) && pid > 0 && !protectedProdPids.Contains(pid))
+                    using var doc = JsonDocument.Parse(output);
+                    IEnumerable<JsonElement> rows = doc.RootElement.ValueKind == JsonValueKind.Array
+                        ? doc.RootElement.EnumerateArray()
+                        : [doc.RootElement];
+                    foreach (var row in rows)
                     {
+                        int pid = row.TryGetProperty("Pid", out var pidEl) && pidEl.TryGetInt32(out int pVal) ? pVal : 0;
+                        if (pid <= 0 || protectedProdPids.Contains(pid))
+                        {
+                            continue;
+                        }
+                        if (testMode)
+                        {
+                            string cmd = row.TryGetProperty("Cmd", out var cmdEl) ? (cmdEl.GetString() ?? string.Empty) : string.Empty;
+                            string exe = row.TryGetProperty("Exe", out var exeEl) ? (exeEl.GetString() ?? string.Empty) : string.Empty;
+                            if (cmd.Contains("5180", StringComparison.OrdinalIgnoreCase))
+                            {
+                                continue;
+                            }
+                            bool inInstallRoot = !string.IsNullOrEmpty(normRoot) &&
+                                (cmd.Contains(normRoot, StringComparison.OrdinalIgnoreCase) ||
+                                 (!string.IsNullOrEmpty(normRootPrefix) && exe.StartsWith(normRootPrefix, StringComparison.OrdinalIgnoreCase)));
+                            if (!inInstallRoot)
+                            {
+                                continue;
+                            }
+                        }
                         pids.Add(pid);
                     }
                 }
@@ -1623,7 +1662,7 @@ public static class Program
         if (stream == null)
         {
             string asmVer = Assembly.GetExecutingAssembly()
-                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.1.22";
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.1.23";
             int plusIdx = asmVer.IndexOf('+');
             if (plusIdx > 0)
             {
@@ -1633,7 +1672,7 @@ public static class Program
         }
 
         var meta = JsonSerializer.Deserialize<EmbeddedMetadata>(stream);
-        return meta ?? new EmbeddedMetadata("Redroom Media Engine", "0.1.22", "", 0);
+        return meta ?? new EmbeddedMetadata("Redroom Media Engine", "0.1.23", "", 0);
     }
 
     private static string ResolveInstallDirectory(string? explicitDir, string? dataDir, bool testMode, bool silent, bool dryRun)

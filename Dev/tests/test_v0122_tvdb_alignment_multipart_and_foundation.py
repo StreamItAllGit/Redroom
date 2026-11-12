@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -53,7 +54,8 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
     """Verifies T1 through T10 deliverables for Redroom v0.1.22."""
 
     def test_t1_version_and_config_contract(self) -> None:
-        self.assertEqual(__version__, "0.1.22")
+        expected_ver = json.loads((DEV_ROOT.parent / "active.state").read_text(encoding="utf-8-sig"))["version"]
+        self.assertEqual(__version__, expected_ver)
         cfg = RedroomConfig()
         self.assertEqual(cfg.multipart_handling_mode, "merge")
         self.assertTrue(cfg.auto_stitch_parts)

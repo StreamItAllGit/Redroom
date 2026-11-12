@@ -168,27 +168,28 @@ class TestRc19Hf2SchedulesAutoDeferAndPriority(unittest.TestCase):
         self.assertEqual(scan_job["task_priority"], "low")
 
     def test_4_frontend_and_manifest_version_lockstep(self) -> None:
-        """Verifies v0.1.22 lockstep and frontend Smart Load Guard + 5-tier Task Priority controls."""
-        self.assertEqual(redroom.__version__, "0.1.22")
+        """Verifies active.state lockstep and frontend Smart Load Guard + 5-tier Task Priority controls."""
+        expected_ver = json.loads((DEV_ROOT.parent / "active.state").read_text(encoding="utf-8-sig"))["version"]
+        self.assertEqual(redroom.__version__, expected_ver)
         index_html = (DEV_ROOT / "redroom" / "web" / "static" / "index.html").read_text(encoding="utf-8")
         app_js = (DEV_ROOT / "redroom" / "web" / "static" / "app.js").read_text(encoding="utf-8")
         sw_js = (DEV_ROOT / "redroom" / "web" / "static" / "sw.js").read_text(encoding="utf-8")
         inst_csproj = (DEV_ROOT / "installer" / "Redroom.Installer.csproj").read_text(encoding="utf-8")
         launch_csproj = (DEV_ROOT / "launcher" / "Redroom.Launcher.csproj").read_text(encoding="utf-8")
 
-        self.assertIn("v0.1.22", index_html)
+        self.assertIn(f"v{expected_ver}", index_html)
         self.assertIn("sched-auto-defer-chk", index_html)
         self.assertIn("sched-cpu-thresh", index_html)
         self.assertIn("sched-fullscreen-chk", index_html)
         self.assertIn("set-process-priority", index_html)
         self.assertIn('<option value="low">Low / Idle</option>', index_html)
         self.assertIn('<option value="above_normal">Above Normal</option>', index_html)
-        self.assertIn("0.1.22", app_js)
+        self.assertIn(expected_ver, app_js)
         self.assertIn("rr-sched-priority", app_js)
         self.assertIn('$("sched-status-pill")', app_js)
-        self.assertIn("0.1.22", sw_js)
-        self.assertIn("<FileVersion>0.1.22.0</FileVersion>", inst_csproj)
-        self.assertIn("<FileVersion>0.1.22.0</FileVersion>", launch_csproj)
+        self.assertIn(expected_ver, sw_js)
+        self.assertIn(f"<FileVersion>{expected_ver}.0</FileVersion>", inst_csproj)
+        self.assertIn(f"<FileVersion>{expected_ver}.0</FileVersion>", launch_csproj)
 
 
 if __name__ == "__main__":

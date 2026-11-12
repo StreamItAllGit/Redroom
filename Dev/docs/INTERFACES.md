@@ -1,11 +1,11 @@
 # Redroom Media Engine — Interfaces, API & Schema Reference
 
 - **Project:** `Redroom` (`D:\Projects\Personal\Redroom\`)
-- **Active Build Version:** `v0.1.22` (Next In-Dev Target: `v0.1.23`)
+- **Active Build Version:** `v0.1.23` (Next In-Dev Target: `v0.1.24`)
 - **Base HTTP URL:** `http://127.0.0.1:5180` (Tailscale Serve HTTPS PWA: `https://<machine>.<tailnet>.ts.net:8580`, Sandbox: `http://127.0.0.1:15180`)
 - **ASGI Framework:** Starlette + Uvicorn + `sse-starlette` ([`Dev/redroom/web/server.py`](file:///D:/Projects/Personal/Redroom/Dev/redroom/web/server.py#L229-L959))
-- **CLI Framework:** Typer ([`Dev/redroom/ui/cli.py`](file:///D:/Projects/Personal/Redroom/Dev/redroom/ui/cli.py#L1-L896)) wrapped by native C# `.NET 8` `Redroom.exe` ([`Dev/launcher/Program.cs`](file:///D:/Projects/Personal/Redroom/Dev/launcher/Program.cs#L1-L308))
-- **Last Updated:** `2026-11-08`
+- **CLI Framework:** Typer ([`Dev/redroom/ui/cli.py`](file:///D:/Projects/Personal/Redroom/Dev/redroom/ui/cli.py#L1-L896)) wrapped by native C# `.NET 8` `Redroom.exe` ([`Dev/launcher/Program.cs`](file:///D:/Projects/Personal/Redroom/Dev/launcher/Program.cs#L1-L339))
+- **Last Updated:** `2026-11-11`
 
 ---
 
@@ -44,15 +44,15 @@ Every API endpoint is mounted under canonical **`/api/v1/<path>`** and mirrored 
 
 | Method | Canonical Endpoint (`/api/v1/*`) | Legacy Alias (`/api/*`) | Request Body / Query Params | Response Payload Summary |
 | :---: | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/health` | `/api/health` | — | `{"ok": true, "app": "redroom", "version": "0.1.22", "port": 5180, "watcher_running": bool, "scan_running": bool, "queue_count": int}` |
-| `GET` | `/api/v1/system/dependencies` | `/api/system/dependencies` | — | Returns `Foundation` SDK (`v0.2.0` C# DLLs + `v0.1.0` `foundation_core`) status and runtime dependencies (`{"ok": true, "app": "redroom", "version": "0.1.22", "dependencies": [...]}`). |
+| `GET` | `/api/v1/health` | `/api/health` | — | `{"ok": true, "app": "redroom", "version": "0.1.23", "port": 5180, "watcher_running": bool, "scan_running": bool, "queue_count": int}` |
+| `GET` | `/api/v1/system/dependencies` | `/api/system/dependencies` | — | Returns `Foundation` SDK (`v0.2.1` C# DLLs + `v0.2.0`/`v0.1.0` `foundation_core`) status and runtime dependencies (`{"ok": true, "app": "redroom", "version": "0.1.23", "dependencies": [...]}`). |
 | `GET` | `/api/v1/coexistence/status` | `/api/coexistence/status` | — | Returns 4-pillar sister-app coexistence status (`peers`, `peerStatuses` for `housekeeping` `:5178`, `shadowlibrary` `:5179`, `greenroom` `:8420`, `activeHklockCount`, `managedRoots`, `detectedConflicts`, `autoAlignWithSisterApps`). |
 | `POST` | `/api/v1/coexistence/apply-recommendations` | `/api/coexistence/apply-recommendations` | — | Applies recommended coexistence settings (`keep_source_on_promote=False`, `verify_promotions=True`, `write_hash_sidecars_on_promote=True`, `auto_align_with_sister_apps=True`, plus missing library root merging). |
 | `GET` | `/api/v1/telemetry` | `/api/telemetry` | — | Sister-suite telemetry contract (`status`, `version`, `pid`, `uptimeSeconds`, `cpuPercent`, `memoryMb`, `drives`, `queueSummary`, `activeSubprocesses`, `recentCrashes`). |
 | `GET` | `/api/v1/state` | `/api/state` | — | Full initial dashboard snapshot: `version`, `config`, `queue`, `summary`, `activity`, `progress_tracks`, `logs`, `scheduler`, `notifications`. |
 | `GET` | `/api/v1/tools/status` | `/api/tools/status` | — | Toolchain & AI readiness report (`tools`, `forensic_tools`, `ai_runtime`). |
 | `POST` | `/api/v1/system/doctor/run` | `/api/system/doctor/run` | — | Runs 11-point System Doctor sweep (`{"ok": bool, "passed": int, "total": int, "checks": [...]}`). |
-| `POST` | `/api/v1/system/backup` | `/api/system/backup` | — | Creates `<data_dir>\backups\redroom-backup-v*.7z` (`{"ok": true, "archive_path": str, "size_bytes": int}`). |
+| `POST` | `/api/v1/system/backup` | `/api/system/backup` | — | Creates `<data_dir>\backups\redroom-backup-*.7z` (or `.zip` fallback) archiving `config.json`, `promoted_integrity.json` (+ legacy `integrity_ledger.json`), `tmdb_cache.json`, `notifications.json`, `config_snapshots.json`, and `schedules.json` (`{"ok": true, "archive_path": str, "size_bytes": int, "files_included": [...]}`). |
 | `GET` | `/api/v1/system/diagnostic-bundle` | `/api/system/diagnostic-bundle` | — | Streams `application/zip` attachment (`redroom-diagnostics-v*.zip`) with redacted config, doctor report, and recent logs. |
 | `POST` | `/api/v1/system/suspend-procs` | `/api/system/suspend-procs` | `{"action": "toggle" \| "suspend" \| "resume"}` | Suspends or resumes active child media subprocesses via `NtSuspendProcess` / `NtResumeProcess` (`{"ok": true, "suspended": bool, "affected_pids": [...]}`). |
 | `POST` | `/api/v1/system/stop-all` | `/api/system/stop-all` | — | Emergency stop: cancels active scan, stops folder watcher, aborts AI consultations, and terminates all child subprocesses. |
@@ -115,7 +115,7 @@ Every API endpoint is mounted under canonical **`/api/v1/<path>`** and mirrored 
 | `POST` | `/api/v1/config/snapshots/restore` | `/api/config/snapshots/restore` | `{"snapshot_id": str}` | Restores a saved configuration snapshot and persists `config.json`. |
 | `GET` | `/api/v1/config/export` | `/api/config/export` | Query `?format=json\|yaml` | Downloads a sanitized configuration bundle (`redroom-config.json` or `.yaml`). |
 | `POST` | `/api/v1/config/import` | `/api/config/import` | `{"content": str, "format": "json"\|"yaml"}` | Validates and imports a JSON or YAML configuration bundle. |
-| `GET` | `/api/v1/schedules` | `/api/schedules` | — | Returns scheduler status, Load Guard metrics (`cpu_percent`, `fullscreen_active`), and all scheduled jobs. |
+| `GET` | `/api/v1/schedules` | `/api/schedules` | — | Returns scheduler status, Load Guard metrics (`cpu_percent`, `fullscreen_active`), and all scheduled jobs (`nightly_scan` $\rightarrow$ `start_scan()`, `weekly_scratch_clean` $\rightarrow$ `clean_scratch()`, `daily_integrity_audit` $\rightarrow$ `audit_library_integrity()` returning `total_item_count`/`totalItemCount`, `verified_count`/`verifiedCount`, `missing_count`/`missingCount`, `corrupt_count`/`corruptCount`, `verified_at_utc`/`verifiedAtUtc` ISO-8601 `YYYY-MM-DDTHH:mm:ss.fffZ`). |
 | `POST` | `/api/v1/schedules` | `/api/schedules` | `{"schedule": {...}, "auto_defer_enabled": bool, "cpu_defer_threshold_pct": float, "defer_on_fullscreen": bool}` | Creates or updates a scheduled job or updates Load Guard thresholds in `cache/schedules.json`. |
 | `POST` | `/api/v1/schedules/defer` | `/api/schedules/defer` | `{"minutes": int}` (`0` = clear deferral) | Defers all scheduled jobs for `minutes` (e.g. `60` for 1 hour) or clears manual deferral. |
 | `GET` | `/api/v1/notifications` | `/api/notifications` | — | Returns Windows tray toast and Discord Webhook settings from `cache/notifications.json`. |
@@ -289,9 +289,9 @@ Maintained by [`IntegrityLedger`](file:///D:/Projects/Personal/Redroom/Dev/redro
 
 ## 7. SQLite Database vs. Atomic JSON State Reference
 
-| Store / Property | Path | Engine | Status in `v1.0.0-rc.19-hf.3` |
+| Store / Property | Path | Engine | Status in `v0.1.23` |
 | :--- | :--- | :---: | :--- |
-| `RedroomConfig.jobs_db_path` | `<data_dir>\jobs.db` | Reserved Path (`core/config.py#L594`) | Path field reserved on `RedroomConfig` (`jobs_db_path`); no SQLite tables are opened in `v1.0.0-rc.19-hf.3`. All active queue, ledger, library index, schedule, and snapshot persistence uses atomic temp-file + `os.replace()` JSON stores (§6 & `ARCHITECTURE.md` §5). |
+| `RedroomConfig.jobs_db_path` | `<data_dir>\jobs.db` | Reserved Path (`core/config.py#L594`) | Path field reserved on `RedroomConfig` (`jobs_db_path`); no SQLite tables are opened in `v0.1.23`. All active queue, ledger (`promoted_integrity.json`), library index, schedule, and snapshot persistence uses atomic temp-file + `os.replace()` JSON stores (§6 & `ARCHITECTURE.md` §5). |
 
 ---
 
@@ -302,6 +302,6 @@ Maintained by [`IntegrityLedger`](file:///D:/Projects/Personal/Redroom/Dev/redro
 - **Telemetry Contract (`GET /api/v1/telemetry` — [`web/telemetry.py#L290-L433`](file:///D:/Projects/Personal/Redroom/Dev/redroom/web/telemetry.py#L290-L433)):** Returns both `camelCase` and `snake_case` fields expected by Mother (`status`, `version`, `pid`, `uptimeSeconds`, `cpuPercent`, `memoryMb`, `drives`, `queueSummary`, `activeSubprocesses`, `recentCrashes`).
 
 ### 8.2 Shared Media Library Coexistence with Housekeeping (`:5178`) & Greenroom (`:8420`)
-Per Report [`v1.0.0-rc.19-hf.3.2026-11-03_1715`](file:///D:/Projects/Personal/Redroom/Dev/docs/reports/archive/v1.0.0-rc.19-hf.3.2026-11-03_1715.-.interapp-media-library-coexistence.md) and locked Plan [`v1.0.0-rc.20.2026-11-03.md`](file:///D:/Projects/Personal/Redroom/Dev/docs/plans/v1.0.0-rc.20.2026-11-03.md):
+Per Report [`v1.0.0-rc.19-hf.3.2026-11-03_1715`](file:///D:/Projects/Personal/Redroom/Dev/docs/reports/archive/v1.0.0-rc.19-hf.3.2026-11-03_1715.-.interapp-media-library-coexistence.md) and archived Plan [`v1.0.0-rc.20.2026-11-03.md`](file:///D:/Projects/Personal/Redroom/Dev/docs/plans/archive/v1.0.0-rc.20.2026-11-03.md):
 1. **Edition Coexistence & Companion `.mp4` Cleanup (`LibraryMasterIndex`):** When Redroom replaces an existing master in `media_libraries` (`action="replace"`), [`LibraryMasterIndex.purge_existing_master()`](file:///D:/Projects/Personal/Redroom/Dev/redroom/core/library_index.py#L640-L728) removes the superseded `.mkv`, any companion `.mp4` transcode generated by Housekeeping, and stale `.srt` sidecars in a single pass. When `action="keep_both"` is chosen, Redroom tags both files with `{edition-DVD}` / `{edition-BR}` so Plex, Greenroom, and Housekeeping recognize them as distinct physical editions.
 2. **`v1.0.0-rc.20` 4-Pillar Coexistence Bridge ([`core/coexistence.py`](file:///D:/Projects/Personal/Redroom/Dev/redroom/core/coexistence.py#L1-L365)):** Provides `GET /api/v1/coexistence/status`, `POST /api/v1/coexistence/apply-recommendations`, `<TargetDir>\.redroom_<pid>.hklock` promotion locking (deferring when `.housekeeping_<pid>.hklock` is active), sister temporary artifact filtering (`.hk_tmp*`, `.sl_tmp*`, `.mkv.hash`, `.hklock`), and bidirectional `<File>.mkv.hash` $\leftrightarrow$ `promoted_integrity.json` CRC32 sharing.

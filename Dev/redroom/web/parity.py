@@ -539,14 +539,22 @@ class ParityServiceManager:
         backups_dir = self._backups_dir()
         seven_zip = shutil.which("7z") or (r"C:\Program Files\7-Zip\7z.exe" if Path(r"C:\Program Files\7-Zip\7z.exe").exists() else None)
         candidates = [
-            Path(self.config.config_file), Path(self.config.cache_dir) / "integrity_ledger.json",
-            Path(self.config.cache_dir) / "tmdb_cache.json", self._notifications_file(),
-            self._snapshots_file(), self._schedules_file(),
+            Path(self.config.config_file),
+            Path(self.config.cache_dir) / "promoted_integrity.json",
+            Path(self.config.cache_dir) / "integrity_ledger.json",
+            Path(self.config.cache_dir) / "tmdb_cache.json",
+            self._notifications_file(),
+            self._snapshots_file(),
+            self._schedules_file(),
         ]
         existing_files = [p for p in candidates if p.exists() and p.is_file()]
         if seven_zip:
             out_path = backups_dir / f"redroom-backup-{ts}.7z"
-            res = subprocess.run([seven_zip, "a", "-t7z", "-mx=5", str(out_path)] + [str(p) for p in existing_files], capture_output=True, text=True, timeout=60)
+            res = subprocess.run(
+                [seven_zip, "a", "-t7z", "-mx=5", str(out_path)] + [str(p) for p in existing_files],
+                capture_output=True, text=True, timeout=60,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
             if res.returncode == 0 and out_path.exists():
                 self._log(f"📦 [Backup] Created .7z state archive: {out_path.name}", "OK")
                 return {"ok": True, "archive_path": str(out_path), "filename": out_path.name, "size_bytes": out_path.stat().st_size, "files_included": [p.name for p in existing_files]}
