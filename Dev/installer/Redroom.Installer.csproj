@@ -12,11 +12,11 @@
     <Product>Redroom Media Engine</Product>
     <Company>StreamItAll</Company>
     <Description>Redroom Media Engine Self-Contained Windows Setup and Uninstaller</Description>
-    <Version Condition="'$(InstallerVersion)' == ''">0.1.23</Version>
+    <Version Condition="'$(InstallerVersion)' == ''">0.1.23-hf.1</Version>
     <Version Condition="'$(InstallerVersion)' != ''">$(InstallerVersion)</Version>
     <InformationalVersion>$(Version)</InformationalVersion>
-    <AssemblyVersion>0.1.23.0</AssemblyVersion>
-    <FileVersion>0.1.23.0</FileVersion>
+    <AssemblyVersion>0.1.23.1</AssemblyVersion>
+    <FileVersion>0.1.23.1</FileVersion>
     <ApplicationIcon Condition="Exists('$(InstallerIconPath)')">$(InstallerIconPath)</ApplicationIcon>
     <Deterministic>true</Deterministic>
     <PathMap>$(MSBuildThisFileDirectory)=/_/,$(USERPROFILE)=/user/</PathMap>

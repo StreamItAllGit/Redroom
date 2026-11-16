@@ -60,7 +60,7 @@ def heal_polluted_temp_paths_if_needed(
     default_log_dir: Path,
 ) -> bool:
     """Repairs `scratch_dir`, `cache_dir`, and `log_dir` if polluted with `Temp\\tmp*` unittest paths."""
-    if getattr(config, "test_mode", False) or eff_data_dir is not None or _is_test_runner_active():
+    if getattr(config, "isolated_test", False) or eff_data_dir is not None or _is_test_runner_active():
         return False
     healed = False
     if is_ephemeral_unittest_temp_path(getattr(config, "scratch_dir", None)):
@@ -87,7 +87,7 @@ def save_config_json(config: Any, custom_path: Optional[Path] = None) -> bool:
             extra_roots.append(Path(config.log_dir))
         if custom_path is not None:
             extra_roots.append(json_path.parent)
-        config.validate_sandbox_containment(extra_allowed_roots=extra_roots)
+        config.validate_data_containment(extra_allowed_roots=extra_roots)
     try:
         json_path.parent.mkdir(parents=True, exist_ok=True)
         existing: Dict[str, Any] = {}

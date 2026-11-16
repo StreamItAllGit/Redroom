@@ -1,11 +1,11 @@
 # Redroom Media Engine — Interfaces, API & Schema Reference
 
 - **Project:** `Redroom` (`D:\Projects\Personal\Redroom\`)
-- **Active Build Version:** `v0.1.23` (Next In-Dev Target: `v0.1.24`)
-- **Base HTTP URL:** `http://127.0.0.1:5180` (Tailscale Serve HTTPS PWA: `https://<machine>.<tailnet>.ts.net:8580`, Sandbox: `http://127.0.0.1:15180`)
+- **Active Build Version:** `v0.1.23-hf.1` (Next In-Dev Target: `v0.1.24`)
+- **Base HTTP URL:** `http://127.0.0.1:5180` (Tailscale Serve HTTPS PWA: `https://<machine>.<tailnet>.ts.net:8580`)
 - **ASGI Framework:** Starlette + Uvicorn + `sse-starlette` ([`Dev/redroom/web/server.py`](file:///D:/Projects/Personal/Redroom/Dev/redroom/web/server.py#L229-L959))
 - **CLI Framework:** Typer ([`Dev/redroom/ui/cli.py`](file:///D:/Projects/Personal/Redroom/Dev/redroom/ui/cli.py#L1-L896)) wrapped by native C# `.NET 8` `Redroom.exe` ([`Dev/launcher/Program.cs`](file:///D:/Projects/Personal/Redroom/Dev/launcher/Program.cs#L1-L339))
-- **Last Updated:** `2026-11-11`
+- **Last Updated:** `2026-11-15`
 
 ---
 
@@ -44,8 +44,8 @@ Every API endpoint is mounted under canonical **`/api/v1/<path>`** and mirrored 
 
 | Method | Canonical Endpoint (`/api/v1/*`) | Legacy Alias (`/api/*`) | Request Body / Query Params | Response Payload Summary |
 | :---: | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/health` | `/api/health` | — | `{"ok": true, "app": "redroom", "version": "0.1.23", "port": 5180, "watcher_running": bool, "scan_running": bool, "queue_count": int}` |
-| `GET` | `/api/v1/system/dependencies` | `/api/system/dependencies` | — | Returns `Foundation` SDK (`v0.2.1` C# DLLs + `v0.2.0`/`v0.1.0` `foundation_core`) status and runtime dependencies (`{"ok": true, "app": "redroom", "version": "0.1.23", "dependencies": [...]}`). |
+| `GET` | `/api/v1/health` | `/api/health` | — | `{"ok": true, "app": "redroom", "version": "0.1.23-hf.1", "port": 5180, "watcher_running": bool, "scan_running": bool, "queue_count": int}` |
+| `GET` | `/api/v1/system/dependencies` | `/api/system/dependencies` | — | Returns `Foundation` SDK (`v0.4.1-hf.1`) status and runtime dependencies (`{"ok": true, "app": "redroom", "version": "0.1.23-hf.1", "dependencies": [...]}`). |
 | `GET` | `/api/v1/coexistence/status` | `/api/coexistence/status` | — | Returns 4-pillar sister-app coexistence status (`peers`, `peerStatuses` for `housekeeping` `:5178`, `shadowlibrary` `:5179`, `greenroom` `:8420`, `activeHklockCount`, `managedRoots`, `detectedConflicts`, `autoAlignWithSisterApps`). |
 | `POST` | `/api/v1/coexistence/apply-recommendations` | `/api/coexistence/apply-recommendations` | — | Applies recommended coexistence settings (`keep_source_on_promote=False`, `verify_promotions=True`, `write_hash_sidecars_on_promote=True`, `auto_align_with_sister_apps=True`, plus missing library root merging). |
 | `GET` | `/api/v1/telemetry` | `/api/telemetry` | — | Sister-suite telemetry contract (`status`, `version`, `pid`, `uptimeSeconds`, `cpuPercent`, `memoryMb`, `drives`, `queueSummary`, `activeSubprocesses`, `recentCrashes`). |
@@ -188,9 +188,9 @@ Defined in [`Dev/redroom/ui/cli.py`](file:///D:/Projects/Personal/Redroom/Dev/re
 
 | Command | Arguments & Flags | Exit Codes | Description |
 | :--- | :--- | :---: | :--- |
-| `redroom open` | `[--host TEXT] [--port INT] [--no-browser] [--no-tray] [--data-dir PATH] [--config PATH] [--log-dir PATH] [--test-mode] [--headless]` | `0` = OK, `1` = Startup Error | Default command when `Redroom.exe` is run with no args; ensures the daemon is running and launches the chromeless desktop app window. |
+| `redroom open` | `[--host TEXT] [--port INT] [--no-browser] [--no-tray] [--tray-only] [--data-dir PATH] [--config PATH] [--log-dir PATH]` | `0` = OK, `1` = Startup Error | Default command when `Redroom.exe` is run with no args; ensures the daemon is running and launches the chromeless desktop app window (or tray only). |
 | `redroom gui` | Same flags as `open` | `0` / `1` | Alias for `open` (launches/focuses the Web Dashboard & Tray service). |
-| `redroom serve` | `[--host TEXT] [--port INT] [--daemon / -d] [--open-browser] [--no-tray] [--data-dir PATH] [--config PATH] [--log-dir PATH] [--test-mode] [--headless]` | `0` / `1` | Runs the Starlette/Uvicorn server in the foreground or spawns a detached background daemon (`--daemon`). |
+| `redroom serve` | `[--host TEXT] [--port INT] [--daemon / -d] [--open-browser] [--no-tray] [--tray-only] [--data-dir PATH] [--config PATH] [--log-dir PATH]` | `0` / `1` | Runs the Starlette/Uvicorn server in the foreground or spawns a detached background daemon (`--daemon`). |
 | `redroom stop` | `[--host TEXT] [--port INT] [--data-dir PATH] [--config PATH] [--log-dir PATH]` | `0` = Stopped / Not Running | Sends graceful shutdown to `:5180` and cleans up `redroom_web.pid`. |
 | `redroom status` | `[--host TEXT] [--port INT] [--json] [--data-dir PATH] [--config PATH] [--log-dir PATH]` | `0` = Running, `1` = Offline | Queries `/api/health` and `/api/state` and prints daemon status or machine-readable JSON (`--json`). |
 | `redroom scan` | `[--source PATH] [--processed PATH] [--scratch PATH] [--threshold FLOAT] [--priority TEXT] [--subtitles TEXT] [--ai-mode TEXT] [--tier4-auto/--no-tier4-auto] [--deep-scan] [--asr-fallback/--no-asr-fallback] [--auto-split/--no-auto-split] [--promote] [--keep-source] [--dry-run]` | `0` = Complete, `1` = Error | Runs a headless batch scan of `source_dir`, staging and matching `.mkv` rips (and promoting verified items if `--promote` is passed). |
@@ -289,9 +289,9 @@ Maintained by [`IntegrityLedger`](file:///D:/Projects/Personal/Redroom/Dev/redro
 
 ## 7. SQLite Database vs. Atomic JSON State Reference
 
-| Store / Property | Path | Engine | Status in `v0.1.23` |
+| Store / Property | Path | Engine | Status in `v0.1.23-hf.1` |
 | :--- | :--- | :---: | :--- |
-| `RedroomConfig.jobs_db_path` | `<data_dir>\jobs.db` | Reserved Path (`core/config.py#L594`) | Path field reserved on `RedroomConfig` (`jobs_db_path`); no SQLite tables are opened in `v0.1.23`. All active queue, ledger (`promoted_integrity.json`), library index, schedule, and snapshot persistence uses atomic temp-file + `os.replace()` JSON stores (§6 & `ARCHITECTURE.md` §5). |
+| `RedroomConfig.jobs_db_path` | `<data_dir>\jobs.db` | Reserved Path (`core/config.py#L594`) | Path field reserved on `RedroomConfig` (`jobs_db_path`); no SQLite tables are opened in `v0.1.23-hf.1`. All active queue, ledger (`promoted_integrity.json`), library index, schedule, and snapshot persistence uses atomic temp-file + `os.replace()` JSON stores (§6 & `ARCHITECTURE.md` §5). |
 
 ---
 

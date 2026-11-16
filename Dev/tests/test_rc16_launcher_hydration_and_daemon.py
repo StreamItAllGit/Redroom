@@ -50,8 +50,8 @@ class TestRC16LauncherHydrationAndDaemon(unittest.TestCase):
         self.assertIn("--data-dir", launcher_cs)
         self.assertIn("--config", launcher_cs)
         self.assertIn("--log-dir", launcher_cs)
-        self.assertIn("--test-mode", launcher_cs)
-        self.assertIn("--headless", launcher_cs)
+        self.assertIn("APP_ISOLATED_TEST", launcher_cs)
+        self.assertIn("--tray-only", launcher_cs)
         self.assertIn("--dry-run", launcher_cs)
 
         shortcuts_src = (DEV_ROOT / "redroom" / "core" / "shortcuts.py").read_text(encoding="utf-8")

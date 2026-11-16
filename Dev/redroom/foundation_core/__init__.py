@@ -1,5 +1,5 @@
 # @module: redroom.foundation_core
-# @purpose: Python 3.12+ multi-module SDK parity with Foundation.Core (sandbox containment, 3-file settings, SQLite WAL + migrations, rolling logs, crash dumps, .hklock, stream hashing).
+# @purpose: Python 3.12+ multi-module SDK parity with Foundation.Core (fail-closed containment, 3-file settings, SQLite WAL + migrations, rolling logs, crash dumps, .hklock, stream hashing).
 # @depends-on: .cli, .crash_dumper, .db, .locks, .logging, .settings, .hashing
 # @exports: SDK_VERSION, MODULE_VERSION, assert_path_contained, StandardCliOptions, parse_standard_cli_flags, open_wal_sqlite, SqliteSchemaMigrationRunner, recover_corrupt_sqlite, emit_heartbeat, RollingLogSink, ThreeFileSettingsStore, CrashDumper, PidSentinelLock, StreamHashDigest, compute_file_hashes_single_pass, format_hash_sidecar_v1, parse_hash_sidecar_v1
 

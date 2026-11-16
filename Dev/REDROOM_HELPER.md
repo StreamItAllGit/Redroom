@@ -100,13 +100,13 @@ Redroom strictly enforces **Canonical Root Role Naming** and **On-Disc Provenanc
 
 Entrypoint: `python -m redroom` (or `python -m redroom.ui.cli`).
 
-### Global Flags & Sandbox Environment Variables
-- `--version`, `-V`: Print `Redroom v1.0.0-rc.14-nightly.1` and exit.
-- `--data-dir <PATH>` (or `REDROOM_DATA_DIR` / `DATA_DIR` / `APP_HOME`): Roots all working folders (`rips`, `rips\.staging`, `processed`, `scratch`, `cache`, `config.json`, `logs`) inside `<PATH>` with **fail-closed containment** (aborts immediately if any configured path attempts to escape outside allowed sandbox roots).
+### Global Flags & Runtime Containment Environment Variables
+- `--version`, `-V`: Print `Redroom v0.1.23-hf.1` and exit.
+- `--data-dir <PATH>` (or `REDROOM_DATA_DIR` / `DATA_DIR` / `APP_HOME`): Roots all working folders (`rips`, `rips\.staging`, `processed`, `scratch`, `cache`, `config.json`, `logs`) inside `<PATH>` with **fail-closed containment** (aborts immediately if any configured path attempts to escape outside allowed roots).
 - `--config <PATH>` (or `REDROOM_CONFIG_FILE` / `CONFIG_FILE`): Explicit `config.json` path override.
 - `--log-dir <PATH>` (or `REDROOM_LOG_DIR` / `LOG_DIR`): Explicit directory for `redroom.log` and daily rotated logs.
-- `--test-mode` (or `REDROOM_TEST_MODE=1`): Enables test/sandbox guardrails and suppresses Windows Start Menu / Startup folder mutations.
-- `--headless` (or `REDROOM_HEADLESS=1`): Suppresses Win32 system tray icon creation and browser window auto-launch.
+- `APP_ISOLATED_TEST=1`: Enables isolated test guardrails and suppresses Windows Start Menu / Startup folder mutations.
+- `--tray-only` (or `REDROOM_TRAY_ONLY=1`): Runs in tray/background mode without auto-opening a browser window.
 
 ### `serve`
 Runs the Redroom Starlette/Uvicorn Web Dashboard & REST/SSE API server (`0.0.0.0:5180` by default) with Win32 System Tray icon. Auto Watcher **always starts OFF** on launch.
@@ -191,7 +191,7 @@ python -m redroom install-shortcuts
 Launch via [`Launch.bat`](Launch.bat), [`scripts/interactive/manage-server.bat`](scripts/interactive/manage-server.bat), the **Redroom Media Engine** Start Menu shortcut, or `python -m redroom open`. For single-EXE Windows Setup & Uninstaller packaging, see [`docs/installer.md`](docs/installer.md).
 
 - **Sister-App Top Command Bar + 5 Horizontal Tabs + Live Terminal Drawer:**
-  - Matches **Housekeeping (`:5178`)** and **ShadowLibrary (`:5179`)** with a **Redroom Crimson / Darkroom Ruby** accent (`#dc2626` light / `#f43f5e` dark), Sister-App quick-switch pills (`🧹 Housekeeping :5178`, `🟣 ShadowLibrary :5179`, `🟢 Greenroom :8420`), clickable **AI Engine Status Pill**, live non-blocking Drive Free-Space telemetry pills, UI density selector (`Compact`, `Comfortable`, `Touch`), color-scheme toggle, and global ``Ctrl+` `` collapsible SSE Live Engine Terminal Drawer.
+  - Matches **Housekeeping (`:5178`)** and **ShadowLibrary (`:5179`)** with a **Redroom Crimson / Darkroom Ruby** accent (`#dc2626` light / `#f43f5e` dark), Sister-App quick-switch pills (`🧹 Housekeeping :5178`, `🟣 ShadowLibrary :5179`, `🟢 Greenroom :8420`), clickable **AI Engine Status Pill**, live non-blocking Drive Free-Space telemetry pills, UI density selector (`Compact`, `Comfortable`, `Touch`), color-scheme toggle, and global isolated-runCtrl+` collapsible SSE Live Engine Terminal Drawer.
   - **5 Tabs**: **Dashboard & Queue**, **Match Inspector & Override**, **Promoted Library**, **Remote & PWA**, and **Settings & Tools**.
 - **Queue Header AI Actions, Built-In Media/Subtitle Viewer & Manual Match Override:**
   - Sticky headers on desktop and `@container (width < 760px)` stacked mobile cards with explicit step badges (`🔍 [Step 2/5 • ID Dialogue]` vs. `💬 [Step 4/5 • Sidecar Master.srt]`), **🧠 Solve Folder with AI** (Tier 3) and **🔬 Tier 4 Deep Scan** (Uncapped Sandboxed Tier 4) batch solvers that skip already-verified `>= threshold` items (`0` wasted tokens), **▶ Watch / Verify** built-in `ffmpeg` fMP4 + WebVTT subtitle viewer & 1-click local/mobile VLC launcher, and 1-click **Manual Match Override** TMDB search & restaging (`100% Verified`).

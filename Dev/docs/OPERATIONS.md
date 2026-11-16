@@ -1,39 +1,39 @@
 # Redroom Media Engine — Operations Runbook
 
 - **Project:** `Redroom` (`D:\Projects\Personal\Redroom\`)
-- **Active Build Version:** `v0.1.23` (Next In-Dev Target: `v0.1.24`)
+- **Active Build Version:** `v0.1.23-hf.1` (Next In-Dev Target: `v0.1.24`)
 - **Canonical Production Root:** `D:\Programs\Redroom\`
-- **Default Ports:** `:5180` (Production Web Server & REST/SSE API), `:8580` (Tailscale Serve HTTPS PWA), `:15180` (Isolated Sandbox Verification)
-- **Last Updated:** `2026-11-11`
+- **Default Ports:** `:5180` (Production Web Server & REST/SSE API), `:8580` (Tailscale Serve HTTPS PWA)
+- **Last Updated:** `2026-11-15`
 
 ---
 
 ## 1. Install Topology & Canonical Directories
 
-Redroom follows the Dev Bible 6-Folder Project Hierarchy ([Standard 01](file:///D:/Projects/Personal/_DevBible/01_PROJECT_LAYOUTS.md)) in Development (`D:\Projects\Personal\Redroom\`) and the Clean Deployed Root standard ([Standard 12 §3.1](file:///D:/Projects/Personal/_DevBible/12_WORKSPACE_AND_DEPLOYMENT_CLEANLINESS.md)) in Production (`D:\Programs\Redroom\`).
+Redroom follows the Dev Bible Tier A 5-Folder Project Hierarchy ([Standard 01](file:///D:/Projects/Personal/_DevBible/01_PROJECT_LAYOUTS.md)) in Development (`D:\Projects\Personal\Redroom\`) and the Clean Deployed Root standard ([Standard 12 §3.1](file:///D:/Projects/Personal/_DevBible/12_WORKSPACE_AND_DEPLOYMENT_CLEANLINESS.md)) in Production (`D:\Programs\Redroom\`).
 
 ### 1.1 Development Workspace (`D:\Projects\Personal\Redroom\`)
 ```text
 D:\Projects\Personal\Redroom\
-├── active.state                    # Project lifecycle state & active version (0.1.23)
+├── active.state                    # Project lifecycle state & active version (0.1.23-hf.1)
 ├── README.md                       # Root Documentation Quartet (1/4)
 ├── FEATURES.md                     # Root Documentation Quartet (2/4)
 ├── ROADMAP.md                      # Root Documentation Quartet (3/4)
 ├── CHANGELOG.md                    # Root Documentation Quartet (4/4)
 ├── AGENTS.md                       # 4-Section Project Context Anchor (<= 40 lines / 2 KB)
+├── LICENSE                         # Canonical extensionless license
 ├── Archive\                        # Historical .7z snapshots & docs-folded-20261104.7z
-├── Builds\                         # Versioned staged build roots (Builds\v0.1.23\)
+├── Builds\                         # Versioned staged build roots (Builds\v0.1.23-hf.1\)
 ├── Dev\                            # Active Python & C# source code, lib\, tests\, and docs\
 │   ├── launcher\                   # Native .NET 8 root launcher (Redroom.Launcher.csproj)
 │   ├── installer\                  # Native .NET 8 single-EXE WinForms installer (Redroom.Installer.csproj)
-│   ├── lib\                        # Pinned read-only Foundation C# SDK DLLs (Foundation.*.dll v0.2.1)
-│   ├── redroom\                    # Python package (core\, web\, ui\, foundation_core\ v0.2.0, assets\)
+│   ├── lib\                        # Pinned read-only Foundation C# SDK DLLs (Foundation.*.dll v0.4.1-hf.1)
+│   ├── redroom\                    # Python package (core\, web\, ui\, foundation_core\ v0.4.1-hf.1, assets\)
 │   ├── scripts\                    # Automation & build scripts (build_installer.ps1, *.bat)
 │   ├── tests\                      # 44 unittest/pytest suites (270 unit & integration tests)
 │   └── docs\                       # 4-Doc Manual Shelf + plans\ + reports\
 ├── Installers\                     # Signed single-EXE installers (mirrored to D:\Projects\Installers\)
-├── Releases\                       # 6-file distribution bundles (Latest\, Latest.7z, v*.7z)
-└── Sandbox\                        # Isolated fail-closed test environment (app\, data\, logs\)
+└── Releases\                       # 6-file distribution bundles (Latest\, Latest.7z, v*.7z)
 ```
 
 ### 1.2 Canonical Production Layout (`D:\Programs\Redroom\`)
@@ -81,20 +81,20 @@ D:\Programs\Redroom\Redroom.exe
 # Start background daemon without opening a browser window (used by Windows login autostart)
 D:\Programs\Redroom\Redroom.exe --no-browser
 
-# Forward global sandbox/port flags directly to the daemon
-D:\Programs\Redroom\Redroom.exe --test-mode --data-dir .\data --config .\data\config.json --log-dir .\logs --port 15180
+# Forward global data/port isolation flags directly to the daemon
+D:\Programs\Redroom\Redroom.exe --data-dir .\data --config .\data\config.json --log-dir .\logs --port 5180
 ```
 
 ### 2.2 Python CLI Entrypoint (`python -m redroom` / `Redroom.exe <subcommand>` — [`Dev/redroom/ui/cli.py`](file:///D:/Projects/Personal/Redroom/Dev/redroom/ui/cli.py#L1-L853))
-All global options (`--data-dir`, `--config`, `--log-dir`, `--test-mode`, `--headless`, `--version`) can precede any subcommand:
+All global options (`--data-dir`, `--config`, `--log-dir`, `--version`) can precede any subcommand:
 
 | Subcommand | Key Flags | Operational Behavior |
 | :--- | :--- | :--- |
-| `open` (or `gui`) | `--host`, `--port`, `--no-browser`, `--no-tray`, `--data-dir`, `--config`, `--log-dir`, `--test-mode`, `--headless` | Starts the background Web & Tray daemon on `:5180` (if not already live) and opens a chromeless `--app` window. |
-| `serve` | `--host`, `--port`, `--daemon` (`-d`), `--open-browser`, `--no-tray`, `--data-dir`, `--config`, `--log-dir`, `--test-mode`, `--headless` | Runs the Starlette/Uvicorn web server in the foreground (or detached in background when `--daemon` is passed). |
+| `open` (or `gui`) | `--host`, `--port`, `--no-browser`, `--no-tray`, `--tray-only`, `--data-dir`, `--config`, `--log-dir` | Starts the background Web & Tray daemon on `:5180` (if not already live) and opens a chromeless `--app` window (or runs tray-only). |
+| `serve` | `--host`, `--port`, `--daemon` (`-d`), `--open-browser`, `--no-tray`, `--tray-only`, `--data-dir`, `--config`, `--log-dir` | Runs the Starlette/Uvicorn web server in the foreground (or detached in background when `--daemon` is passed). |
 | `stop` | `--host`, `--port`, `--data-dir`, `--config`, `--log-dir` | Gracefully stops the running Redroom daemon via `POST /api/v1/system/shutdown` and cleans up `redroom_web.pid`. |
 | `status` | `--host`, `--port`, `--json`, `--data-dir`, `--config`, `--log-dir` | Prints live daemon health, PID, queue counts, and active subprocess telemetry (human-readable or JSON). |
-| `scan` | `--source`, `--processed`, `--scratch`, `--threshold`, `--priority`, `--subtitles`, `--ai-mode`, `--tier4-auto`, `--deep-scan`, `--asr-fallback`, `--auto-split`, `--promote`, `--keep-source`, `--dry-run` | Runs a headless batch scan across `Source (Rips)`, staging and matching `.mkv` files with in-place terminal progress. |
+| `scan` | `--source`, `--processed`, `--scratch`, `--threshold`, `--priority`, `--subtitles`, `--ai-mode`, `--tier4-auto`, `--deep-scan`, `--asr-fallback`, `--auto-split`, `--promote`, `--keep-source`, `--dry-run` | Runs an unattended batch scan across `Source (Rips)`, staging and matching `.mkv` files with in-place terminal progress. |
 | `watch` | `--source`, `--processed`, `--scratch`, `--threshold`, `--priority`, `--subtitles`, `--ai-mode`, `--tier4-auto`, `--deep-scan`, `--promote`, `--keep-source`, `--dry-run` | Runs the continuous folder watcher in the terminal foreground (`Ctrl+C` to stop). |
 | `promote` | `--target`, `--processed`, `--keep-source`, `--verify/--no-verify`, `--dry-run` | Promotes verified items currently staged in `.staging\` to `Processed`. |
 | `list-staged` | `--source`, `--json` | Lists all `.staged_meta.json` items currently staged in `<source_dir>\.staging\`. |
@@ -103,29 +103,28 @@ All global options (`--data-dir`, `--config`, `--log-dir`, `--test-mode`, `--hea
 | `multipart-normalize` | `--target`, `--dry-run`, `--no-inject-srts` | Normalizes multi-part filenames in place to strict terminal `* - * ptX.ext` naming and injects/projects `.srt` subtitles. |
 | `multipart-merge` | `--target`, `--dry-run`, `--keep-parts`, `--no-inject-srts` | Losslessly merges sibling `pt1..ptN` media files via `mkvmerge` and rebases/injects `.srt` subtitles. |
 
-### 2.3 Setup & Uninstaller CLI Flags (`Redroom-Setup-v*.exe` / `Redroom-Uninstall.exe` — [`Dev/installer/Program.cs`](file:///D:/Projects/Personal/Redroom/Dev/installer/Program.cs#L2081-L2183))
+### 2.3 Setup & Uninstaller CLI Flags (`Redroom-Setup-v*.exe` / `Redroom-Uninstall.exe` — [`Dev/installer/Program.cs`](file:///D:/Projects/Personal/Redroom/Dev/installer/Program.cs))
 
 | Flag | Description |
 | :--- | :--- |
 | `--install-dir <dir>` (or `--target-dir <dir>`) | Target installation directory (defaults to existing install or `%LOCALAPPDATA%\Programs\Redroom`). |
-| `--silent` / `--quiet` / `--headless` | Non-interactive execution without launching the WinForms GUI wizard. |
+| `--silent` / `--quiet` | Non-interactive execution without launching the WinForms GUI wizard. |
 | `--verify` | Verifies the embedded `payload.zip` SHA-256 hash against `metadata.json` and exits (`0` = valid). |
 | `--dry-run` | Validates payload SHA-256 and logs planned install/upgrade actions without modifying disk. |
 | `--no-shortcuts` | Skips Start Menu and installation root `.lnk` shortcut creation. |
 | `--uninstall` | Removes application binaries (`Redroom.exe`, `app\`, `scripts\`), shortcuts, and Windows Uninstall registry keys while preserving `data\` and `logs\`. |
 | `--purge-data` | Used with `--uninstall` to also delete `data\`, `logs\`, and `backups\`. |
-| `--test-mode` | Enforces fail-closed sandbox containment (requires `--data-dir`, scopes process discovery/termination strictly to `fullInstallRoot` with zero hardcoded host `Programs` literals, and virtualizes registry writes to `<data-dir>\uninstall-registry.json`). |
-| `--data-dir <dir>`, `--config <path>`, `--log-dir <dir>` | Overrides sandbox containment root, JSON config path, and `installer.log` output directory. |
+| `--data-dir <dir>`, `--config <path>`, `--log-dir <dir>` | Overrides runtime data containment root, JSON config path, and `installer.log` output directory. |
 
 ### 2.4 Environment Variables ([`Dev/redroom/core/config.py`](file:///D:/Projects/Personal/Redroom/Dev/redroom/core/config.py#L36-L2205))
 
 | Environment Variable | Fallback / Alias | Purpose |
 | :--- | :--- | :--- |
+| `APP_ISOLATED_TEST` | — | When `1`/`true`/`yes`, isolates tests via `Foundation.Installer.InstallerRuntimeContext` (`ShouldSuppressHostMutations`) and `validate_data_containment()` without mutating host registry or Start Menu. |
 | `REDROOM_DATA_DIR` | `DATA_DIR`, `APP_HOME` | Overrides `data_dir` (relocating `rips`, `processed`, `scratch`, `cache`, `config.json`, and `logs` under `<data_dir>`). |
 | `REDROOM_CONFIG_FILE` | `CONFIG_FILE` | Explicit path to `config.json`. |
 | `REDROOM_LOG_DIR` | `LOG_DIR` | Explicit directory for `redroom.log`, `redroom_YYYY-MM-DD.log`, and `crashes\`. |
-| `REDROOM_TEST_MODE` | — | When `1`/`true`/`yes`, enables fail-closed sandbox containment (`validate_sandbox_containment()`). |
-| `REDROOM_HEADLESS` | — | Suppresses interactive browser launches and GUI windows. |
+| `REDROOM_TRAY_ONLY` | — | When `1`/`true`/`yes`, suppresses interactive browser launches on startup (`tray_only=True`). |
 | `GEMINI_API_KEY` | `GOOGLE_API_KEY` | Authenticates the `google-antigravity` SDK (`localharness.exe`) for Tiers 1–4 AI consultations. |
 | `TMDB_API_KEY` | — | Authenticates TMDB v3 REST API queries. |
 | `OPENSUBTITLES_API_KEY` | — | Optional OpenSubtitles API key. |
@@ -186,7 +185,6 @@ All global options (`--data-dir`, `--config`, `--log-dir`, `--test-mode`, `--hea
 | :---: | :--- | :--- |
 | **`:5180`** | **Redroom (Production)** | Starlette/Uvicorn Web Dashboard, REST API (`/api/v1/*`), SSE Hub (`/api/v1/events`), and HTTP 206 Media Streamer. |
 | **`:8580`** | **Redroom Tailscale HTTPS PWA** | Provisioned via `tailscale serve --bg --https=8580 http://127.0.0.1:5180` for mobile WebAPK installation. |
-| **`:15180`** | **Redroom (Sandbox)** | Isolated `--test-mode` verification port (`Sandbox\`) so testing never collides with Production `:5180`. |
 | **`:5100`** | **Mother** | Suite Coordinator & Control Plane (polls Redroom `GET /api/health` and `GET /api/v1/telemetry`). |
 | **`:5178`** | **Housekeeping** | Media Transcoder, Archiver & Collection Manifest Manager (shares `media_libraries` with Redroom). |
 | **`:5179`** | **ShadowLibrary** | Digital Book & Comic Vault Appliance (probed via `/api/v1/coexistence/status` peer pills). |
@@ -194,7 +192,7 @@ All global options (`--data-dir`, `--config`, `--log-dir`, `--test-mode`, `--hea
 
 ### 4.2 PID Files & Active Directory Lock Sentinels
 1. **Daemon PID Sentinel (`<cache_dir>\redroom_web.pid` — [`web/daemon.py#L56-L102`](file:///D:/Projects/Personal/Redroom/Dev/redroom/web/daemon.py#L56-L102)):**
-   - Written on daemon startup (`run_foreground_server()`) with `{"pid": <int>, "host": "0.0.0.0", "port": 5180, "started_at": <epoch>, "version": "0.1.23"}` (or `redroom_web_<port>.pid` when running on a non-5180 port like `:15180`).
+   - Written on daemon startup (`run_foreground_server()`) with `{"pid": <int>, "host": "0.0.0.0", "port": 5180, "started_at": <epoch>, "version": "0.1.23-hf.1"}` (or `redroom_web_<port>.pid` when running on an alternate `--port`).
    - Verified via both `is_pid_alive(pid)` (`OpenProcess` `PROCESS_QUERY_LIMITED_INFORMATION`) and `GET /api/health`.
 2. **Staging & Scratch Work-Dir Lock (`<dir>\.in_progress.lock` — [`core/config.py#L404-L421`](file:///D:/Projects/Personal/Redroom/Dev/redroom/core/config.py#L404-L421)):**
    - Written inside active `.staging\<folder>\` and `scratch_dir\<task>\` directories with `{"pid": <int>, "timestamp": <epoch>}`.
@@ -242,7 +240,7 @@ Built-in scheduled jobs managed by `ScheduleManager` (`cache\schedules.json`) an
   ```powershell
   D:\Programs\Redroom\Redroom.exe backup
   ```
-- **Output Location:** `<data_dir>\backups\redroom-backup-v<Version>-YYYYMMDD_HHMMSS.7z` (runs headlessly via `CREATE_NO_WINDOW` and archives `config.json`, `cache\promoted_integrity.json` + legacy `cache\integrity_ledger.json`, `cache\library_master_cache.json`, `cache\schedules.json`, `cache\notifications.json`, `cache\config_snapshots.json`, and recent `logs\`).
+- **Output Location:** `<data_dir>\backups\redroom-backup-v<Version>-YYYYMMDD_HHMMSS.7z` (runs unattended via `CREATE_NO_WINDOW` and archives `config.json`, `cache\promoted_integrity.json` + legacy `cache\integrity_ledger.json`, `cache\library_master_cache.json`, `cache\schedules.json`, `cache\notifications.json`, `cache\config_snapshots.json`, and recent `logs\`).
 
 ### 6.2 Rolling Back Configuration Changes (20-Snapshot Ring Buffer)
 Every configuration save automatically records a snapshot in `cache\config_snapshots.json`.
@@ -269,8 +267,8 @@ powershell -ExecutionPolicy Bypass -File "D:\Projects\Personal\Redroom\Dev\scrip
 ```
 
 What `build_installer.ps1` executes deterministically:
-1. Reads the active version from `Dev\pyproject.toml` (`0.1.23`).
-2. Compiles and Authenticode-signs `Redroom.exe` (`Dev\launcher\Redroom.Launcher.csproj`) in an ephemeral `%TEMP%\rr_lnch_*` directory and stages the clean release tree in `Builds\v<Version>\` (`Redroom.exe` + sanitized `AGENTS.md` + `app\` + `scripts\`).
+1. Reads the active version from `Dev\pyproject.toml` (`0.1.23-hf.1`).
+2. Compiles and Authenticode-signs `Redroom.exe` (`Dev\launcher\Redroom.Launcher.csproj`) in an ephemeral `%TEMP%\rr_lnch_*` directory and stages the clean release tree in `Builds\v<Version>\` (`Redroom.exe` + sanitized `AGENTS.md` + `app\` + `app\LICENSE` + `scripts\`).
 3. Runs the **PII / Path Sanitization Regex Gate** across all staged files (blocking `C:\Users\<name>`, `D:\Projects\`, `D:\Programs\`, `AIza*`, and `sk-*`) and verifies the **Payload Completeness Gate** (`>= 45` files).
 4. Leaves `Dev\lib\Foundation.*.dll` 100% read-only while GZip-staging `Foundation.Core.dll.gz` and `Foundation.Installer.dll.gz` in `%TEMP%` (`/p:FoundationResourceStageDir=...`, decompressed at runtime via `GZipStream` in `ResolveEmbeddedFoundationAssembly`), packages `payload.zip` + `metadata.json` (`PayloadSha256`, `FileCount`) in `%TEMP%\rr_inst_*`, compiles `Redroom.Installer.csproj` (`win-x64`, self-contained, single-file, zero PDBs), and signs `Installers\Redroom-Setup-v<Version>-win-x64.exe`.
 5. Mirrors the newest signed installer to `D:\Projects\Installers\` (removing superseded `Redroom-Setup-*.exe` copies there) and runs `audit_installer.ps1` (`FindingCount: 0` across Pillars 1–4).
@@ -282,11 +280,11 @@ What `build_installer.ps1` executes deterministically:
 
 ```powershell
 # 1. Verify installer signature and embedded payload hash
-Get-AuthenticodeSignature "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.23-win-x64.exe"
-& "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.23-win-x64.exe" --verify
+Get-AuthenticodeSignature "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.23-hf.1-win-x64.exe"
+& "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.23-hf.1-win-x64.exe" --verify
 
 # 2. Execute in-place upgrade (automatically stops daemon, backs up app\, preserves data\ & logs\)
-& "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.23-win-x64.exe" --silent --install-dir "D:\Programs\Redroom"
+& "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.23-hf.1-win-x64.exe" --silent --install-dir "D:\Programs\Redroom"
 
 # 3. Relaunch daemon and verify health on :5180
 & "D:\Programs\Redroom\Redroom.exe" --no-browser
@@ -295,49 +293,33 @@ Invoke-RestMethod -Uri "http://127.0.0.1:5180/api/health"
 
 ---
 
-## 8. Sandbox Verification Recipe (`D:\Projects\Personal\Redroom\Sandbox\`)
+## 8. Isolated Test & Verification Recipe (`APP_ISOLATED_TEST=1`)
 
-All live runtime verification and installer testing must execute inside `D:\Projects\Personal\Redroom\Sandbox\` on port `:15180` with `--test-mode` enabled so Production (`D:\Programs\Redroom\` on `:5180`) is never touched:
+Automated unit tests (`Dev\tests\`, `APP_ISOLATED_TEST=1`) and dry-run installer checks isolate all state inside ephemeral `%TEMP%` paths and `Foundation.Installer.InstallerRuntimeContext` so Production (`D:\Programs\Redroom\` on `:5180`) is never touched:
 
 ```powershell
-$sb = "D:\Projects\Personal\Redroom\Sandbox"
-$inst = "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.23-win-x64.exe"
+$iso = Join-Path $env:TEMP "redroom-iso-check"
+$inst = "D:\Projects\Personal\Redroom\Installers\Redroom-Setup-v0.1.23-hf.1-win-x64.exe"
 
 # 1. Verify embedded payload SHA-256
 & $inst --verify
 
-# 2. Perform isolated --test-mode install into Sandbox\app
-& $inst --test-mode --silent --no-shortcuts `
-  --install-dir "$sb\app" `
-  --data-dir "$sb\data" `
-  --log-dir "$sb\logs"
+# 2. Run isolated unit & integration suite (44 suites under APP_ISOLATED_TEST=1)
+$env:APP_ISOLATED_TEST = "1"
+Push-Location "D:\Projects\Personal\Redroom\Dev"
+D:\Projects\Personal\Redroom\Dev\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
+Pop-Location
 
-# 3. Launch Sandbox daemon on port :15180 (never colliding with Production :5180)
-& "$sb\app\Redroom.exe" serve --daemon `
-  --port 15180 `
-  --test-mode `
-  --headless `
-  --data-dir "$sb\data" `
-  --config "$sb\data\config.json" `
-  --log-dir "$sb\logs"
-
-# 4. Probe Sandbox health, telemetry, coexistence, and System Doctor
-Invoke-RestMethod -Uri "http://127.0.0.1:15180/api/health"
-Invoke-RestMethod -Uri "http://127.0.0.1:15180/api/v1/telemetry"
-Invoke-RestMethod -Uri "http://127.0.0.1:15180/api/v1/coexistence/status"
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:15180/api/v1/system/doctor/run"
-
-# 5. Stop Sandbox daemon & verify --uninstall in Sandbox
-& "$sb\app\Redroom.exe" stop --port 15180 --data-dir "$sb\data" --log-dir "$sb\logs"
-& "$sb\app\app\Redroom-Uninstall.exe" --uninstall --test-mode --silent `
-  --install-dir "$sb\app" `
-  --data-dir "$sb\data" `
-  --log-dir "$sb\logs"
+# 3. Optional isolated CLI install/dry-run check in %TEMP%
+& $inst --dry-run --silent --no-shortcuts `
+  --install-dir "$iso\app" `
+  --data-dir "$iso\data" `
+  --log-dir "$iso\logs"
 ```
 
 ---
 
-## 9. Incident Playbooks (Empirical Production & Sandbox Case Studies)
+## 9. Incident Playbooks (Empirical Production Case Studies)
 
 ### Playbook 1: Daemon Startup Timeout on `:5180` When Multi-Drive NAS Libraries Are Configured
 - **Historical Incident:** [`v1.0.0-rc.15.2026-11-02_1810`](file:///D:/Projects/Personal/Redroom/Dev/docs/reports/archive/v1.0.0-rc.15.2026-11-02_1810.-.daemon-startup-hang-library-index-and-installer-daemon-stop-bugs.md)

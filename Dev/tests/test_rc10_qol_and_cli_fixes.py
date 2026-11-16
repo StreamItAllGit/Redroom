@@ -14,7 +14,7 @@ from redroom.core.pipeline import StagedItem
 from redroom.web.orchestrator import RedroomWebOrchestrator
 
 
-def _make_sandbox_config(root: Path) -> RedroomConfig:
+def _make_isolated_config(root: Path) -> RedroomConfig:
     data_dir = root / "data"
     log_dir = root / "logs"
     source_dir = root / "rips"
@@ -38,7 +38,7 @@ class TestRc10QolAndCliFixes(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
-        self.config = _make_sandbox_config(self.root)
+        self.config = _make_isolated_config(self.root)
 
     def tearDown(self):
         self.config.close_logger()

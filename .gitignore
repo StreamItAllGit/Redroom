@@ -1,11 +1,14 @@
 # ==============================================================================
-# 1. 6-Folder Outer Container Exclusions (Local / Packaged / Ephemeral)
+# 1. Tier A 5-Folder Outer Container Exclusions (Local / Packaged / Ephemeral)
 # ==============================================================================
 /Archive/
 /Builds/
 /Installers/
 /Releases/
-/Sandbox/
+/Dev/lib/*.dll
+/Dev/lib/*.pdb
+/Dev/lib/*.xml
+/Dev/lib/*.deps.json
 
 # ==============================================================================
 # 2. Toolchains, Virtual Environments & Package Caches
@@ -73,5 +76,8 @@ Dev/logs/
 *.mkv
 *.mp4
 *.mov
+desktop.ini
 Thumbs.db
+ehthumbs.db
 .DS_Store
+._*

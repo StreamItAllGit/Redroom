@@ -1,6 +1,6 @@
 # Redroom Media Engine — User Guide
 
-- **Application:** Redroom Media Engine (`v0.1.23`)
+- **Application:** Redroom Media Engine (`v0.1.23-hf.1`)
 - **Default Web Dashboard URL:** `http://127.0.0.1:5180` (Tailscale HTTPS PWA: `https://<machine>.<tailnet>.ts.net:8580`)
 - **Canonical Install Directory:** `D:\Programs\Redroom\` (Default User-Scope Fallback: `%LOCALAPPDATA%\Programs\Redroom`)
 
@@ -34,18 +34,18 @@ Redroom ships as a single-file, Authenticode-signed Windows x64 setup executable
    - Click **[>] Show Details** at any time to expand the live timestamped installation log drawer.
 4. Click **Install Now** (or **Upgrade Now**). On upgrades, the installer automatically stops any running Redroom daemon, creates a rollback snapshot (`backups\pre-upgrade-v<prev>-<timestamp>.zip`), preserves all user state (`data\config.json`, `data\cache\`, `logs\`), extracts and verifies the embedded SHA-256 payload, and writes `app\.install_manifest.json`.
 
-### 2.2 Silent / Headless CLI Setup, Verification & Uninstallation
-You can also run the installer from PowerShell or Command Prompt for headless deployments:
+### 2.2 Silent / Unattended CLI Setup, Verification & Uninstallation
+You can also run the installer from PowerShell or Command Prompt for silent unattended deployments:
 
 ```powershell
 # Verify embedded payload SHA-256 integrity without writing to disk
-.\Redroom-Setup-v0.1.23-win-x64.exe --verify
+.\Redroom-Setup-v0.1.23-hf.1-win-x64.exe --verify
 
 # Silent install or in-place upgrade to canonical D:\Programs\Redroom
-.\Redroom-Setup-v0.1.23-win-x64.exe --silent --install-dir "D:\Programs\Redroom"
+.\Redroom-Setup-v0.1.23-hf.1-win-x64.exe --silent --install-dir "D:\Programs\Redroom"
 
 # Dry-run preview (validates payload and prints planned action without touching disk)
-.\Redroom-Setup-v0.1.23-win-x64.exe --dry-run --install-dir "D:\Programs\Redroom"
+.\Redroom-Setup-v0.1.23-hf.1-win-x64.exe --dry-run --install-dir "D:\Programs\Redroom"
 
 # Uninstall binaries & shortcuts while preserving data\config.json, cache\, and logs\
 D:\Programs\Redroom\app\Redroom-Uninstall.exe --uninstall --silent --install-dir "D:\Programs\Redroom"
@@ -77,7 +77,7 @@ D:\Programs\Redroom\app\Redroom-Uninstall.exe --uninstall --purge-data --silent 
 Redroom's interface is organized into a locked **`100dvh` Application Shell** with a **Slim `56px` Top Command Bar**, a collapsible **Left Sidebar Navigation Rail (`Ctrl+B` / `Alt+1` through `Alt+7`)**, a **Mobile Responsive Bottom Navigation Bar (`.rr-bottom-nav` at `<= 820px` width or `<= 480px` height)**, **7 Workspace Tabs**, **8 Native Modal Dialogs**, and a **Single Docked Resizable Bottom Terminal (`#terminal-drawer`)**.
 
 ### 4.1 Top Command Bar, Left Sidebar Rail & Docked Bottom Terminal
-- **Breadcrumb & Status Pills (Top Left):** Displays the active `Redroom / <Active Tab>` breadcrumb, build badge (`v0.1.23`), real-time SSE connection indicator (`LIVE`), and the clickable **AI Status Pill** (`✅ Antigravity SDK Ready` or `⚠️ AI Key Needed`), all enhanced with 2-line **Styled Tooltips** (`250ms` hover delay).
+- **Breadcrumb & Status Pills (Top Left):** Displays the active `Redroom / <Active Tab>` breadcrumb, build badge (`v0.1.23-hf.1`), real-time SSE connection indicator (`LIVE`), and the clickable **AI Status Pill** (`✅ Antigravity SDK Ready` or `⚠️ AI Key Needed`), all enhanced with 2-line **Styled Tooltips** (`250ms` hover delay).
 - **Global Mode Toggles & Inline Appearance Selectors:**
   - **Auto Watcher:** Monitors your `Source (Rips)` folder for newly ripped `.mkv` files (always starts **OFF** on launch for safety).
   - **Auto-Promote:** Hands-free mode that automatically promotes items whose confidence meets or exceeds your threshold.

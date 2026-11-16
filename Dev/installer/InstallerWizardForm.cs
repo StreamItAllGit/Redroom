@@ -22,7 +22,7 @@ public sealed class InstallerWizardForm : Form
     private readonly EmbeddedMetadata _meta;
     private readonly string? _dataDir;
     private readonly string? _logDir;
-    private readonly bool _testMode;
+    private readonly bool _suppressHostMutations;
     private readonly bool _initialUninstallMode;
 
     private readonly Panel _headerPanel;
@@ -71,14 +71,14 @@ public sealed class InstallerWizardForm : Form
         string initialInstallDir,
         string? dataDir,
         string? logDir,
-        bool testMode,
+        bool suppressHostMutations,
         bool isUninstallMode = false,
         bool initialCreateShortcuts = true)
     {
         _meta = meta;
         _dataDir = dataDir;
         _logDir = logDir;
-        _testMode = testMode;
+        _suppressHostMutations = suppressHostMutations;
         _initialUninstallMode = isUninstallMode;
 
         Text = isUninstallMode
@@ -477,7 +477,7 @@ public sealed class InstallerWizardForm : Form
         if (_completedSuccessfully)
         {
             bool isUninst = _initialUninstallMode || _radUninstall.Checked;
-            if (!isUninst && _chkLaunchAfter.Checked && !_testMode)
+            if (!isUninst && _chkLaunchAfter.Checked && !_suppressHostMutations)
             {
                 Program.TryLaunchInstalledRedroom(_completedInstallDir, _logDir);
             }
@@ -502,13 +502,13 @@ public sealed class InstallerWizardForm : Form
 
         int code = await Task.Run(() =>
         {
-            Program.ValidateContainment(targetDir, _dataDir, _logDir, _testMode);
+            Program.ValidateContainment(targetDir, _dataDir, _logDir, _suppressHostMutations);
             if (isUninstall)
             {
-                return Program.RunUninstall(targetDir, _dataDir, _logDir, _testMode, dryRun: false, purgeData: purgeData, _meta);
+                return Program.RunUninstall(targetDir, _dataDir, _logDir, _suppressHostMutations, dryRun: false, purgeData: purgeData, _meta);
             }
-            int rc = Program.RunInstall(targetDir, _dataDir, _logDir, _testMode, dryRun: false, createShortcuts: createShortcuts, _meta);
-            if (rc == 0 && autoStart && !_testMode)
+            int rc = Program.RunInstall(targetDir, _dataDir, _logDir, _suppressHostMutations, dryRun: false, createShortcuts: createShortcuts, _meta);
+            if (rc == 0 && autoStart && !_suppressHostMutations)
             {
                 Program.ConfigureWindowsAutoStart(targetDir, enabled: true, _logDir);
             }

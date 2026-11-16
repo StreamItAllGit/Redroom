@@ -1,0 +1,260 @@
+{
+  "schemaVersion": 1,
+  "sdkId": "Foundation",
+  "version": "0.4.1-hf.1",
+  "uiVersion": "0.4.1-hf.1",
+  "publishedAtUtc": "2026-11-15T23:34:18Z",
+  "fileCount": 50,
+  "files": [
+    {
+      "relativePath": "Foundation.Core.deps.json",
+      "sizeBytes": 8533,
+      "sha256": "43b547adce3d29e762209da8edbc29f987a58ae27034b825678da3dda3548cac"
+    },
+    {
+      "relativePath": "Foundation.Core.dll",
+      "sizeBytes": 101888,
+      "sha256": "a11a1eda5f92a008674e3e534ff6e27d39966ba09bb88452ab667df6d33f422a"
+    },
+    {
+      "relativePath": "Foundation.Core.xml",
+      "sizeBytes": 11483,
+      "sha256": "4354af68826e3f2df02bd8e480e806173156f3131b6da9c3abac80673c51a98c"
+    },
+    {
+      "relativePath": "Foundation.Installer.deps.json",
+      "sizeBytes": 8243,
+      "sha256": "b1069daf35b1f874393517d48e17ead5c6b0c29e6a5f3101d6e3ed707a201c03"
+    },
+    {
+      "relativePath": "Foundation.Installer.dll",
+      "sizeBytes": 142848,
+      "sha256": "5ce9482f02e57357d366c150ee97737a022ad249c580d1bdaadece2730a325a9"
+    },
+    {
+      "relativePath": "Foundation.Installer.xml",
+      "sizeBytes": 8679,
+      "sha256": "5ce9c0b61ed3e2ca7f392e1e7a876d9ff3aefa3aa6d03ce07c8108a873ce05f7"
+    },
+    {
+      "relativePath": "Foundation.Launcher.deps.json",
+      "sizeBytes": 459,
+      "sha256": "348b2a1d3b82c5afd498ea864f2b2a919181e0873cd3ef445576fb28f3fb40dc"
+    },
+    {
+      "relativePath": "Foundation.Launcher.dll",
+      "sizeBytes": 9216,
+      "sha256": "1e559476edd5076416e8d82e05c0cc5fce1c46eddc73285c34f638b4fc155d7e"
+    },
+    {
+      "relativePath": "Foundation.Launcher.xml",
+      "sizeBytes": 144,
+      "sha256": "19541bbd30e84911b71cac0ae9c06d588838bc3c976ff4a640b1e465ceed2709"
+    },
+    {
+      "relativePath": "Foundation.Retro.deps.json",
+      "sizeBytes": 8950,
+      "sha256": "4bb53a3aae00adc67fe3771cdccd6face07810a39a76f4aa97603e62e8203503"
+    },
+    {
+      "relativePath": "Foundation.Retro.dll",
+      "sizeBytes": 137216,
+      "sha256": "b11cd2e3c0f6b58a6a0122ea1393ae446e8e40741d7a037fecede9980b58082d"
+    },
+    {
+      "relativePath": "Foundation.Retro.xml",
+      "sizeBytes": 7514,
+      "sha256": "24fd2df57edb249b5b12cc9d7ed869ce780f53d72686ab0139270fcc5f9ba930"
+    },
+    {
+      "relativePath": "Foundation.Server.deps.json",
+      "sizeBytes": 8953,
+      "sha256": "f0e68694a3e7b8b03f06201b990702ed3fe85dccc1692ab0cca44f5bfa65cb06"
+    },
+    {
+      "relativePath": "Foundation.Server.dll",
+      "sizeBytes": 21504,
+      "sha256": "972fe16f37f23ced98702f8ebb0c549e563137891913d1d4d242893026a375e7"
+    },
+    {
+      "relativePath": "Foundation.Server.xml",
+      "sizeBytes": 142,
+      "sha256": "1043b7f32843b2c366787f4e175c5b2ff0f6903e20b3728398e0c6bac19215b6"
+    },
+    {
+      "relativePath": "Foundation.Sidecars.deps.json",
+      "sizeBytes": 9421,
+      "sha256": "acb91ada171e8e5b46d8cfdebbb93349d3b22fbe7145c30e7febc92b336d0707"
+    },
+    {
+      "relativePath": "Foundation.Sidecars.dll",
+      "sizeBytes": 59392,
+      "sha256": "bcb88dd61bfd6565147d72ae958604fcf08f054686d8a88a3e8c0be4885997a7"
+    },
+    {
+      "relativePath": "Foundation.Sidecars.xml",
+      "sizeBytes": 144,
+      "sha256": "b413109f458b78c798741fdfc9e9c1dc5e458da67f79827627511889cdfe08b4"
+    },
+    {
+      "relativePath": "Foundation.UI.deps.json",
+      "sizeBytes": 8222,
+      "sha256": "a9c01e1e06d47dbd63b79eabd3f6c2ffdb27a9c700060ebd35a451e304422702"
+    },
+    {
+      "relativePath": "Foundation.UI.dll",
+      "sizeBytes": 17920,
+      "sha256": "d7e6b1f988cf88deca627889da0d73bbedd06d6a06177bc8c0593a56e7d7cb99"
+    },
+    {
+      "relativePath": "Foundation.UI.xml",
+      "sizeBytes": 2609,
+      "sha256": "f2bb572915452b15d995bce42b5c0686e34a57a6a5f1221e0509ba8b200ea647"
+    },
+    {
+      "relativePath": "foundation_core/__init__.py",
+      "sizeBytes": 1316,
+      "sha256": "e93206556d1754e846d7d7258f9c74617c1647bd1c47c63bdbcd1d90b545bfb7"
+    },
+    {
+      "relativePath": "foundation_core/cli.py",
+      "sizeBytes": 2324,
+      "sha256": "3158a3288a9a0935611feff9bb07c047413d01ca09ef22471444b90ca0b670e4"
+    },
+    {
+      "relativePath": "foundation_core/crash_dumper.py",
+      "sizeBytes": 2881,
+      "sha256": "753c5d2260592d147f24ee0aa08e2e19214173471a435f4491660e8b45f074e3"
+    },
+    {
+      "relativePath": "foundation_core/db.py",
+      "sizeBytes": 3251,
+      "sha256": "c75d2464a75b905f1fe0884db81a1752b4afb4cf07161b77291c8a75f31c3bea"
+    },
+    {
+      "relativePath": "foundation_core/locks.py",
+      "sizeBytes": 2504,
+      "sha256": "a1df476dfdf8bef498002b62a9c21ea161ab4299f11947b9f8d730718483b7e3"
+    },
+    {
+      "relativePath": "foundation_core/logging.py",
+      "sizeBytes": 2464,
+      "sha256": "c21e3b763ebd15942083bd9d4a488089045da1d49f257dddac90be8e46d39f58"
+    },
+    {
+      "relativePath": "foundation_core/pyproject.toml",
+      "sizeBytes": 370,
+      "sha256": "18606f5efc29612910e6faa35a9526876224bdcf1d0c6b48a6e6d0c5cac014f1"
+    },
+    {
+      "relativePath": "foundation_core/settings.py",
+      "sizeBytes": 3028,
+      "sha256": "f5978813f0529e785777cd436cc10b11d48f6444eb5d4befd8d536075ca9d0de"
+    },
+    {
+      "relativePath": "LICENSE",
+      "sizeBytes": 1068,
+      "sha256": "278d2ec1c7112547362de458f1bf95b623a60a5e43038dd3dfb16d769c6968c5"
+    },
+    {
+      "relativePath": "tools/build_release_universal.py",
+      "sizeBytes": 4665,
+      "sha256": "cc3f34d6cd41ecce48784bed782d0a11162f5b34a67ffc17675944acaa83bf6d"
+    },
+    {
+      "relativePath": "tools/notion_task_helper.py",
+      "sizeBytes": 3005,
+      "sha256": "99826854236e944992a2c48107de771df3d2837e9913a7ed46aaaf8fd732febb"
+    },
+    {
+      "relativePath": "tools/sync_foundation_sdk.py",
+      "sizeBytes": 10561,
+      "sha256": "47c0f650835fde0de4d611c5de9159959e4cd867a5eaa7efd0ae426ed657a28c"
+    },
+    {
+      "relativePath": "WebAssets/components/CoexistenceWarningBanner.tsx",
+      "sizeBytes": 4757,
+      "sha256": "745ce5b760b48dd1659184bf0c6bd8f45e7f0d47e387d23638a0310f4e70b56d"
+    },
+    {
+      "relativePath": "WebAssets/components/GlobalTerminalDrawer.tsx",
+      "sizeBytes": 15385,
+      "sha256": "ceb1bf6e7bb57238df2ca4e5f9c6f9682bbe02ca0579a39a4b8cee05413c9aa9"
+    },
+    {
+      "relativePath": "WebAssets/components/HybridPathPicker.tsx",
+      "sizeBytes": 7780,
+      "sha256": "c1b1dffc6ecef468e38585768c7dc0ff1924534068484e5f247590f598a9ecda"
+    },
+    {
+      "relativePath": "WebAssets/components/ModalDialog.tsx",
+      "sizeBytes": 4273,
+      "sha256": "a239e5dad7b9263f266acbc85964d9b22c4f35ecbaf0215f2226169868063586"
+    },
+    {
+      "relativePath": "WebAssets/components/ResponsiveTable.tsx",
+      "sizeBytes": 1241,
+      "sha256": "09e29a437738f1ff82595fdc14ef5cddc6b4f8cfcf78a7a0626c1d6b768f6bbf"
+    },
+    {
+      "relativePath": "WebAssets/components/SchemaSettingsRenderer.tsx",
+      "sizeBytes": 5381,
+      "sha256": "934db24f5ac9d45bb5cd879008fcdaf3488d88c96203affb919239702ee5af72"
+    },
+    {
+      "relativePath": "WebAssets/components/SidebarNavRail.tsx",
+      "sizeBytes": 4529,
+      "sha256": "eb46390723d233423c447020ebd643f3320c241698a5bd670fd245f28dfe4d39"
+    },
+    {
+      "relativePath": "WebAssets/components/StyledTooltip.tsx",
+      "sizeBytes": 3635,
+      "sha256": "ee386d5ba4c03f4bdd2893da8c7ad23145db44f642c6edbcfcbab65017b5b04c"
+    },
+    {
+      "relativePath": "WebAssets/components/terminalDrawerCore.ts",
+      "sizeBytes": 6439,
+      "sha256": "2c31d8da88703969119fb99ae6b156d2c819b84905f2647a54210991e2385973"
+    },
+    {
+      "relativePath": "WebAssets/components/TerminalToolbarAndFilters.tsx",
+      "sizeBytes": 11218,
+      "sha256": "dad284d6c9dc9c750419ec057df96516fb12cbbf675424936f7cedacfac5f799"
+    },
+    {
+      "relativePath": "WebAssets/components/UniversalDataTable.tsx",
+      "sizeBytes": 7825,
+      "sha256": "0289ce3a374adae2b5cc337c209eeac130a0aff2ed5878d3def3a0788140b76b"
+    },
+    {
+      "relativePath": "WebAssets/foundation-shell.ts",
+      "sizeBytes": 2145,
+      "sha256": "a32df661652742e6db718ac47ac0fad179c7d1c61465ef7691cc4cdb113bd5d9"
+    },
+    {
+      "relativePath": "WebAssets/foundation-terminal.css",
+      "sizeBytes": 8014,
+      "sha256": "58b460f6cad5f6793989af0619845706e682cd8c285934b22d0396a2e395909e"
+    },
+    {
+      "relativePath": "WebAssets/foundation-terminal.js",
+      "sizeBytes": 19417,
+      "sha256": "262804774891c13c8578bc56538909bea4d51ceb53b20ac67a1b9c27bb3b337d"
+    },
+    {
+      "relativePath": "WebAssets/foundation-tokens.css",
+      "sizeBytes": 2837,
+      "sha256": "42496210f1938513294679ec6e6dad82b25a4a69c79e96ffcfff81475729ad8a"
+    },
+    {
+      "relativePath": "WebAssets/index.ts",
+      "sizeBytes": 2405,
+      "sha256": "28f04a713c3531b019e8569facb4f6c143c12a7f3ed6cb087dab1048180739c6"
+    },
+    {
+      "relativePath": "WebAssets/package.json",
+      "sizeBytes": 461,
+      "sha256": "f590e700487e7bf2d17bb60fe9fa09e30e60185f088b43827919be6c4651685d"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 /* @module: redroom.web.static.app
- * @purpose: Redroom v0.1.23 Sister-App Web Dashboard & Remote PWA Client (:5180 REST + SSE)
+ * @purpose: Redroom v0.1.23-hf.1 Sister-App Web Dashboard & Remote PWA Client (:5180 REST + SSE)
  * @depends-on: index.html, styles.css, shell-parity.js, library-parity.js
  * @exports: window.RedroomAppBridge
  */
@@ -9,7 +9,7 @@
   const MAX_RENDERED_LOGS = 600;
 
   const state = {
-    version: "0.1.23",
+    version: "0.1.23-hf.1",
     auth: { authorized: false, is_localhost: false, pin_configured: false, mode: "checking" },
     config: {},
     queue: {

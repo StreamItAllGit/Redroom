@@ -56,16 +56,7 @@ $signtool = @(Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurs
     Sort-Object FullName -Descending |
     Select-Object -First 1)
 
-function Invoke-SignBinary([string]$BinaryPath) {
-    if ($signtool -and $signtool.Count -gt 0) {
-        & $signtool[0].FullName sign /fd SHA256 /sha1 $cert.Thumbprint /q $BinaryPath
-        if ($LASTEXITCODE -ne 0) {
-            throw "signtool.exe failed with exit code $LASTEXITCODE on $BinaryPath"
-        }
-    } else {
-        Set-AuthenticodeSignature -LiteralPath $BinaryPath -Certificate $cert -HashAlgorithm SHA256 | Out-Null
-    }
-}
+. (Join-Path $PSScriptRoot "ReleaseHelpers.ps1")
 
 # Compile & sign native Redroom.exe launcher in ephemeral %TEMP% staging so zero workspace paths enter the binary
 $launcherTemp = Join-Path ([System.IO.Path]::GetTempPath()) "rr_lnch_$([guid]::NewGuid().ToString('N').Substring(0, 10))"
@@ -96,7 +87,7 @@ try {
     if (-not (Test-Path -LiteralPath $compiledLauncher)) {
         throw "Expected native launcher output missing: $compiledLauncher"
     }
-    Invoke-SignBinary $compiledLauncher
+    Invoke-SignBinary -BinaryPath $compiledLauncher -Cert $cert -Signtool $signtool
     # Root holds ONLY Redroom.exe (zero .bat files at root)
     Copy-Item -LiteralPath $compiledLauncher -Destination (Join-Path $buildSource "Redroom.exe") -Force
 } finally {
@@ -105,6 +96,10 @@ try {
     }
 }
 
+$licenseSrc = Join-Path $projectRoot "LICENSE"
+if (Test-Path -LiteralPath $licenseSrc) {
+    Copy-Item -LiteralPath $licenseSrc -Destination (Join-Path $appStageDir "LICENSE") -Force
+}
 $appReleaseFiles = @(
     "CHANGELOG.md",
     "README.md",
@@ -127,19 +122,6 @@ if (Test-Path -LiteralPath $devLibDir) {
     New-Item -ItemType Directory -Force -Path $stageLibDir | Out-Null
     Copy-Item -Path (Join-Path $devLibDir "*.dll") -Destination $stageLibDir -Force
 }
-function ConvertTo-SanitizedEndUserMarkdown([string]$RawText) {
-    if (-not $RawText) { return "" }
-    $clean = $RawText
-    $clean = [regex]::Replace($clean, '(?i)file:///[A-Za-z]:/Projects/[^)\s"]+', '')
-    $clean = [regex]::Replace($clean, '(?i)file:///[A-Za-z]:/Programs/[^)\s"]+', '')
-    $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Projects[\\/]+(?:Personal[\\/]+)?Redroom[\\/]*', '<ProjectRoot>\')
-    $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Projects[\\/]+', '<Workspace>\')
-    $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Programs[\\/]+Redroom[\\/]*', '<InstallDir>\')
-    $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Programs[\\/]+', '<ProgramsDir>\')
-    $clean = [regex]::Replace($clean, '(?i)C:[\\/]+Users[\\/]+(?!Public|Default)[A-Za-z0-9._-]+', '%USERPROFILE%')
-    return $clean
-}
-
 $rootAgentsMd = Join-Path $projectRoot "AGENTS.md"
 if (Test-Path -LiteralPath $rootAgentsMd) {
     $sanitizedAgents = ConvertTo-SanitizedEndUserMarkdown ([System.IO.File]::ReadAllText($rootAgentsMd))
@@ -165,7 +147,8 @@ $nonPausingScripts = @(
     "stop-daemon.bat",
     "status-check.bat",
     "sync-subtitles.bat",
-    "build_installer.ps1"
+    "build_installer.ps1",
+    "ReleaseHelpers.ps1"
 )
 foreach ($sf in $nonPausingScripts) {
     $srcScript = Join-Path $devRoot "scripts\$sf"
@@ -341,7 +324,7 @@ try {
     Copy-Item -LiteralPath $compiledExe -Destination $finalExePath -Force
 
     # 5. Cryptographically sign with Authenticode SHA-256
-    Invoke-SignBinary $finalExePath
+    Invoke-SignBinary -BinaryPath $finalExePath -Cert $cert -Signtool $signtool
 
     # 6. Mirror latest installer to central Installers directory and remove superseded copies
     $workspaceRoot = (Resolve-Path (Join-Path $projectRoot "..\..")).Path
@@ -353,7 +336,7 @@ try {
         Copy-Item -LiteralPath $finalExePath -Destination (Join-Path $centralInstallersDir $outExeName) -Force
     }
 
-    $auditScript = Join-Path $env:USERPROFILE ".gemini\config\skills\release-packaging\scripts\audit_installer.ps1"
+    $auditScript = Join-Path $env:USERPROFILE ".gemini\config\skills\dev\scripts\audit_installer.ps1"
     if (Test-Path -LiteralPath $auditScript) {
         & $auditScript -InstallerPath $finalExePath -StagingDir $buildSource -ExpectedVersion $Version
         if ($LASTEXITCODE -ne 0) {
@@ -362,88 +345,19 @@ try {
     }
 
     # 7. Package Standard 03 §6 6-file End-User Distribution Bundle in Releases\Latest\, Releases\Latest.7z, and Releases\v$Version.7z
-
-    $releasesDir = Join-Path $projectRoot "Releases"
-    $latestReleaseDir = Join-Path $releasesDir "Latest"
-    if (Test-Path -LiteralPath $latestReleaseDir) {
-        Remove-Item -LiteralPath $latestReleaseDir -Recurse -Force
-    }
-    New-Item -ItemType Directory -Force -Path $releasesDir, $latestReleaseDir | Out-Null
-
-    Copy-Item -LiteralPath $finalExePath -Destination (Join-Path $latestReleaseDir $outExeName) -Force
-
-    $userGuideSrc = Join-Path $devRoot "docs\USER_GUIDE.md"
-    if (Test-Path -LiteralPath $userGuideSrc) {
-        $sanitizedGuide = ConvertTo-SanitizedEndUserMarkdown ([System.IO.File]::ReadAllText($userGuideSrc))
-        Set-Content -LiteralPath (Join-Path $latestReleaseDir "README.md") -Encoding UTF8 -Value $sanitizedGuide
-    } else {
-        $srcReadme = Join-Path $projectRoot "README.md"
-        if (Test-Path -LiteralPath $srcReadme) {
-            $sanitizedReadme = ConvertTo-SanitizedEndUserMarkdown ([System.IO.File]::ReadAllText($srcReadme))
-            Set-Content -LiteralPath (Join-Path $latestReleaseDir "README.md") -Encoding UTF8 -Value $sanitizedReadme
-        }
-    }
-
-    foreach ($docName in @("FEATURES.md", "CHANGELOG.md")) {
-        $srcDoc = Join-Path $projectRoot $docName
-        if (Test-Path -LiteralPath $srcDoc) {
-            $sanitizedDoc = ConvertTo-SanitizedEndUserMarkdown ([System.IO.File]::ReadAllText($srcDoc))
-            Set-Content -LiteralPath (Join-Path $latestReleaseDir $docName) -Encoding UTF8 -Value $sanitizedDoc
-        }
-    }
-
-    $exeSha256 = (Get-FileHash -LiteralPath $finalExePath -Algorithm SHA256).Hash.ToLowerInvariant()
-    $releaseDateIso = (Get-Date).ToString("yyyy-MM-dd")
-    $releaseNotesContent = @"
-# Redroom Media Engine v$Version — Release Notes ($releaseDateIso)
-
-## Package Summary
-- **Installer Binary:** ``$outExeName``
-- **Installer SHA-256:** ``$exeSha256``
-- **Embedded Payload SHA-256:** ``$payloadSha``
-- **Embedded Release Files:** $($files.Count)
-- **Code Signing Certificate:** $($cert.Subject) (``$($cert.Thumbprint)``)
-
-## Quick Start & Upgrade Instructions
-1. Run ``$outExeName`` to install or upgrade Redroom Media Engine in place (preserving ``data\config.json``, ``data\promoted_integrity.json``, and ``data\cache\``).
-2. For headless/automated installation:
-   ````powershell
-   .\$outExeName --silent
-   ````
-3. Launch the Redroom Web Dashboard & Tray Service via ``Redroom.exe`` or the **Redroom Media Engine** Start Menu / Desktop shortcut (`http://127.0.0.1:5180`).
-4. See ``CHANGELOG.md`` and ``FEATURES.md`` in this release bundle for full architectural and feature details.
-"@
-    Set-Content -LiteralPath (Join-Path $latestReleaseDir "RELEASE_NOTES.md") -Encoding UTF8 -Value $releaseNotesContent
-
-    $bundleFilesForHash = @($outExeName, "README.md", "FEATURES.md", "RELEASE_NOTES.md", "CHANGELOG.md")
-    $shaLines = New-Object System.Collections.Generic.List[string]
-    foreach ($bf in $bundleFilesForHash) {
-        $bfPath = Join-Path $latestReleaseDir $bf
-        if (Test-Path -LiteralPath $bfPath) {
-            $h = (Get-FileHash -LiteralPath $bfPath -Algorithm SHA256).Hash.ToLowerInvariant()
-            $shaLines.Add("$h  $bf")
-        }
-    }
-    Set-Content -LiteralPath (Join-Path $latestReleaseDir "SHA256SUMS.txt") -Encoding UTF8 -Value ($shaLines -join "`r`n")
-
-    $sevenZipExe = "C:\Program Files\7-Zip\7z.exe"
-    $latest7z = Join-Path $releasesDir "Latest.7z"
-    $versioned7z = Join-Path $releasesDir "v$Version.7z"
-    foreach ($arcPath in @($latest7z, $versioned7z)) {
-        if (Test-Path -LiteralPath $arcPath) {
-            Remove-Item -LiteralPath $arcPath -Force
-        }
-        if (Test-Path -LiteralPath $sevenZipExe) {
-            & $sevenZipExe a -t7z -mx=9 -mmt=on $arcPath (Join-Path $latestReleaseDir "*") | Out-Null
-            if ($LASTEXITCODE -ne 0) {
-                throw "7z.exe archive creation failed for $arcPath (exit code $LASTEXITCODE)"
-            }
-        }
-    }
+    $relSummary = Publish-RedroomReleaseBundle `
+        -ProjectRoot $projectRoot `
+        -DevRoot $devRoot `
+        -FinalExePath $finalExePath `
+        -OutExeName $outExeName `
+        -Version $Version `
+        -PayloadSha $payloadSha `
+        -FileCount $files.Count `
+        -Cert $cert
 
     $sig = Get-AuthenticodeSignature -LiteralPath $finalExePath
     Write-Host "Built & signed: $finalExePath ($([Math]::Round((Get-Item $finalExePath).Length / 1MB, 2)) MB)"
-    Write-Host "Release bundle: $latestReleaseDir + $versioned7z"
+    Write-Host "Release bundle: $($relSummary.LatestReleaseDir) + $($relSummary.Versioned7z)"
     Write-Host "Signer: $($cert.Subject) ($($cert.Thumbprint)) | Signature Status: $($sig.Status)"
 } finally {
     if (Test-Path -LiteralPath $tempStage) {

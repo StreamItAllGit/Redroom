@@ -71,16 +71,16 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
         gdocs = list(REPO_ROOT.glob("*.gdoc"))
         self.assertEqual(gdocs, [], f"Stray .gdoc files found in project root: {gdocs}")
 
-    def test_data_dir_and_env_vars_enforce_fail_closed_sandbox_containment(self):
-        """Verifies DATA_DIR / APP_HOME / --data-dir root all runtime I/O inside the sandbox and fail closed on escape."""
-        sandbox_data = self.root / "Sandbox" / "data"
-        sandbox_logs = self.root / "Sandbox" / "logs"
+    def test_data_dir_and_env_vars_enforce_fail_closed_data_containment(self):
+        """Verifies DATA_DIR / APP_HOME / --data-dir root all runtime I/O inside data_dir and fail closed on escape."""
+        isolated_data = self.root / "isolated_env" / "data"
+        isolated_logs = self.root / "isolated_env" / "logs"
 
         with patch.dict(
             os.environ,
             {
-                "DATA_DIR": str(sandbox_data),
-                "LOG_DIR": str(sandbox_logs),
+                "DATA_DIR": str(isolated_data),
+                "LOG_DIR": str(isolated_logs),
                 "REDROOM_DATA_DIR": "",
                 "REDROOM_CONFIG_FILE": "",
                 "CONFIG_FILE": "",
@@ -90,20 +90,20 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
         ):
             cfg = RedroomConfig.load()
             try:
-                self.assertEqual(cfg.data_dir, sandbox_data)
-                self.assertEqual(cfg.source_dir, sandbox_data / "rips")
-                self.assertEqual(cfg.staging_dir, sandbox_data / "rips" / ".staging")
-                self.assertEqual(cfg.processed_dir, sandbox_data / "processed")
-                self.assertEqual(cfg.scratch_dir, sandbox_data / "scratch")
-                self.assertEqual(cfg.cache_dir, sandbox_data / "cache")
-                self.assertEqual(cfg.config_file, sandbox_data / "config.json")
-                self.assertEqual(cfg.log_dir, sandbox_logs)
-                self.assertTrue(sandbox_logs.exists())
+                self.assertEqual(cfg.data_dir, isolated_data)
+                self.assertEqual(cfg.source_dir, isolated_data / "rips")
+                self.assertEqual(cfg.staging_dir, isolated_data / "rips" / ".staging")
+                self.assertEqual(cfg.processed_dir, isolated_data / "processed")
+                self.assertEqual(cfg.scratch_dir, isolated_data / "scratch")
+                self.assertEqual(cfg.cache_dir, isolated_data / "cache")
+                self.assertEqual(cfg.config_file, isolated_data / "config.json")
+                self.assertEqual(cfg.log_dir, isolated_logs)
+                self.assertTrue(isolated_logs.exists())
             finally:
                 cfg.close_logger()
 
-        # Fail-closed check: if a sandbox config.json attempts to escape to an outside host path, load() MUST abort!
-        escaped_cfg_path = sandbox_data / "config.json"
+        # Fail-closed check: if a config.json attempts to escape to an outside host path, load() MUST abort!
+        escaped_cfg_path = isolated_data / "config.json"
         escaped_cfg_path.parent.mkdir(parents=True, exist_ok=True)
         outside_path = self.root / "OutsideHostMedia"
         escaped_cfg_path.write_text(
@@ -111,8 +111,8 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
             encoding="utf-8",
         )
         with self.assertRaises(RuntimeError) as ctx:
-            RedroomConfig.load(data_dir=sandbox_data, log_dir=sandbox_logs)
-        self.assertIn("Fail-closed sandbox containment violation", str(ctx.exception))
+            RedroomConfig.load(data_dir=isolated_data, log_dir=isolated_logs)
+        self.assertIn("Fail-closed containment violation", str(ctx.exception))
         self.assertFalse(outside_path.exists())
 
     def test_empty_tmdb_key_preserves_existing_disk_key_and_loads_dotenv(self):
@@ -147,12 +147,12 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
             finally:
                 loaded_env.close_logger()
 
-    def test_no_host_shortcut_or_autostart_side_effects_in_test_or_sandbox(self):
+    def test_no_host_shortcut_or_autostart_side_effects_in_isolated_test(self):
         """Verifies shortcuts, autostart, and RedroomApp init never mutate host Windows Start Menu/Startup in tests."""
         with patch("subprocess.run") as mock_subproc:
             res_lnk = ensure_windows_shortcuts()
             self.assertFalse(res_lnk.get("ok"))
-            self.assertEqual(res_lnk.get("skipped"), "sandbox_or_test")
+            self.assertEqual(res_lnk.get("skipped"), "isolated_test")
             mock_subproc.assert_not_called()
 
             res_auto = install_windows_autostart()
@@ -173,10 +173,10 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
             finally:
                 cfg.close_logger()
 
-    def test_cli_global_sandbox_flags_port_isolation_and_dry_runs(self):
-        """Verifies CLI global sandbox flags (--data-dir, --log-dir, --test-mode, --headless), --dry-run, and --port."""
-        sb_data = self.root / "cli_sandbox" / "data"
-        sb_logs = self.root / "cli_sandbox" / "logs"
+    def test_cli_global_containment_flags_port_isolation_and_dry_runs(self):
+        """Verifies CLI global containment flags (--data-dir, --log-dir, --tray-only), --dry-run, and --port."""
+        sb_data = self.root / "cli_isolated" / "data"
+        sb_logs = self.root / "cli_isolated" / "logs"
         (sb_data / "rips").mkdir(parents=True, exist_ok=True)
         (sb_data / "rips" / "Sample Movie (2021).mkv").write_bytes(b"\x1a\x45\xdf\xa3" + b"\x00" * 512)
 
@@ -185,11 +185,10 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
             str(sb_data),
             "--log-dir",
             str(sb_logs),
-            "--test-mode",
-            "--headless",
+            "--tray-only",
         ]
 
-        with patch.dict(os.environ, {}, clear=False):
+        with patch.dict(os.environ, {"APP_ISOLATED_TEST": "1"}, clear=False):
             try:
                 r_scan = self.runner.invoke(cli_app, [*base_flags, "scan"])
                 self.assertEqual(r_scan.exit_code, 0, r_scan.output)
@@ -204,14 +203,14 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
                 self.assertEqual(r_watch_dry.exit_code, 0, r_watch_dry.output)
                 self.assertIn("[Dry-Run] Watcher pre-flight OK", r_watch_dry.output)
 
-                r_serve_dry = self.runner.invoke(cli_app, [*base_flags, "serve", "--port", "15199", "--dry-run"])
+                r_serve_dry = self.runner.invoke(cli_app, [*base_flags, "serve", "--port", "18199", "--dry-run"])
                 self.assertEqual(r_serve_dry.exit_code, 0, r_serve_dry.output)
                 self.assertIn("[Dry-Run] Redroom Web App self-check OK", r_serve_dry.output)
                 self.assertIn("Auto Watcher=OFF", r_serve_dry.output)
 
-                r_status = self.runner.invoke(cli_app, [*base_flags, "status", "--port", "15199"])
+                r_status = self.runner.invoke(cli_app, [*base_flags, "status", "--port", "18199"])
                 self.assertEqual(r_status.exit_code, 0, r_status.output)
-                self.assertIn(":15199", r_status.output)
+                self.assertIn(":18199", r_status.output)
             finally:
                 CONFIG.close_logger()
 
@@ -222,7 +221,7 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
         cfg = RedroomConfig(cache_dir=sb_data / "cache", log_dir=sb_logs)
         try:
             self.assertEqual(get_pid_file(cfg, port=5180).name, "redroom_web.pid")
-            self.assertEqual(get_pid_file(cfg, port=15199).name, "redroom_web_15199.pid")
+            self.assertEqual(get_pid_file(cfg, port=18199).name, "redroom_web_18199.pid")
         finally:
             cfg.close_logger()
 

@@ -35,8 +35,8 @@ class TestRc19Hf2SchedulesAutoDeferAndPriority(unittest.TestCase):
             cache_dir=self.root / "cache",
             log_dir=self.root / "logs",
             config_file=self.root / "config.json",
-            test_mode=True,
-            headless=True,
+            isolated_test=True,
+            tray_only=True,
         )
         self.pm = ParityServiceManager(self.cfg, lambda msg, lvl=None: None)
 
@@ -188,8 +188,12 @@ class TestRc19Hf2SchedulesAutoDeferAndPriority(unittest.TestCase):
         self.assertIn("rr-sched-priority", app_js)
         self.assertIn('$("sched-status-pill")', app_js)
         self.assertIn(expected_ver, sw_js)
-        self.assertIn(f"<FileVersion>{expected_ver}.0</FileVersion>", inst_csproj)
-        self.assertIn(f"<FileVersion>{expected_ver}.0</FileVersion>", launch_csproj)
+        base_ver, _, suffix = expected_ver.partition("-")
+        hf_rev = suffix.split(".")[-1] if suffix.startswith("hf.") else "0"
+        expected_file_ver = f"{base_ver}.{hf_rev}"
+        self.assertIn(f"<FileVersion>{expected_file_ver}</FileVersion>", inst_csproj)
+        self.assertIn(f"<FileVersion>{expected_file_ver}</FileVersion>", launch_csproj)
+        self.assertIn(f">{expected_ver}</Version>", inst_csproj)
 
 
 if __name__ == "__main__":

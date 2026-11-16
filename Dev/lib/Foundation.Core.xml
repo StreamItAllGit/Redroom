@@ -4,6 +4,27 @@
         <name>Foundation.Core</name>
     </assembly>
     <members>
+        <member name="T:Foundation.Core.UiPresentationMode">
+            <summary>
+            Canonical 4 UI presentation modes per Standard 17 §4 (Suite Tab, Standalone Window, Local Browser, Tray/Background).
+            </summary>
+        </member>
+        <member name="T:Foundation.Core.AppEnvironment">
+            <summary>
+            Resolves standard CLI flags and environment variables for isolated test and production execution (Standard 02).
+            </summary>
+        </member>
+        <member name="M:Foundation.Core.AppEnvironment.AssertPathContained(System.String,System.String)">
+            <summary>
+            Fail-closed containment guard ensuring a candidate path resolves strictly inside an allowed root directory.
+            </summary>
+        </member>
+        <member name="T:Foundation.Core.AudioRingBuffer">
+            <summary>
+            Lock-free Single-Producer Single-Consumer (SPSC) audio ring buffer for interleaved PCM samples.
+            On underrun, smoothly ramps remaining output samples toward zero to eliminate audible clicks/pops.
+            </summary>
+        </member>
         <member name="T:Foundation.Core.CrashBundlePayload">
             <summary>
             Canonical JSON crash bundle schema written to logs\crashes\crash_&lt;appId&gt;_&lt;timestamp&gt;.json (Standard 13).
@@ -30,6 +51,17 @@
             <summary>
             Emits structured [HEARTBEAT] telemetry at least once every 15 seconds for long-running operations
             and renders in-place \r\x1b[K terminal status lines when attached to an interactive console (Standard 13).
+            </summary>
+        </member>
+        <member name="T:Foundation.Core.HighResFramePacer">
+            <summary>
+            High-resolution frame pacer supporting locked FPS targets or unlocked pacing (targetFps &lt;= 0)
+            with rolling 120-frame FPS, average frame time, and P99 frame time telemetry.
+            </summary>
+        </member>
+        <member name="M:Foundation.Core.HighResFramePacer.WaitForNextFrame">
+            <summary>
+            Waits until the next target frame deadline (unless TargetFps &lt;= 0) and records frame timing telemetry.
             </summary>
         </member>
         <member name="T:Foundation.Core.HybridModuleLoader">
@@ -75,7 +107,7 @@
             <summary>Declarative settings owned by this module, rendered automatically by SchemaSettingsRenderer.</summary>
         </member>
         <member name="M:Foundation.Core.Contracts.IFoundationModule.ExecuteCliAsync(System.Collections.Generic.IReadOnlyList{System.String},System.Threading.CancellationToken)">
-            <summary>Executes the module's headless CLI or background worker action with mandatory CancellationToken propagation.</summary>
+            <summary>Executes the module's CLI or background worker action with mandatory CancellationToken propagation.</summary>
         </member>
         <member name="T:Foundation.Core.DualJobCancellationCoordinator">
             <summary>
@@ -117,6 +149,17 @@
             and an unexpired lease.
             </summary>
         </member>
+        <member name="T:Foundation.Core.PixelOverlayCanvas">
+            <summary>
+            Pure-.NET RGBA pixel canvas with Porter-Duff SrcOver alpha compositing and built-in 5x7 bitmap text rendering
+            for SDL3/offscreen HUD overlays and deterministic PNG screenshot capture.
+            </summary>
+        </member>
+        <member name="T:Foundation.Core.RgbaPngWriter">
+            <summary>
+            Pure-.NET lossless 8-bit RGBA PNG encoder with zero GDI+ or System.Drawing dependencies.
+            </summary>
+        </member>
         <member name="T:Foundation.Core.SafeNetworkTransfer">
             <summary>
             Enforces all 6 pillars of Standard 19 §5 Network Transfer Safety:
@@ -126,21 +169,6 @@
             4. Disk Free-Space Pre-Flight Check (1.2x expected size + 512 MB reserve)
             5. Token-Bucket Bandwidth Throttling
             6. Streaming SHA-256 &amp; SHA-1 Verification before atomic rename
-            </summary>
-        </member>
-        <member name="T:Foundation.Core.UiPresentationMode">
-            <summary>
-            Canonical 4 UI presentation modes per Standard 17 §4 (Suite Tab, Standalone Window, Local Browser, Scoped Mobile PWA).
-            </summary>
-        </member>
-        <member name="T:Foundation.Core.SandboxEnvironment">
-            <summary>
-            Resolves standard CLI flags and environment variables for fail-closed Sandbox and Production execution (Standard 02).
-            </summary>
-        </member>
-        <member name="M:Foundation.Core.SandboxEnvironment.AssertPathContained(System.String,System.String)">
-            <summary>
-            Fail-closed containment guard ensuring a candidate path resolves strictly inside an allowed root directory.
             </summary>
         </member>
         <member name="T:Foundation.Core.SqliteWalPool">
@@ -161,6 +189,11 @@
             2. Bundled app\tools\ (or BaseDirectory\tools\)
             3. System PATH (or standard Program Files folders)
             4. Graceful degradation (never throwing an unhandled startup exception)
+            </summary>
+        </member>
+        <member name="T:Foundation.Core.WavCaptureWriter">
+            <summary>
+            Writes deterministic uncompressed 16-bit PCM RIFF/WAV audio captures and patches RIFF/data byte lengths on Dispose.
             </summary>
         </member>
     </members>

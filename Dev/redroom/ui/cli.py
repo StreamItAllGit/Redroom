@@ -49,7 +49,7 @@ def _close_cli_configs() -> None:
 
 
 def _safe_echo(text: str) -> None:
-    """Safely writes to stdout when attached; suppresses OSError on detached/headless Windows handles."""
+    """Safely writes to stdout when attached; suppresses OSError on detached Windows handles."""
     try:
         typer.echo(text)
     except (OSError, ValueError, UnicodeEncodeError):
@@ -82,7 +82,7 @@ def _main_callback(
     data_dir: Optional[Path] = typer.Option(
         None,
         "--data-dir",
-        help="Isolated sandbox/runtime data directory (roots rips, .staging, processed, scratch, cache, config, logs).",
+        help="Isolated runtime data directory (roots rips, .staging, processed, scratch, cache, config, logs).",
     ),
     config_file: Optional[Path] = typer.Option(
         None,
@@ -94,26 +94,20 @@ def _main_callback(
         "--log-dir",
         help="Explicit directory for redroom.log and daily rotated logs.",
     ),
-    test_mode: bool = typer.Option(
+    tray_only: bool = typer.Option(
         False,
-        "--test-mode",
-        help="Enable fail-closed test/sandbox mode (suppresses host shortcut/autostart mutations).",
-    ),
-    headless: bool = typer.Option(
-        False,
-        "--headless",
-        help="Suppress Win32 system tray icon and browser window auto-launch.",
+        "--tray-only",
+        help="Run in tray/background mode without auto-opening a browser window.",
     ),
 ):
     """Redroom CLI entrypoint."""
     ctx.call_on_close(_close_cli_configs)
-    if any((data_dir is not None, config_file is not None, log_dir is not None, test_mode, headless)):
+    if any((data_dir is not None, config_file is not None, log_dir is not None, tray_only)):
         configure_runtime_environment(
             data_dir=data_dir,
             config_file=config_file,
             log_dir=log_dir,
-            test_mode=True if test_mode else None,
-            headless=True if headless else None,
+            tray_only=True if tray_only else None,
         )
 
 
@@ -694,8 +688,8 @@ def serve(
         cfg.web_host = host
     if port:
         cfg.web_port = int(port)
-    eff_tray = bool(tray and not cfg.headless)
-    eff_open = bool(open_browser and not cfg.headless)
+    eff_tray = bool(tray)
+    eff_open = bool(open_browser and not cfg.tray_only)
 
     if dry_run:
         from redroom.web.orchestrator import RedroomWebOrchestrator
@@ -753,7 +747,7 @@ def open_dashboard(
         config=cfg,
         port=cfg.web_port,
         app_mode=not use_regular_browser,
-        with_tray=bool(tray and not cfg.headless),
+        with_tray=bool(tray),
     )
     if not res.get("ok"):
         _cli_echo(cfg, f"❌ Failed to start Redroom Web Dashboard on {res.get('url')}")
@@ -794,8 +788,8 @@ def restart(
     res = restart_daemon(
         config=cfg,
         port=port,
-        with_tray=bool(tray and not cfg.headless),
-        open_window=bool(open_browser and not cfg.headless),
+        with_tray=bool(tray),
+        open_window=bool(open_browser and not cfg.tray_only),
     )
     _cli_echo(cfg, f"🔄 Redroom Web Daemon restarted at {res.get('url')} (PID: {res.get('pid')}).")
 

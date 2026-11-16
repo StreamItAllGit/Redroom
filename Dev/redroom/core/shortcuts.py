@@ -11,13 +11,15 @@ SW_HIDE = 0
 SW_SHOW = 5
 
 
-def is_sandbox_or_test_environment() -> bool:
-    """Returns True when running under unit tests or isolated sandbox containment."""
+def _is_truthy_env(name: str) -> bool:
+    return (os.environ.get(name) or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def is_isolated_test_environment() -> bool:
+    """Returns True when running under unit tests or isolated runtime containment."""
     if "unittest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST"):
         return True
-    if (os.environ.get("REDROOM_TEST_MODE") or "").strip().lower() in ("1", "true", "yes", "on"):
-        return True
-    if (os.environ.get("REDROOM_HEADLESS") or "").strip().lower() in ("1", "true", "yes", "on"):
+    if _is_truthy_env("APP_ISOLATED_TEST") or _is_truthy_env("REDROOM_TRAY_ONLY"):
         return True
     for env_key in ("REDROOM_DATA_DIR", "DATA_DIR", "APP_HOME"):
         if (os.environ.get(env_key) or "").strip():
@@ -74,7 +76,6 @@ def _resolve_default_install_root() -> Path:
     if (
         pkg_parent.name.lower() == "app"
         and pkg_parent.parent != pkg_parent
-        and pkg_parent.parent.name.lower() != "sandbox"
         and ((pkg_parent.parent / "Redroom.exe").exists() or (pkg_parent.parent / "Launch.bat").exists())
     ):
         return pkg_parent.parent
@@ -89,8 +90,8 @@ def ensure_windows_shortcuts(
     """Creates or updates Windows .lnk shortcuts with Redroom's custom .ico icon."""
     if os.name != "nt":
         return {"created": [], "ok": False}
-    if install_root is None and is_sandbox_or_test_environment():
-        return {"created": [], "ok": False, "skipped": "sandbox_or_test"}
+    if install_root is None and is_isolated_test_environment():
+        return {"created": [], "ok": False, "skipped": "isolated_test"}
 
     repo_root = Path(install_root) if install_root else _resolve_default_install_root()
     run_exe = repo_root / "Redroom.exe"

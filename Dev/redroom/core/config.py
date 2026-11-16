@@ -27,7 +27,6 @@ def _resolve_install_or_repo_root() -> Path:
     if (
         pkg_parent.name.lower() == "app"
         and pkg_parent.parent != pkg_parent
-        and pkg_parent.parent.name.lower() != "sandbox"
         and ((pkg_parent.parent / "Redroom.exe").exists() or (pkg_parent.parent / "Launch.bat").exists())
     ):
         return pkg_parent.parent
@@ -589,7 +588,7 @@ def clean_scratch_and_orphans(
 
 @dataclass
 class RedroomConfig:
-    # Directories & Sandbox Containment
+    # Directories & Data Containment
     source_dir: Path = field(default_factory=_default_source_dir)
     processed_dir: Path = field(default_factory=_default_processed_dir)
     media_libraries: List[Path] = field(default_factory=list)
@@ -601,8 +600,8 @@ class RedroomConfig:
     tmdb_cache_path: Path = field(default_factory=lambda: _default_cache_dir() / "tmdb_cache.json")
     jobs_db_path: Path = field(default_factory=lambda: _default_data_home() / "jobs.db")
     data_dir: Optional[Path] = None
-    test_mode: bool = False
-    headless: bool = False
+    isolated_test: bool = False
+    tray_only: bool = False
     
     # API Keys & Services (loaded from config.json, .env, or environment variables — never hardcoded)
     tmdb_api_key: str = ""
@@ -935,7 +934,7 @@ class RedroomConfig:
             self.log_dir = d / "logs"
             self._log_dir_explicit = True
 
-    def validate_sandbox_containment(self, extra_allowed_roots: Optional[List[Path]] = None) -> None:
+    def validate_data_containment(self, extra_allowed_roots: Optional[List[Path]] = None) -> None:
         """Fail-closed guard: aborts immediately if `data_dir` is active and any runtime I/O path escapes containment."""
         if self.data_dir is None:
             return
@@ -972,8 +971,8 @@ class RedroomConfig:
             )
             if not contained:
                 raise RuntimeError(
-                    f"Fail-closed sandbox containment violation: {field_name}='{p_val}' "
-                    f"escapes allowed sandbox root(s) {[str(r) for r in raw_roots]}"
+                    f"Fail-closed containment violation: {field_name}='{p_val}' "
+                    f"escapes allowed data root(s) {[str(r) for r in raw_roots]}"
                 )
 
     @staticmethod
@@ -1455,8 +1454,8 @@ class RedroomConfig:
         custom_path: Optional[Path] = None,
         data_dir: Optional[Path] = None,
         log_dir: Optional[Path] = None,
-        test_mode: Optional[bool] = None,
-        headless: Optional[bool] = None,
+        isolated_test: Optional[bool] = None,
+        tray_only: Optional[bool] = None,
     ) -> "RedroomConfig":
         config = cls()
         eff_data_dir = Path(data_dir) if data_dir is not None else _resolve_env_data_dir()
@@ -1464,10 +1463,10 @@ class RedroomConfig:
         env_log_raw = (os.environ.get("REDROOM_LOG_DIR") or os.environ.get("LOG_DIR") or "").strip()
         eff_log_dir = Path(log_dir) if log_dir is not None else (Path(env_log_raw) if env_log_raw else None)
 
-        env_tm = (os.environ.get("REDROOM_TEST_MODE") or "").strip().lower() in ("1", "true", "yes", "on")
-        env_hl = (os.environ.get("REDROOM_HEADLESS") or "").strip().lower() in ("1", "true", "yes", "on")
-        config.test_mode = bool(test_mode) if test_mode is not None else env_tm
-        config.headless = bool(headless) if headless is not None else env_hl
+        env_tm = (os.environ.get("APP_ISOLATED_TEST") or "").strip().lower() in ("1", "true", "yes", "on")
+        env_hl = (os.environ.get("REDROOM_TRAY_ONLY") or "").strip().lower() in ("1", "true", "yes", "on")
+        config.isolated_test = bool(isolated_test) if isolated_test is not None else env_tm
+        config.tray_only = bool(tray_only) if tray_only is not None else env_hl
 
         if eff_data_dir is not None:
             config.apply_data_dir(
@@ -1613,7 +1612,7 @@ class RedroomConfig:
             except Exception as e:
                 print(f"[Warning] Could not parse config file {json_path}: {e}")
 
-        # Check optional .env files (config directory, plus install/repo root when not sandboxed) as fallback
+        # Check optional .env files (config directory, plus install/repo root when not isolated) as fallback
         dotenv_candidates = [json_path.parent / ".env"]
         if eff_data_dir is None:
             inst_root = _resolve_install_or_repo_root()
@@ -1696,14 +1695,14 @@ class RedroomConfig:
             default_log_dir=_DEFAULT_REPO_LOG_DIR,
         )
 
-        # Fail-closed sandbox containment check BEFORE creating any directories on disk
+        # Fail-closed data containment check BEFORE creating any directories on disk
         if eff_data_dir is not None:
             extra_roots: List[Path] = []
             if eff_log_dir is not None:
                 extra_roots.append(eff_log_dir)
             if custom_path is not None or env_cfg:
                 extra_roots.append(json_path.parent)
-            config.validate_sandbox_containment(extra_allowed_roots=extra_roots)
+            config.validate_data_containment(extra_allowed_roots=extra_roots)
 
         # Ensure required directories exist safely (do not crash import if scratch drive is offline)
         for req_dir in (config.scratch_dir, config.cache_dir, config.log_dir):
@@ -2142,8 +2141,8 @@ def configure_runtime_environment(
     data_dir: Optional[Path] = None,
     config_file: Optional[Path] = None,
     log_dir: Optional[Path] = None,
-    test_mode: Optional[bool] = None,
-    headless: Optional[bool] = None,
+    isolated_test: Optional[bool] = None,
+    tray_only: Optional[bool] = None,
 ) -> RedroomConfig:
     """Applies CLI runtime overrides to environment variables (for child daemon inheritance) and refreshes CONFIG."""
     if data_dir is not None:
@@ -2158,17 +2157,17 @@ def configure_runtime_environment(
         l_str = str(Path(log_dir).resolve())
         os.environ["REDROOM_LOG_DIR"] = l_str
         os.environ["LOG_DIR"] = l_str
-    if test_mode is not None:
-        os.environ["REDROOM_TEST_MODE"] = "1" if test_mode else "0"
-    if headless is not None:
-        os.environ["REDROOM_HEADLESS"] = "1" if headless else "0"
+    if isolated_test is not None:
+        os.environ["APP_ISOLATED_TEST"] = "1" if isolated_test else "0"
+    if tray_only is not None:
+        os.environ["REDROOM_TRAY_ONLY"] = "1" if tray_only else "0"
 
     fresh = RedroomConfig.load(
         custom_path=Path(config_file) if config_file is not None else None,
         data_dir=Path(data_dir) if data_dir is not None else None,
         log_dir=Path(log_dir) if log_dir is not None else None,
-        test_mode=test_mode,
-        headless=headless,
+        isolated_test=isolated_test,
+        tray_only=tray_only,
     )
     try:
         CONFIG.close_logger()
@@ -2186,8 +2185,8 @@ def configure_runtime_environment(
         "tmdb_cache_path",
         "jobs_db_path",
         "data_dir",
-        "test_mode",
-        "headless",
+        "isolated_test",
+        "tray_only",
         "tmdb_api_key",
         "open_subtitles_api_key",
         "gemini_api_key",

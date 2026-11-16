@@ -223,7 +223,7 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
             cfg.cache_dir = root / "cache"
             cfg.log_dir = root / "logs"
             cfg.scratch_dir = root / "scratch"
-            cfg.test_mode = True
+            cfg.isolated_test = True
             idx = LibraryMasterIndex(cfg)
             idx.refresh(force=True)
 
@@ -292,7 +292,7 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
             cfg.processed_dir = root
             cfg.media_libraries = [root]
             cfg.cache_dir = root / "cache"
-            cfg.test_mode = True
+            cfg.isolated_test = True
             idx = LibraryMasterIndex(cfg)
             idx.refresh(force=True)
             report = idx.evaluate_candidate(
@@ -325,10 +325,10 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
                 self.assertIsNone(has_active_foreign_hklock(root))
 
             store = ThreeFileSettingsStore(root / "data")
-            saved_path = store.save_file_atomic("app.settings.json", {"port": 15180})
+            saved_path = store.save_file_atomic("app.settings.json", {"port": 18180})
             self.assertTrue(saved_path.exists())
             loaded = store.load_file_with_recovery("app.settings.json", {"port": 5180})
-            self.assertEqual(loaded["port"], 15180)
+            self.assertEqual(loaded["port"], 18180)
 
 
 if __name__ == "__main__":

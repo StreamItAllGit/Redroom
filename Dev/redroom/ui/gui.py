@@ -66,8 +66,8 @@ def compute_table_columns(header_width: int) -> Dict[str, Tuple[int, int]]:
     }
 
 
-class _HeadlessControlStub:
-    """Lightweight state holder preserving headless telemetry decoupling assertions without Tkinter."""
+class _UiControlStub:
+    """Lightweight state holder preserving telemetry decoupling assertions without Tkinter."""
 
     def __init__(self, text: str = "") -> None:
         self._props: Dict[str, Any] = {"text": text}
@@ -80,7 +80,7 @@ class _HeadlessControlStub:
 
 
 class RedroomApp:
-    """Headless orchestrator adapter preserving legacy `RedroomApp` symbols while CustomTkinter is retired."""
+    """Background orchestrator adapter preserving legacy `RedroomApp` symbols while CustomTkinter is retired."""
 
     _concise_stage_badge = staticmethod(concise_stage_badge)
 
@@ -89,8 +89,8 @@ class RedroomApp:
         self.config = self.orchestrator.config
         self.pipeline = self.orchestrator.pipeline
         self.antigravity = self.orchestrator.antigravity
-        self.scan_btn = _HeadlessControlStub(text="Scan & Stage Rips")
-        self.progress_label = _HeadlessControlStub(text="Ready.")
+        self.scan_btn = _UiControlStub(text="Scan & Stage Rips")
+        self.progress_label = _UiControlStub(text="Ready.")
         self._current_option_cols = 4
         self._current_table_cols = compute_table_columns(1150)
         self._row_widgets: Dict[str, Dict[str, Any]] = {}
@@ -190,9 +190,9 @@ class RedroomApp:
 def launch_gui(app_mode: bool = True, with_tray: bool = True) -> Dict[str, Any]:
     """Starts the Redroom background web daemon (:5180) + system tray and opens the chromeless app window."""
     cfg = RedroomConfig.load()
-    if cfg.headless:
+    if cfg.tray_only:
         from redroom.web.daemon import start_daemon
-        return start_daemon(config=cfg, with_tray=False, wait_ready=True)
+        return start_daemon(config=cfg, with_tray=with_tray, wait_ready=True)
     ensure_windows_shortcuts()
     return open_desktop_window(config=cfg, app_mode=app_mode, with_tray=with_tray)
 

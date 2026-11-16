@@ -1,7 +1,7 @@
 # Project Context: Redroom (`D:\Projects\Personal\Redroom\`)
 
-- **Role:** Media Curation, Enrichment & Streaming Platform (Tier A 6-Folder App, `v0.1.23`, SemVer PATCH+1).
-- **Workspace & Sandbox:** [`Dev\`](file:///D:/Projects/Personal/Redroom/Dev/) (Code/Tests) | [`Sandbox\`](file:///D:/Projects/Personal/Redroom/Sandbox/) (`--test-mode` only)
+- **Role:** Media Curation, Enrichment & Streaming Platform (Tier A 5-Folder App, `v0.1.23-hf.1`, SemVer PATCH+1).
+- **Dev & Test Workspace:** [`Dev\`](file:///D:/Projects/Personal/Redroom/Dev/) (`redroom/` Code + `tests/` via `APP_ISOLATED_TEST=1`)
 - **Canonical Prod & SDK (Read-Only):** [`D:\Programs\Redroom\`](file:///D:/Programs/Redroom/) | [`Foundation\`](file:///D:/Projects/Personal/Foundation/) (`Dev\lib\` sync only)
 
 ## 1. Root Documentation Quartet & Lifecycle State

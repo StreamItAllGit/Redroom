@@ -100,7 +100,7 @@ class LibraryMasterIndex:
     def load_from_cache_or_refresh(self, root_timeout_seconds: float = 2.5) -> List[ExistingMasterEntry]:
         if self._loaded and self._entries:
             return list(self._entries)
-        in_unittest = bool(self.config.test_mode or "unittest" in sys.modules or "pytest" in sys.modules)
+        in_unittest = bool(self.config.isolated_test or "unittest" in sys.modules or "pytest" in sys.modules)
         libraries = self.config.get_effective_media_libraries()
         lib_prefixes = [os.path.normcase(os.path.normpath(str(p))) for p in libraries]
 
@@ -155,7 +155,7 @@ class LibraryMasterIndex:
         except Exception:
             staging_resolved = self.config.staging_dir
 
-        in_unittest = bool(self.config.test_mode or "unittest" in sys.modules or "pytest" in sys.modules)
+        in_unittest = bool(self.config.isolated_test or "unittest" in sys.modules or "pytest" in sys.modules)
         cached_folders: Dict[str, Dict[str, Any]] = {}
         if not force and self.cache_path.exists():
             try:

@@ -36,8 +36,8 @@ class TestRC12AuditFixes(unittest.TestCase):
             log_dir=self.log_dir,
             cache_dir=self.cache_dir,
             config_file=self.root / "config.json",
-            test_mode=True,
-            headless=True,
+            isolated_test=True,
+            tray_only=True,
             subtitle_mode="off",
         )
 

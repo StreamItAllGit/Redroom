@@ -22,7 +22,7 @@ from redroom.core.config import (
     is_pid_alive,
     safe_unlink,
 )
-from redroom.core.shortcuts import apply_app_user_model_id, is_sandbox_or_test_environment
+from redroom.core.shortcuts import apply_app_user_model_id, is_isolated_test_environment
 from redroom.web import DEFAULT_WEB_HOST, DEFAULT_WEB_PORT
 
 DETACHED_PROCESS = 0x00000008
@@ -203,7 +203,7 @@ def start_daemon(
 
     repo_root = Path(__file__).resolve().parents[2]
     py_exe = _resolve_background_python_exe()
-    eff_tray = bool(with_tray and not getattr(cfg, "headless", False))
+    eff_tray = bool(with_tray)
     cmd: List[str] = [
         py_exe,
         "-m",
@@ -224,10 +224,8 @@ def start_daemon(
         cmd.extend(["--config", str(cfg.config_file)])
     if getattr(cfg, "_log_dir_explicit", False) and getattr(cfg, "log_dir", None) is not None:
         cmd.extend(["--log-dir", str(cfg.log_dir)])
-    if getattr(cfg, "test_mode", False):
-        cmd.append("--test-mode")
-    if getattr(cfg, "headless", False):
-        cmd.append("--headless")
+    if getattr(cfg, "tray_only", False):
+        cmd.append("--tray-only")
 
     child_env = os.environ.copy()
     existing_pypath = (child_env.get("PYTHONPATH") or "").strip()
@@ -238,10 +236,10 @@ def start_daemon(
     if getattr(cfg, "_log_dir_explicit", False) and getattr(cfg, "log_dir", None) is not None:
         child_env["REDROOM_LOG_DIR"] = str(cfg.log_dir)
         child_env["LOG_DIR"] = str(cfg.log_dir)
-    if getattr(cfg, "test_mode", False):
-        child_env["REDROOM_TEST_MODE"] = "1"
-    if getattr(cfg, "headless", False):
-        child_env["REDROOM_HEADLESS"] = "1"
+    if getattr(cfg, "isolated_test", False):
+        child_env["APP_ISOLATED_TEST"] = "1"
+    if getattr(cfg, "tray_only", False):
+        child_env["REDROOM_TRAY_ONLY"] = "1"
 
     is_pythonw = Path(py_exe).name.lower() == "pythonw.exe"
     base_flags = 0
@@ -403,7 +401,7 @@ def restart_daemon(
     stop_daemon(config=cfg, port=eff_port)
     time.sleep(0.3)
     res = start_daemon(config=cfg, port=eff_port, with_tray=with_tray, wait_ready=True)
-    if open_window and res.get("ok") and not getattr(cfg, "headless", False):
+    if open_window and res.get("ok") and not getattr(cfg, "tray_only", False):
         url = res.get("url") or f"http://127.0.0.1:{eff_port}"
         res["window_opened"] = launch_browser_window(url, app_mode=True)
     return res
@@ -420,7 +418,7 @@ def open_desktop_window(
     eff_port = int(port or getattr(cfg, "web_port", DEFAULT_WEB_PORT) or DEFAULT_WEB_PORT)
     res = start_daemon(config=cfg, port=eff_port, with_tray=with_tray, wait_ready=True)
     url = res.get("url") or f"http://127.0.0.1:{eff_port}"
-    if not res.get("ok") or getattr(cfg, "headless", False):
+    if not res.get("ok") or getattr(cfg, "tray_only", False):
         return {**res, "window_opened": False}
     opened = launch_browser_window(url, app_mode=app_mode)
     return {**res, "window_opened": opened}
@@ -444,8 +442,8 @@ def get_windows_autostart_status() -> Dict[str, Any]:
 
 def install_windows_autostart(repo_root: Optional[Path] = None) -> Dict[str, Any]:
     """Installs a windowless Startup VBS launcher so Redroom's tray daemon starts silently on Windows login."""
-    if repo_root is None and is_sandbox_or_test_environment():
-        return {"ok": False, "enabled": False, "error": "Autostart installation is disabled in sandbox/test mode."}
+    if repo_root is None and is_isolated_test_environment():
+        return {"ok": False, "enabled": False, "error": "Autostart installation is disabled in isolated test mode."}
     vbs = _get_startup_vbs_path()
     if vbs is None:
         return {"ok": False, "enabled": False, "error": "Windows Startup folder unavailable."}
@@ -513,7 +511,7 @@ def run_foreground_server(
     from redroom.web.tray import is_managed_by_mother
 
     tray: Optional[RedroomSystemTray] = None
-    eff_tray = bool(with_tray and not getattr(cfg, "headless", False) and not is_managed_by_mother())
+    eff_tray = bool(with_tray and not is_managed_by_mother())
     if eff_tray and os.name == "nt":
         tray = RedroomSystemTray(
             port=bind_port,
@@ -550,7 +548,7 @@ def run_foreground_server(
     except OSError:
         pass
 
-    if open_window and not getattr(cfg, "headless", False):
+    if open_window and not getattr(cfg, "tray_only", False):
         def _delayed_open() -> None:
             for _ in range(80):
                 if probe_health(port=bind_port, timeout=0.3) is not None:
@@ -580,29 +578,27 @@ def _cli_main() -> None:
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--config", default=None)
     parser.add_argument("--log-dir", default=None)
-    parser.add_argument("--test-mode", action="store_true")
-    parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--tray-only", action="store_true")
     args = parser.parse_args()
 
     if args.managed_by_mother:
         os.environ["REDROOM_MANAGED_BY_MOTHER"] = "1"
 
-    if any((args.data_dir, args.config, args.log_dir, args.test_mode, args.headless)):
+    if any((args.data_dir, args.config, args.log_dir, args.tray_only)):
         configure_runtime_environment(
             data_dir=Path(args.data_dir) if args.data_dir else None,
             config_file=Path(args.config) if args.config else None,
             log_dir=Path(args.log_dir) if args.log_dir else None,
-            test_mode=True if args.test_mode else None,
-            headless=True if args.headless else None,
+            tray_only=True if args.tray_only else None,
         )
 
-    with_tray_flag = not (args.no_tray or args.headless or args.managed_by_mother)
+    with_tray_flag = not (args.no_tray or args.managed_by_mother)
     if args.run_foreground:
         run_foreground_server(
             host=args.host,
             port=args.port,
             with_tray=with_tray_flag,
-            open_window=args.open and not args.headless,
+            open_window=args.open and not args.tray_only,
         )
     else:
         open_desktop_window(port=args.port, with_tray=with_tray_flag)

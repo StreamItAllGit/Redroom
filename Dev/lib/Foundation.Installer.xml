@@ -4,10 +4,40 @@
         <name>Foundation.Installer</name>
     </assembly>
     <members>
+        <member name="T:Foundation.Installer.FileLockRetryHelper">
+            <summary>
+            Retries transient file-lock failures using a bounded 10-attempt backoff schedule (150ms -> 250ms -> 500ms cap).
+            </summary>
+        </member>
         <member name="T:Foundation.Installer.InstallerEngineCore">
             <summary>
             Shared clean-root installation, upgrade, verification, and uninstallation engine (Standard 03 §5 &amp; Standard 12 §3.1).
-            Preserves user data\ and logs\ during upgrades and supports full headless --test-mode sandbox verification.
+            Preserves user data\ and logs\ during upgrades and respects isolated runtime overrides (Standard 02).
+            </summary>
+        </member>
+        <member name="T:Foundation.Installer.InstallerProfileKind">
+            <summary>
+            Supported installer bundle footprint profiles (Standard 18: installProfile).
+            </summary>
+        </member>
+        <member name="T:Foundation.Installer.InstallerProfileOption">
+            <summary>
+            Selectable installation profile option presented in the setup wizard (e.g., Lightweight vs Full).
+            </summary>
+        </member>
+        <member name="M:Foundation.Installer.InstallerProfileOption.#ctor(System.String,Foundation.Installer.InstallerProfileKind,System.String,System.String,System.Boolean)">
+            <summary>
+            Selectable installation profile option presented in the setup wizard (e.g., Lightweight vs Full).
+            </summary>
+        </member>
+        <member name="T:Foundation.Installer.SecondaryPathPickerOptions">
+            <summary>
+            Optional secondary directory picker configuration for companion roots (e.g., --reengine-dir or --suite-dir).
+            </summary>
+        </member>
+        <member name="M:Foundation.Installer.SecondaryPathPickerOptions.#ctor(System.String,System.String,System.String,System.String,System.String)">
+            <summary>
+            Optional secondary directory picker configuration for companion roots (e.g., --reengine-dir or --suite-dir).
             </summary>
         </member>
         <member name="T:Foundation.Installer.InstallerCustomToggle">
@@ -54,7 +84,7 @@
             <summary>Optional path or embedded resource name for the header emblem/logo image.</summary>
         </member>
         <member name="P:Foundation.Installer.InstallerThemeOptions.DefaultInstallDir">
-            <summary>Default canonical production target path (e.g., @"D:\Programs\ShadowLibrary").</summary>
+            <summary>Default canonical production target path.</summary>
         </member>
         <member name="P:Foundation.Installer.InstallerThemeOptions.ExecutableFileName">
             <summary>Primary launcher executable filename at the installed root (defaults to "&lt;DisplayName&gt;.exe").</summary>
@@ -63,26 +93,44 @@
             <summary>Uninstaller executable filename at the installed root (defaults to "&lt;DisplayName&gt;-Uninstall.exe").</summary>
         </member>
         <member name="P:Foundation.Installer.InstallerThemeOptions.BootstrapSharedSuiteDaemon">
-            <summary>Whether to bundle and bootstrap the Shared Suite Daemon (D:\Programs\Mother\) during install.</summary>
+            <summary>Whether to bundle and bootstrap the Shared Suite Daemon during install.</summary>
+        </member>
+        <member name="P:Foundation.Installer.InstallerThemeOptions.AllowAutoStart">
+            <summary>Whether the application supports launching automatically at Windows sign-in.</summary>
         </member>
         <member name="P:Foundation.Installer.InstallerThemeOptions.CustomToggles">
             <summary>Customizable optional toggles presented to the user before installation starts.</summary>
+        </member>
+        <member name="P:Foundation.Installer.InstallerThemeOptions.StudioName">
+            <summary>Studio umbrella folder under %LOCALAPPDATA%\Programs\ (defaults to "StreamItAll").</summary>
+        </member>
+        <member name="P:Foundation.Installer.InstallerThemeOptions.SuiteName">
+            <summary>Optional suite folder nested under StudioName (e.g., "Mother" or "reEngine").</summary>
+        </member>
+        <member name="P:Foundation.Installer.InstallerThemeOptions.UmbrellaSubpath">
+            <summary>Optional explicit umbrella subpath relative to %LOCALAPPDATA%\Programs\ (Standard 18: umbrellaSubpath).</summary>
+        </member>
+        <member name="P:Foundation.Installer.InstallerThemeOptions.AvailableProfiles">
+            <summary>Available installation profiles presented to the user (e.g., Lightweight vs Full).</summary>
+        </member>
+        <member name="P:Foundation.Installer.InstallerThemeOptions.DefaultProfileId">
+            <summary>Default installation profile identifier (Standard 18: installProfile, defaults to "lightweight").</summary>
+        </member>
+        <member name="P:Foundation.Installer.InstallerThemeOptions.SecondaryPathPicker">
+            <summary>Optional secondary directory picker (e.g., --reengine-dir or --suite-dir).</summary>
+        </member>
+        <member name="P:Foundation.Installer.InstallerThemeOptions.AllowLegacyMigration">
+            <summary>Whether the wizard offers opt-in migration from legacy flat &lt;PROGRAMS_ROOT&gt;\ installations.</summary>
         </member>
         <member name="T:Foundation.Installer.InstallerWizardControls">
             <summary>
             Shared dark-theme control builders and hex color utilities for Foundation.Installer's Setup Wizard (Standard 09).
             </summary>
         </member>
-        <member name="T:Foundation.Installer.InstallerWizardForm">
-            <summary>
-            Reusable Single-Surface Dark WinForms Setup/Upgrade/Uninstall Wizard (650x434 collapsed, 650x544 expanded log drawer)
-            parameterized by InstallerThemeOptions so any app in the ecosystem can customize it in under 30 LOC.
-            </summary>
-        </member>
         <member name="T:Foundation.Installer.WindowsShortcutWriter">
             <summary>
             Pure managed C# writer for Windows Shell Link (.lnk) files and HKCU Uninstall/Startup registry keys.
-            Strictly skips live host registry mutations when running inside Sandbox / --test-mode.
+            Skips live host registry mutations when suppressed for isolated test execution (Standard 02).
             </summary>
         </member>
     </members>

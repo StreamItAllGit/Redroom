@@ -294,11 +294,11 @@ class TestV0123AuditFixesAndOptimizations(unittest.TestCase):
                 resp = build_unified_library_response(orch, lambda subs: "None")
             self.assertEqual(resp["total"], 2)
 
-    # T6 & T7: Installer GZip PII Hygiene, Static Assets & 0.1.23 Lockstep
+    # T6 & T7: Installer GZip PII Hygiene, Static Assets & 0.1.23-hf.1 Lockstep
     def test_t6_and_t7_gzip_pii_hygiene_static_assets_and_0123_lockstep(self) -> None:
         active_state = json.loads((PROJECT_ROOT / "active.state").read_text(encoding="utf-8-sig"))
-        self.assertEqual(active_state["version"], "0.1.23")
-        self.assertEqual(redroom.__version__, "0.1.23")
+        self.assertEqual(active_state["version"], "0.1.23-hf.1")
+        self.assertEqual(redroom.__version__, "0.1.23-hf.1")
 
         prog_cs = (DEV_ROOT / "installer" / "Program.cs").read_text(encoding="utf-8")
         self.assertNotIn(r"D:\Programs", prog_cs)
@@ -315,7 +315,7 @@ class TestV0123AuditFixesAndOptimizations(unittest.TestCase):
         lib_js = (DEV_ROOT / "redroom" / "web" / "static" / "library-parity.js").read_text(encoding="utf-8")
         self.assertNotIn(".ex" + "ec(", lib_js)
         sw_js = (DEV_ROOT / "redroom" / "web" / "static" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("redroom-shell-v0.1.23", sw_js)
+        self.assertIn("redroom-shell-v0.1.23-hf.1", sw_js)
         self.assertIn(".catch(", sw_js)
 
         agents_bytes = (PROJECT_ROOT / "AGENTS.md").read_bytes()

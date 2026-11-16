@@ -47,8 +47,8 @@ class TestRC14DeploymentLibraryAndControls(unittest.TestCase):
         self.cfg = RedroomConfig.load(
             data_dir=self.data_dir,
             log_dir=self.log_dir,
-            test_mode=True,
-            headless=True,
+            isolated_test=True,
+            tray_only=True,
         )
         for d in (
             self.cfg.source_dir,
@@ -179,8 +179,8 @@ class TestRC14DeploymentLibraryAndControls(unittest.TestCase):
     #    Keep Both (Multi-Edition Coexistence) & Replace (Purge Old + MP4 + SRT)
     # ------------------------------------------------------------------
     def test_multi_library_collision_detection_keep_both_and_replace(self) -> None:
-        # Verify fail-closed sandbox containment rejects uncontained library paths in test_mode
-        outside_lib = self.root / "outside_sandbox_lib"
+        # Verify fail-closed data containment rejects uncontained library paths in isolated test mode
+        outside_lib = self.root / "outside_root_lib"
         outside_lib.mkdir(parents=True, exist_ok=True)
         with self.assertRaises(RuntimeError):
             self.cfg.set_media_libraries([str(outside_lib)])

@@ -35,11 +35,14 @@ class TestRC19HF1WatcherProgressIsolation(unittest.TestCase):
         pyproject = (DEV_ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn(f'version = "{expected_ver}"', pyproject)
         installer_csproj = (DEV_ROOT / "installer" / "Redroom.Installer.csproj").read_text(encoding="utf-8")
+        base_ver, _, suffix = expected_ver.partition("-")
+        hf_rev = suffix.split(".")[-1] if suffix.startswith("hf.") else "0"
+        expected_file_ver = f"{base_ver}.{hf_rev}"
         self.assertIn(f">{expected_ver}</Version>", installer_csproj)
-        self.assertIn(f"<FileVersion>{expected_ver}.0</FileVersion>", installer_csproj)
+        self.assertIn(f"<FileVersion>{expected_file_ver}</FileVersion>", installer_csproj)
         launcher_csproj = (DEV_ROOT / "launcher" / "Redroom.Launcher.csproj").read_text(encoding="utf-8")
         self.assertIn(f">{expected_ver}</Version>", launcher_csproj)
-        self.assertIn(f"<FileVersion>{expected_ver}.0</FileVersion>", launcher_csproj)
+        self.assertIn(f"<FileVersion>{expected_file_ver}</FileVersion>", launcher_csproj)
         sw_js = (DEV_ROOT / "redroom" / "web" / "static" / "sw.js").read_text(encoding="utf-8")
         self.assertIn(f"redroom-shell-v{expected_ver}", sw_js)
         index_html = (DEV_ROOT / "redroom" / "web" / "static" / "index.html").read_text(encoding="utf-8")

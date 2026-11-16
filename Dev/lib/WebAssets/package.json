@@ -1,0 +1,14 @@
+{
+  "name": "@foundation/ui",
+  "version": "0.4.1-hf.1",
+  "private": true,
+  "type": "module",
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "description": "Foundation v0.4.1-hf.1 (@foundation/ui v0.4.1-hf.1) shared React 19 UI component library and docked terminal drawer for sister applications (Standard 09, Standard 13 & Standard 17).",
+  "peerDependencies": {
+    "lucide-react": ">=0.400.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

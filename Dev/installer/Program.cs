@@ -1,11 +1,14 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Windows.Forms;
+using Foundation.Core;
+using Foundation.Installer;
 using Microsoft.Win32;
 
 namespace Redroom.Installer;
@@ -89,9 +92,7 @@ public static class Program
     public static int Main(string[] args)
     {
         bool hasCliArgs = args != null && args.Length > 0;
-        if (hasCliArgs ||
-            IsTruthy(Env("REDROOM_TEST_MODE")) ||
-            IsTruthy(Env("REDROOM_HEADLESS")))
+        if (hasCliArgs || IsTruthy(Env("APP_ISOLATED_TEST")))
         {
             try
             {
@@ -103,7 +104,13 @@ public static class Program
             }
         }
 
-        var opts = ParseArgs(args ?? Array.Empty<string>());
+        return ExecuteInstallerHost(args ?? Array.Empty<string>(), hasCliArgs);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int ExecuteInstallerHost(string[] args, bool hasCliArgs)
+    {
+        var opts = ParseArgs(args);
         var meta = LoadMetadata();
 
         if (opts.Help)
@@ -113,13 +120,19 @@ public static class Program
             return 0;
         }
 
-        string? dataDir = FirstNonEmpty(opts.DataDir, Env("REDROOM_DATA_DIR"), Env("DATA_DIR"), Env("APP_HOME"));
-        string? logDir = FirstNonEmpty(opts.LogDir, Env("REDROOM_LOG_DIR"), Env("LOG_DIR"));
-        string? cfgPath = FirstNonEmpty(opts.ConfigPath, Env("REDROOM_CONFIG_FILE"), Env("CONFIG_FILE"));
-        bool testMode = opts.TestMode || IsTruthy(Env("REDROOM_TEST_MODE"));
-        bool headless = opts.Headless || IsTruthy(Env("REDROOM_HEADLESS"));
-        bool dryRun = opts.DryRun;
-        bool silent = opts.Silent || headless || testMode;
+        string? cfgPath = FirstNonEmpty(opts.ConfigPath, Env("REDROOM_CONFIG_FILE"), Env("REDROOM_CONFIG"), Env("CONFIG_FILE"), Env("CONFIG_PATH"));
+        var runtimeCtx = new InstallerRuntimeContext(
+            cliDataDir: opts.DataDir,
+            cliConfigPath: cfgPath,
+            cliLogDir: opts.LogDir,
+            dryRun: opts.DryRun,
+            envPrefix: "REDROOM");
+        string? dataDir = runtimeCtx.DataDirectory;
+        string? logDir = runtimeCtx.LogDirectory;
+        bool isolatedTest = runtimeCtx.IsIsolatedTestProcess;
+        bool suppressHost = runtimeCtx.ShouldSuppressHostMutations;
+        bool dryRun = runtimeCtx.DryRun;
+        bool silent = opts.Silent || isolatedTest;
 
         if (!string.IsNullOrWhiteSpace(cfgPath) && File.Exists(cfgPath))
         {
@@ -147,22 +160,34 @@ public static class Program
 
         try
         {
-            if (testMode && string.IsNullOrWhiteSpace(dataDir))
+            if (opts.VerifyOnly)
             {
-                throw new InvalidOperationException("Fail-closed sandbox violation: --test-mode requires --data-dir (or DATA_DIR / APP_HOME).");
+                if (!opts.Silent)
+                {
+                    PrintBanner(meta);
+                }
+                string actualHash = VerifyEmbeddedPayload(meta);
+                WriteLog(logDir, "INFO", $"Verified embedded payload SHA-256 ({actualHash}) for Redroom v{meta.Version} ({meta.FileCount} files).");
+                Console.WriteLine($"OK: Verified embedded Redroom v{meta.Version} payload ({meta.FileCount} files, SHA-256: {actualHash}).");
+                return 0;
+            }
+
+            if (isolatedTest && string.IsNullOrWhiteSpace(dataDir))
+            {
+                throw new InvalidOperationException("Fail-closed isolated test violation: APP_ISOLATED_TEST=1 requires --data-dir (or DATA_DIR / APP_HOME).");
             }
 
             // Launch the Dark WinForms GUI Setup Wizard when invoked interactively without CLI flags
-            if (!hasCliArgs && !silent && !testMode && !headless && !dryRun && !opts.VerifyOnly)
+            if (!hasCliArgs && !silent && !suppressHost && !dryRun && !opts.VerifyOnly)
             {
-                string defaultGuiDir = ResolveInstallDirectory(opts.InstallDir, dataDir, testMode: false, silent: true, dryRun: false);
+                string defaultGuiDir = ResolveInstallDirectory(opts.InstallDir, dataDir, suppressHost: false, silent: true, dryRun: false);
                 ApplicationConfiguration.Initialize();
                 using var wizard = new InstallerWizardForm(
                     meta: meta,
                     initialInstallDir: defaultGuiDir,
                     dataDir: dataDir,
                     logDir: logDir,
-                    testMode: false,
+                    suppressHostMutations: false,
                     isUninstallMode: opts.Uninstall,
                     initialCreateShortcuts: !opts.NoShortcuts);
                 Application.Run(wizard);
@@ -174,23 +199,15 @@ public static class Program
                 PrintBanner(meta);
             }
 
-            if (opts.VerifyOnly)
-            {
-                string actualHash = VerifyEmbeddedPayload(meta);
-                WriteLog(logDir, "INFO", $"Verified embedded payload SHA-256 ({actualHash}) for Redroom v{meta.Version} ({meta.FileCount} files).");
-                Console.WriteLine($"OK: Verified embedded Redroom v{meta.Version} payload ({meta.FileCount} files, SHA-256: {actualHash}).");
-                return 0;
-            }
-
-            string installDir = ResolveInstallDirectory(opts.InstallDir, dataDir, testMode, silent, dryRun);
-            ValidateContainment(installDir, dataDir, logDir, testMode);
+            string installDir = ResolveInstallDirectory(opts.InstallDir, dataDir, suppressHost, silent, dryRun);
+            ValidateContainment(installDir, dataDir, logDir, isolatedTest);
 
             if (opts.Uninstall)
             {
-                return RunUninstall(installDir, dataDir, logDir, testMode, dryRun, opts.PurgeData, meta);
+                return RunUninstall(installDir, dataDir, logDir, suppressHost, dryRun, opts.PurgeData, meta);
             }
 
-            return RunInstall(installDir, dataDir, logDir, testMode, dryRun, !opts.NoShortcuts, meta);
+            return RunInstall(installDir, dataDir, logDir, suppressHost, dryRun, !opts.NoShortcuts, meta);
         }
         catch (Exception ex)
         {
@@ -204,7 +221,7 @@ public static class Program
         string installDir,
         string? dataDir,
         string? logDir,
-        bool testMode,
+        bool suppressHost,
         bool dryRun,
         bool createShortcuts,
         EmbeddedMetadata meta)
@@ -240,7 +257,7 @@ public static class Program
         {
             WriteLog(logDir, "INFO", $"Detected existing Redroom installation (v{previousVersion ?? "unknown"}) at {installDir}. Preparing upgrade-safe transaction...");
             Console.WriteLine($"Upgrading existing Redroom installation (v{previousVersion ?? "unknown"} -> v{meta.Version}) in {installDir}...");
-            daemonWasRunning = StopRunningDaemonIfPresent(installDir, logDir, testMode, dataDir);
+            daemonWasRunning = StopRunningDaemonIfPresent(installDir, logDir, suppressHost, dataDir);
             backupZipPath = CreatePreUpgradeBackup(installDir, previousVersion ?? "unknown", logDir);
             preservedUserFiles += MigrateLegacyRootUserState(installDir, installDataDir, logDir);
             PurgeStalePycache(installDir, logDir);
@@ -358,7 +375,7 @@ public static class Program
             ["payload_sha256"] = verifiedSha,
             ["installed_files"] = extractedFiles,
             ["installed_at_utc"] = DateTime.UtcNow.ToString("O"),
-            ["test_mode"] = testMode,
+            ["isolated_mode"] = suppressHost,
             ["is_upgrade"] = isUpgrade,
             ["upgraded_from"] = previousVersion,
             ["backup_archive"] = backupRel,
@@ -368,18 +385,18 @@ public static class Program
 
         if (createShortcuts)
         {
-            CreateShortcuts(installDir, dataDir, testMode);
+            CreateShortcuts(installDir, dataDir, suppressHost);
         }
 
-        RegisterUninstaller(installDir, uninstallerPath, dataDir, testMode, meta);
+        RegisterUninstaller(installDir, uninstallerPath, dataDir, suppressHost, meta);
 
-        if (isUpgrade && daemonWasRunning && !testMode)
+        if (isUpgrade && daemonWasRunning && !suppressHost)
         {
             RestartDaemonAfterUpgrade(installDir, logDir);
         }
 
         string actionVerb = isUpgrade ? $"Upgraded (from v{previousVersion ?? "unknown"})" : "Installed";
-        WriteLog(logDir, "INFO", $"{actionVerb} Redroom v{meta.Version} ({extractedFiles} files) to {installDir} (test_mode={testMode}).");
+        WriteLog(logDir, "INFO", $"{actionVerb} Redroom v{meta.Version} ({extractedFiles} files) to {installDir} (isolated={suppressHost}).");
         Console.WriteLine($"{actionVerb} Redroom v{meta.Version} ({extractedFiles} files) -> {installDir}");
         return 0;
     }
@@ -853,7 +870,7 @@ public static class Program
         return null;
     }
 
-    internal static bool StopRunningDaemonIfPresent(string installDir, string? logDir, bool testMode, string? dataDir = null)
+    internal static bool StopRunningDaemonIfPresent(string installDir, string? logDir, bool suppressHost, string? dataDir = null)
     {
         var searchDirs = new List<string>
         {
@@ -880,7 +897,7 @@ public static class Program
         {
             Debug.WriteLine($"Parent dir probe notice: {ex.Message}");
         }
-        if (!testMode)
+        if (!suppressHost)
         {
             string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (!string.IsNullOrWhiteSpace(userProfile))
@@ -892,7 +909,7 @@ public static class Program
         var discoveredPids = new HashSet<int>();
         var discoveredPorts = new HashSet<int>();
         var pidFilesFound = new List<string>();
-        if (!testMode)
+        if (!suppressHost)
         {
             discoveredPorts.Add(5180);
         }
@@ -915,7 +932,7 @@ public static class Program
                     }
                     if (doc.RootElement.TryGetProperty("port", out var portProp) && portProp.TryGetInt32(out int port) && port > 0)
                     {
-                        if (!testMode || port != 5180)
+                        if (!suppressHost || port != 5180)
                         {
                             discoveredPorts.Add(port);
                         }
@@ -946,7 +963,7 @@ public static class Program
                     }
                     try
                     {
-                        if (testMode)
+                        if (suppressHost)
                         {
                             string? modPath = null;
                             try
@@ -987,25 +1004,25 @@ public static class Program
         if (OperatingSystem.IsWindows())
         {
             // Task 1.1: Gracefully close running Redroom UI windows via Win32 WM_CLOSE
-            int closedWindows = CloseRunningRedroomWindows(logDir, testMode);
+            int closedWindows = CloseRunningRedroomWindows(logDir, suppressHost);
             if (closedWindows > 0)
             {
                 hadActiveDaemon = true;
             }
 
             // Task 1.2: Terminate any dedicated chromeless browser processes running --app=*5180* or --app=*redroom*
-            foreach (int browserPid in FindDedicatedBrowserProcessIds(logDir, testMode))
+            foreach (int browserPid in FindDedicatedBrowserProcessIds(logDir, suppressHost))
             {
                 discoveredPids.Add(browserPid);
             }
 
-            foreach (int daemonPid in FindRunningDaemonProcessIds(fullInstallRoot, logDir, testMode))
+            foreach (int daemonPid in FindRunningDaemonProcessIds(fullInstallRoot, logDir, suppressHost))
             {
                 discoveredPids.Add(daemonPid);
             }
         }
 
-        if (testMode && discoveredPids.Count == 0 && pidFilesFound.Count == 0 && !hadActiveDaemon)
+        if (suppressHost && discoveredPids.Count == 0 && pidFilesFound.Count == 0 && !hadActiveDaemon)
         {
             return false;
         }
@@ -1047,7 +1064,7 @@ public static class Program
 
         // 2. Invoke CLI `stop` if active daemon detected and Python is available
         string? venvPy = ResolveInstalledVenvPython(installDir);
-        if (hadActiveDaemon && !string.IsNullOrEmpty(venvPy) && !testMode)
+        if (hadActiveDaemon && !string.IsNullOrEmpty(venvPy) && !suppressHost)
         {
             try
             {
@@ -1079,19 +1096,19 @@ public static class Program
         if (OperatingSystem.IsWindows())
         {
             // Task 1.1: Gracefully close running Redroom UI windows via Win32 WM_CLOSE
-            int closedWindows = CloseRunningRedroomWindows(logDir, testMode);
+            int closedWindows = CloseRunningRedroomWindows(logDir, suppressHost);
             if (closedWindows > 0)
             {
                 hadActiveDaemon = true;
             }
 
             // Task 1.2: Terminate any dedicated chromeless browser processes running --app=*5180* or --app=*redroom*
-            foreach (int browserPid in FindDedicatedBrowserProcessIds(logDir, testMode))
+            foreach (int browserPid in FindDedicatedBrowserProcessIds(logDir, suppressHost))
             {
                 discoveredPids.Add(browserPid);
             }
 
-            foreach (int daemonPid in FindRunningDaemonProcessIds(fullInstallRoot, logDir, testMode))
+            foreach (int daemonPid in FindRunningDaemonProcessIds(fullInstallRoot, logDir, suppressHost))
             {
                 discoveredPids.Add(daemonPid);
             }
@@ -1122,11 +1139,11 @@ public static class Program
         }
 
         // Task 1.3: Verify port 5180 is released; kill owning process if socket is hung
-        if (!testMode)
+        if (!suppressHost)
         {
             foreach (int port in discoveredPorts)
             {
-                EnsurePortReleased(port, logDir, testMode);
+                EnsurePortReleased(port, logDir, suppressHost);
             }
         }
 
@@ -1148,13 +1165,13 @@ public static class Program
         return hadActiveDaemon;
     }
 
-    private static List<int> FindRunningDaemonProcessIds(string fullInstallRoot, string? logDir, bool testMode = false)
+    private static List<int> FindRunningDaemonProcessIds(string fullInstallRoot, string? logDir, bool suppressHost = false)
     {
         var pids = new List<int>();
         var protectedProdPids = new HashSet<int>();
         string normRoot = (fullInstallRoot ?? string.Empty).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         string normRootPrefix = string.IsNullOrEmpty(normRoot) ? string.Empty : normRoot + Path.DirectorySeparatorChar;
-        if (testMode)
+        if (suppressHost)
         {
             string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             string[] userPidFiles =
@@ -1216,7 +1233,7 @@ public static class Program
                         {
                             continue;
                         }
-                        if (testMode)
+                        if (suppressHost)
                         {
                             string cmd = row.TryGetProperty("Cmd", out var cmdEl) ? (cmdEl.GetString() ?? string.Empty) : string.Empty;
                             string exe = row.TryGetProperty("Exe", out var exeEl) ? (exeEl.GetString() ?? string.Empty) : string.Empty;
@@ -1244,9 +1261,9 @@ public static class Program
         return pids;
     }
 
-    internal static int CloseRunningRedroomWindows(string? logDir, bool testMode)
+    internal static int CloseRunningRedroomWindows(string? logDir, bool suppressHost)
     {
-        if (testMode || !OperatingSystem.IsWindows())
+        if (suppressHost || !OperatingSystem.IsWindows())
         {
             return 0;
         }
@@ -1284,10 +1301,10 @@ public static class Program
         return closedCount;
     }
 
-    private static List<int> FindDedicatedBrowserProcessIds(string? logDir, bool testMode)
+    private static List<int> FindDedicatedBrowserProcessIds(string? logDir, bool suppressHost)
     {
         var pids = new List<int>();
-        if (testMode || !OperatingSystem.IsWindows())
+        if (suppressHost || !OperatingSystem.IsWindows())
         {
             return pids;
         }
@@ -1326,9 +1343,9 @@ public static class Program
         return pids;
     }
 
-    internal static void EnsurePortReleased(int port, string? logDir, bool testMode)
+    internal static void EnsurePortReleased(int port, string? logDir, bool suppressHost)
     {
-        if (testMode || !OperatingSystem.IsWindows() || port <= 0)
+        if (suppressHost || !OperatingSystem.IsWindows() || port <= 0)
         {
             return;
         }
@@ -1464,7 +1481,7 @@ public static class Program
         string installDir,
         string? dataDir,
         string? logDir,
-        bool testMode,
+        bool suppressHost,
         bool dryRun,
         bool purgeData,
         EmbeddedMetadata meta)
@@ -1476,9 +1493,9 @@ public static class Program
             return 0;
         }
 
-        StopRunningDaemonIfPresent(installDir, logDir, testMode, dataDir);
-        RemoveShortcuts(installDir, dataDir, testMode);
-        RemoveUninstallerRegistration(dataDir, testMode);
+        StopRunningDaemonIfPresent(installDir, logDir, suppressHost, dataDir);
+        RemoveShortcuts(installDir, dataDir, suppressHost);
+        RemoveUninstallerRegistration(dataDir, suppressHost);
 
         if (Directory.Exists(installDir))
         {
@@ -1615,7 +1632,7 @@ public static class Program
             }
         }
 
-        WriteLog(logDir, "INFO", $"Uninstalled Redroom v{meta.Version} from {installDir} (purge_data={purgeData}, test_mode={testMode}).");
+        WriteLog(logDir, "INFO", $"Uninstalled Redroom v{meta.Version} from {installDir} (purge_data={purgeData}, isolated={suppressHost}).");
         Console.WriteLine($"Uninstalled Redroom from {installDir}");
         return 0;
     }
@@ -1662,7 +1679,7 @@ public static class Program
         if (stream == null)
         {
             string asmVer = Assembly.GetExecutingAssembly()
-                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.1.23";
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.1.23-hf.1";
             int plusIdx = asmVer.IndexOf('+');
             if (plusIdx > 0)
             {
@@ -1672,10 +1689,10 @@ public static class Program
         }
 
         var meta = JsonSerializer.Deserialize<EmbeddedMetadata>(stream);
-        return meta ?? new EmbeddedMetadata("Redroom Media Engine", "0.1.23", "", 0);
+        return meta ?? new EmbeddedMetadata("Redroom Media Engine", "0.1.23-hf.1", "", 0);
     }
 
-    private static string ResolveInstallDirectory(string? explicitDir, string? dataDir, bool testMode, bool silent, bool dryRun)
+    private static string ResolveInstallDirectory(string? explicitDir, string? dataDir, bool suppressHost, bool silent, bool dryRun)
     {
         string? envInstallDir = Env("REDROOM_INSTALL_DIR");
         if (!string.IsNullOrWhiteSpace(explicitDir))
@@ -1687,29 +1704,8 @@ public static class Program
             return Path.GetFullPath(envInstallDir);
         }
 
-        if (testMode && !string.IsNullOrWhiteSpace(dataDir))
+        if (suppressHost && !string.IsNullOrWhiteSpace(dataDir))
         {
-            string testRegJson = Path.Combine(dataDir, "uninstall-registry.json");
-            if (File.Exists(testRegJson))
-            {
-                try
-                {
-                    using var doc = JsonDocument.Parse(File.ReadAllText(testRegJson, Encoding.UTF8));
-                    if (doc.RootElement.TryGetProperty("InstallLocation", out var locProp) &&
-                        locProp.ValueKind == JsonValueKind.String)
-                    {
-                        string? loc = locProp.GetString();
-                        if (!string.IsNullOrWhiteSpace(loc))
-                        {
-                            return Path.GetFullPath(loc);
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"Test registry JSON read notice: {ex.Message}");
-                }
-            }
             return Path.GetFullPath(Path.Combine(dataDir, "installed_app"));
         }
 
@@ -1800,71 +1796,41 @@ public static class Program
         return null;
     }
 
-    internal static void ValidateContainment(string installDir, string? dataDir, string? logDir, bool testMode)
+    internal static void ValidateContainment(string installDir, string? dataDir, string? logDir, bool isolatedTest)
     {
-        if (!testMode && string.IsNullOrWhiteSpace(dataDir))
+        if (!isolatedTest && string.IsNullOrWhiteSpace(dataDir))
         {
             return;
         }
 
         if (string.IsNullOrWhiteSpace(dataDir))
         {
-            throw new InvalidOperationException("Fail-closed sandbox violation: --data-dir is required in --test-mode.");
+            throw new InvalidOperationException("Fail-closed containment violation: APP_ISOLATED_TEST=1 requires --data-dir.");
         }
 
-        string allowedData = EnsureTrailingSep(Path.GetFullPath(dataDir));
-        string? allowedParent = Directory.GetParent(Path.GetFullPath(dataDir))?.FullName;
-        string allowedSandbox = string.IsNullOrWhiteSpace(allowedParent)
+        string allowedData = Path.GetFullPath(dataDir);
+        string? allowedParent = Directory.GetParent(allowedData)?.FullName;
+        string allowedBoundary = string.IsNullOrWhiteSpace(allowedParent)
             ? allowedData
-            : EnsureTrailingSep(Path.GetFullPath(allowedParent));
+            : Path.GetFullPath(allowedParent);
 
-        string normInstall = EnsureTrailingSep(Path.GetFullPath(installDir));
-        if (!normInstall.StartsWith(allowedData, StringComparison.OrdinalIgnoreCase) &&
-            !normInstall.StartsWith(allowedSandbox, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException(
-                $"Fail-closed sandbox containment violation: install target '{installDir}' escapes sandbox '{allowedSandbox}'.");
-        }
-
+        AppEnvironment.AssertPathContained(installDir, allowedBoundary);
         if (!string.IsNullOrWhiteSpace(logDir))
         {
-            string normLog = EnsureTrailingSep(Path.GetFullPath(logDir));
-            if (!normLog.StartsWith(allowedData, StringComparison.OrdinalIgnoreCase) &&
-                !normLog.StartsWith(allowedSandbox, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException(
-                    $"Fail-closed sandbox containment violation: log directory '{logDir}' escapes sandbox '{allowedSandbox}'.");
-            }
+            AppEnvironment.AssertPathContained(logDir, allowedBoundary);
         }
     }
 
-    private static void CreateShortcuts(string installDir, string? dataDir, bool testMode)
+    private static void CreateShortcuts(string installDir, string? dataDir, bool suppressHost)
     {
+        _ = dataDir;
+        if (suppressHost || !OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
         string targetExe = Path.Combine(installDir, "Redroom.exe");
         string iconPath = Path.Combine(installDir, "app", "redroom", "assets", "redroom.ico");
-
-        if (testMode && !string.IsNullOrWhiteSpace(dataDir))
-        {
-            string virtualStartMenu = Path.Combine(dataDir, "virtual_shortcuts");
-            Directory.CreateDirectory(virtualStartMenu);
-            var shortcutMeta = new Dictionary<string, string>
-            {
-                ["name"] = "Redroom Media Engine.lnk",
-                ["target"] = targetExe,
-                ["working_directory"] = installDir,
-                ["icon"] = iconPath,
-            };
-            File.WriteAllText(
-                Path.Combine(virtualStartMenu, "Redroom Media Engine.shortcut.json"),
-                JsonSerializer.Serialize(shortcutMeta, new JsonSerializerOptions { WriteIndented = true }),
-                Encoding.UTF8);
-            return;
-        }
-
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
 
         string startMenu = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
         if (!string.IsNullOrWhiteSpace(startMenu))
@@ -1881,15 +1847,12 @@ public static class Program
         }
     }
 
-    private static void RemoveShortcuts(string installDir, string? dataDir, bool testMode)
+    private static void RemoveShortcuts(string installDir, string? dataDir, bool suppressHost)
     {
-        if (testMode && !string.IsNullOrWhiteSpace(dataDir))
+        _ = installDir;
+        _ = dataDir;
+        if (suppressHost || !OperatingSystem.IsWindows())
         {
-            string virtualDir = Path.Combine(dataDir, "virtual_shortcuts");
-            if (Directory.Exists(virtualDir))
-            {
-                Directory.Delete(virtualDir, recursive: true);
-            }
             return;
         }
 
@@ -1990,9 +1953,15 @@ public static class Program
         string installDir,
         string uninstallerPath,
         string? dataDir,
-        bool testMode,
+        bool suppressHost,
         EmbeddedMetadata meta)
     {
+        _ = dataDir;
+        if (suppressHost || !OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
         var entries = new Dictionary<string, object>
         {
             ["DisplayName"] = meta.AppName,
@@ -2005,21 +1974,6 @@ public static class Program
             ["NoModify"] = 1,
             ["NoRepair"] = 1,
         };
-
-        if (testMode && !string.IsNullOrWhiteSpace(dataDir))
-        {
-            Directory.CreateDirectory(dataDir);
-            File.WriteAllText(
-                Path.Combine(dataDir, "uninstall-registry.json"),
-                JsonSerializer.Serialize(entries, new JsonSerializerOptions { WriteIndented = true }),
-                Encoding.UTF8);
-            return;
-        }
-
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
 
         using var key = Registry.CurrentUser.CreateSubKey(UninstallRegistrySubKey);
         if (key != null)
@@ -2038,19 +1992,10 @@ public static class Program
         }
     }
 
-    private static void RemoveUninstallerRegistration(string? dataDir, bool testMode)
+    private static void RemoveUninstallerRegistration(string? dataDir, bool suppressHost)
     {
-        if (testMode && !string.IsNullOrWhiteSpace(dataDir))
-        {
-            string regJson = Path.Combine(dataDir, "uninstall-registry.json");
-            if (File.Exists(regJson))
-            {
-                File.Delete(regJson);
-            }
-            return;
-        }
-
-        if (!OperatingSystem.IsWindows())
+        _ = dataDir;
+        if (suppressHost || !OperatingSystem.IsWindows())
         {
             return;
         }
@@ -2157,15 +2102,14 @@ public static class Program
         Console.WriteLine("  Redroom-Setup.exe --uninstall [--install-dir <targetDir>] [--purge-data]\n");
         Console.WriteLine("Options:");
         Console.WriteLine("  --install-dir|--target-dir <dir>  Target installation directory (default: %LOCALAPPDATA%\\Programs\\Redroom)");
-        Console.WriteLine("  --silent|--quiet | --headless     Non-interactive execution without console prompts");
+        Console.WriteLine("  --silent|--quiet                  Non-interactive execution without console prompts");
         Console.WriteLine("  --no-shortcuts                    Skip Start Menu and application folder .lnk creation");
         Console.WriteLine("  --verify                          Verify embedded payload SHA-256 without writing files");
         Console.WriteLine("  --uninstall                       Remove installed files, shortcuts, and Windows Uninstall entry");
         Console.WriteLine("  --purge-data                      Also delete local data/logs/cache directories on --uninstall");
-        Console.WriteLine("  --data-dir <dir>                  Sandbox containment root (overrides REDROOM_DATA_DIR / DATA_DIR / APP_HOME)");
+        Console.WriteLine("  --data-dir <dir>                  Data containment root (overrides REDROOM_DATA_DIR / DATA_DIR / APP_HOME)");
         Console.WriteLine("  --config <jsonPath>               JSON config override (overrides REDROOM_CONFIG_FILE / CONFIG_FILE)");
         Console.WriteLine("  --log-dir <dir>                   Directory for structured installer.log (overrides REDROOM_LOG_DIR / LOG_DIR)");
-        Console.WriteLine("  --test-mode                       Enforce fail-closed sandbox containment & virtualize Registry/shortcuts");
         Console.WriteLine("  --dry-run                         Verify payload and print target path without mutating disk");
         Console.WriteLine("  --help | -h                       Show this help message");
     }
@@ -2181,9 +2125,7 @@ public static class Program
         public bool VerifyOnly { get; set; }
         public bool NoShortcuts { get; set; }
         public bool Silent { get; set; }
-        public bool TestMode { get; set; }
         public bool DryRun { get; set; }
-        public bool Headless { get; set; }
         public bool Help { get; set; }
     }
 
@@ -2228,14 +2170,8 @@ public static class Program
                 case "--quiet":
                     o.Silent = true;
                     break;
-                case "--test-mode":
-                    o.TestMode = true;
-                    break;
                 case "--dry-run":
                     o.DryRun = true;
-                    break;
-                case "--headless":
-                    o.Headless = true;
                     break;
                 case "--upgrade":
                 case "--repair":

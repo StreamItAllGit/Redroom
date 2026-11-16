@@ -112,7 +112,7 @@ class TestRc14Nightly1Fixes(unittest.TestCase):
         self.assertEqual(drama_out[1]["episode_number"], 2)
 
     def test_candidate_rebinding_title_precedence_over_stale_matched_id(self) -> None:
-        cfg = RedroomConfig(data_dir=self.root / "sandbox_data")
+        cfg = RedroomConfig(data_dir=self.root / "isolated_data")
         bridge = AntigravityBridge(cfg)
         candidates = [
             {
@@ -296,7 +296,7 @@ class TestRc14Nightly1Fixes(unittest.TestCase):
                 self.assertIn("safe to Remove", staged.match_result.method)
 
     def test_redroom_config_dynamic_data_dir_scoping_and_split_alias(self) -> None:
-        custom_data = self.root / "isolated_sandbox"
+        custom_data = self.root / "isolated_data"
         cfg = RedroomConfig(data_dir=custom_data, split_multi_episode=False)
         self.assertEqual(cfg.data_dir, custom_data)
         self.assertEqual(cfg.source_dir, custom_data / "rips")
@@ -315,7 +315,7 @@ class TestRc14Nightly1Fixes(unittest.TestCase):
         self.assertTrue(cfg.enable_auto_split)
         cfg.enable_auto_split = False
         self.assertFalse(cfg.split_multi_episode)
-        cfg.validate_sandbox_containment()
+        cfg.validate_data_containment()
 
     def test_forensic_sandbox_session_ocr_temp_dir_strictly_inside_sandbox_root(self) -> None:
         cfg = RedroomConfig(data_dir=self.root / "forensic_data")

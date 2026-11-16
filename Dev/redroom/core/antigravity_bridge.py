@@ -292,8 +292,8 @@ class AntigravityBridge:
         in_isolated_test = bool(
             "unittest" in sys.modules
             or os.environ.get("PYTEST_CURRENT_TEST")
-            or (config is not None and bool(getattr(config, "test_mode", False)))
-            or (os.environ.get("REDROOM_TEST_MODE") or "").strip().lower() in ("1", "true", "yes", "on")
+            or (config is not None and bool(getattr(config, "isolated_test", False)))
+            or (os.environ.get("APP_ISOLATED_TEST") or "").strip().lower() in ("1", "true", "yes", "on")
         )
         if not in_isolated_test:
             which_agy = shutil.which("agy")

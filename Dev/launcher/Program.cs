@@ -30,8 +30,8 @@ public static class Program
         bool hasCliArgs = rawArgs.Length > 0 && !(rawArgs.Length == 1 && rawArgs[0].Equals("--no-pause", StringComparison.OrdinalIgnoreCase));
 
         if (hasCliArgs ||
-            IsTruthy(Environment.GetEnvironmentVariable("REDROOM_TEST_MODE")) ||
-            IsTruthy(Environment.GetEnvironmentVariable("REDROOM_HEADLESS")))
+            IsTruthy(Environment.GetEnvironmentVariable("APP_ISOLATED_TEST")) ||
+            IsTruthy(Environment.GetEnvironmentVariable("REDROOM_TRAY_ONLY")))
         {
             try
             {
@@ -58,8 +58,8 @@ public static class Program
         string? configPath = FirstNonEmpty(
             Environment.GetEnvironmentVariable("REDROOM_CONFIG_FILE"),
             Environment.GetEnvironmentVariable("CONFIG_FILE"));
-        bool testMode = IsTruthy(Environment.GetEnvironmentVariable("REDROOM_TEST_MODE"));
-        bool headless = IsTruthy(Environment.GetEnvironmentVariable("REDROOM_HEADLESS"));
+        bool isolatedTest = IsTruthy(Environment.GetEnvironmentVariable("APP_ISOLATED_TEST"));
+        bool trayOnly = IsTruthy(Environment.GetEnvironmentVariable("REDROOM_TRAY_ONLY"));
         bool dryRun = false;
         bool noBrowser = false;
 
@@ -91,14 +91,9 @@ public static class Program
                 configPath = rawArgs[++i];
                 continue;
             }
-            if (a.Equals("--test-mode", StringComparison.OrdinalIgnoreCase))
+            if (a.Equals("--tray-only", StringComparison.OrdinalIgnoreCase))
             {
-                testMode = true;
-                continue;
-            }
-            if (a.Equals("--headless", StringComparison.OrdinalIgnoreCase))
-            {
-                headless = true;
+                trayOnly = true;
                 continue;
             }
             if (a.Equals("--dry-run", StringComparison.OrdinalIgnoreCase))
@@ -110,13 +105,13 @@ public static class Program
             forwardedArgs.Add(a);
         }
 
-        if (testMode && string.IsNullOrWhiteSpace(dataDir))
+        if (isolatedTest && string.IsNullOrWhiteSpace(dataDir))
         {
-            Console.Error.WriteLine("ERROR: Fail-closed sandbox violation: --test-mode requires --data-dir (or DATA_DIR / APP_HOME).");
+            Console.Error.WriteLine("ERROR: Fail-closed isolated test violation: APP_ISOLATED_TEST=1 requires --data-dir (or DATA_DIR / APP_HOME).");
             return 1;
         }
 
-        bool useConsolePython = forwardedArgs.Count > 0 || testMode || headless || dryRun;
+        bool useConsolePython = forwardedArgs.Count > 0 || isolatedTest || trayOnly || dryRun;
         string? pythonExe = ResolvePythonExecutable(appRoot, preferWindowless: !useConsolePython);
         if (string.IsNullOrWhiteSpace(pythonExe))
         {
@@ -125,7 +120,7 @@ public static class Program
         }
 
         string version = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.1.23";
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.1.23-hf.1";
 
         if (dryRun && forwardedArgs.All(x => x.Equals("--dry-run", StringComparison.OrdinalIgnoreCase)))
         {
@@ -134,6 +129,10 @@ public static class Program
         }
 
         var cliTokens = new List<string> { "-m", "redroom.ui.cli" };
+        if (trayOnly)
+        {
+            cliTokens.Add("--tray-only");
+        }
         if (noBrowser && forwardedArgs.Count == 0)
         {
             cliTokens.Add("serve");
@@ -184,13 +183,13 @@ public static class Program
         {
             psi.Environment["REDROOM_CONFIG_FILE"] = Path.GetFullPath(configPath);
         }
-        if (testMode)
+        if (isolatedTest)
         {
-            psi.Environment["REDROOM_TEST_MODE"] = "1";
+            psi.Environment["APP_ISOLATED_TEST"] = "1";
         }
-        if (headless)
+        if (trayOnly)
         {
-            psi.Environment["REDROOM_HEADLESS"] = "1";
+            psi.Environment["REDROOM_TRAY_ONLY"] = "1";
         }
 
         try
@@ -255,7 +254,7 @@ public static class Program
             Path.Combine(appRoot, ".venv", "Scripts"),
         };
 
-        // Support running inside <ProjectRoot>\Sandbox\app or <ProjectRoot>\Builds\v* where sibling Dev\.venv exists
+        // Support running inside <ProjectRoot>\Builds\v* where sibling Dev\.venv exists
         try
         {
             DirectoryInfo? parent1 = Directory.GetParent(appRoot);
