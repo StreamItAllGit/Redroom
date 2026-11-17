@@ -5,6 +5,7 @@
 /Builds/
 /Installers/
 /Releases/
+Dev/docs/*/
 /Dev/lib/*.dll
 /Dev/lib/*.pdb
 /Dev/lib/*.xml
