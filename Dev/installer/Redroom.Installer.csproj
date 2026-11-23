@@ -4,6 +4,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -11,23 +12,50 @@
     <RootNamespace>Redroom.Installer</RootNamespace>
     <Product>Redroom Media Engine</Product>
     <Company>StreamItAll</Company>
+    <AssemblyTitle>Redroom Setup</AssemblyTitle>
     <Description>Redroom Media Engine Self-Contained Windows Setup and Uninstaller</Description>
-    <Version Condition="'$(InstallerVersion)' == ''">0.1.23-hf.1</Version>
+    <Version Condition="'$(InstallerVersion)' == ''">0.2.0</Version>
     <Version Condition="'$(InstallerVersion)' != ''">$(InstallerVersion)</Version>
     <InformationalVersion>$(Version)</InformationalVersion>
-    <AssemblyVersion>0.1.23.1</AssemblyVersion>
-    <FileVersion>0.1.23.1</FileVersion>
+    <AssemblyVersion Condition="'$(InstallerFileVersion)' == ''">0.2.0.0</AssemblyVersion>
+    <AssemblyVersion Condition="'$(InstallerFileVersion)' != ''">$(InstallerFileVersion)</AssemblyVersion>
+    <FileVersion Condition="'$(InstallerFileVersion)' == ''">0.2.0.0</FileVersion>
+    <FileVersion Condition="'$(InstallerFileVersion)' != ''">$(InstallerFileVersion)</FileVersion>
+    <InstallerDeliveryKind Condition="'$(InstallerDeliveryKind)' == '' and '$(InstallerPayloadZip)' != ''">offlineSetup</InstallerDeliveryKind>
+    <InstallerDeliveryKind Condition="'$(InstallerDeliveryKind)' == ''">onlineSetup</InstallerDeliveryKind>
     <ApplicationIcon Condition="Exists('$(InstallerIconPath)')">$(InstallerIconPath)</ApplicationIcon>
+    <ApplicationIcon Condition="'$(InstallerIconPath)' == '' and Exists('..\redroom\assets\redroom.ico')">..\redroom\assets\redroom.ico</ApplicationIcon>
     <Deterministic>true</Deterministic>
-    <PathMap>$(MSBuildThisFileDirectory)=/_/,$(USERPROFILE)=/user/</PathMap>
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
-    <PublishSingleFile>true</PublishSingleFile>
-    <SelfContained>true</SelfContained>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..'))=/_/,$(USERPROFILE)=/user/</PathMap>
+    <PublishSingleFile Condition="'$(RuntimeIdentifier)' != ''">true</PublishSingleFile>
+    <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract Condition="'$(RuntimeIdentifier)' != ''">true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile Condition="'$(RuntimeIdentifier)' != '' and '$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>
+    <EffectiveInstallerManifestJson Condition="'$(InstallerManifestJson)' != '' and Exists('$(InstallerManifestJson)')">$(InstallerManifestJson)</EffectiveInstallerManifestJson>
+    <EffectiveInstallerManifestJson Condition="'$(EffectiveInstallerManifestJson)' == '' and Exists('installer.manifest.json')">installer.manifest.json</EffectiveInstallerManifestJson>
   </PropertyGroup>
+
+  <PropertyGroup Condition="$([System.String]::Copy('$(InstallerDeliveryKind)').Equals('onlineSetup', System.StringComparison.OrdinalIgnoreCase))">
+    <InstallerDeliveryKind>onlineSetup</InstallerDeliveryKind>
+    <DefineConstants>$(DefineConstants);REDROOM_ONLINE_SETUP</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$([System.String]::Copy('$(InstallerDeliveryKind)').Equals('offlineSetup', System.StringComparison.OrdinalIgnoreCase))">
+    <InstallerDeliveryKind>offlineSetup</InstallerDeliveryKind>
+    <DefineConstants>$(DefineConstants);REDROOM_OFFLINE_SETUP</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug' or '$(RedroomTestAutomation)' == 'true'">
+    <DefineConstants>$(DefineConstants);REDROOM_TEST_AUTOMATION</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="Redroom.InstallerDeliveryKind" Value="$(InstallerDeliveryKind)" />
+  </ItemGroup>
 
   <ItemGroup Condition="Exists('..\lib\Foundation.Core.dll')">
     <Reference Include="Foundation.Core">
@@ -35,12 +63,6 @@
       <Private>false</Private>
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </Reference>
-    <EmbeddedResource Include="$(FoundationResourceStageDir)\Foundation.Core.dll.gz"
-                      Condition="'$(FoundationResourceStageDir)' != '' and Exists('$(FoundationResourceStageDir)\Foundation.Core.dll.gz')"
-                      LogicalName="Redroom.Installer.Embedded.Foundation.Core.dll.gz" />
-    <EmbeddedResource Include="..\lib\Foundation.Core.dll"
-                      Condition="'$(FoundationResourceStageDir)' == '' or !Exists('$(FoundationResourceStageDir)\Foundation.Core.dll.gz')"
-                      LogicalName="Redroom.Installer.Embedded.Foundation.Core.dll" />
   </ItemGroup>
 
   <ItemGroup Condition="Exists('..\lib\Foundation.Installer.dll')">
@@ -49,22 +71,67 @@
       <Private>false</Private>
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </Reference>
-    <EmbeddedResource Include="$(FoundationResourceStageDir)\Foundation.Installer.dll.gz"
-                      Condition="'$(FoundationResourceStageDir)' != '' and Exists('$(FoundationResourceStageDir)\Foundation.Installer.dll.gz')"
-                      LogicalName="Redroom.Installer.Embedded.Foundation.Installer.dll.gz" />
-    <EmbeddedResource Include="..\lib\Foundation.Installer.dll"
-                      Condition="'$(FoundationResourceStageDir)' == '' or !Exists('$(FoundationResourceStageDir)\Foundation.Installer.dll.gz')"
-                      LogicalName="Redroom.Installer.Embedded.Foundation.Installer.dll" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(InstallerPayloadZip)' != '' and Exists('$(InstallerPayloadZip)')">
+  <ItemGroup Condition="('$(Configuration)' == 'Debug' or '$(RedroomTestAutomation)' == 'true') and Exists('..\lib\Foundation.UI.dll')">
+    <Reference Include="Foundation.UI">
+      <HintPath>..\lib\Foundation.UI.dll</HintPath>
+      <Private>false</Private>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="('$(Configuration)' == 'Debug' or '$(RedroomTestAutomation)' == 'true') and Exists('..\lib\Foundation.Automation.dll')">
+    <Reference Include="Foundation.Automation">
+      <HintPath>..\lib\Foundation.Automation.dll</HintPath>
+      <Private>false</Private>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="CompressFoundationAssemblies"
+          BeforeTargets="AssignTargetPaths;PrepareResourceNames;PrepareResources"
+          Condition="Exists('..\lib\Foundation.Core.dll') and Exists('..\lib\Foundation.Installer.dll')">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;foreach ($n in @('Foundation.Core.dll','Foundation.Installer.dll')) { $src = Join-Path '$(MSBuildProjectDirectory)\..\lib' $n; $dst = Join-Path ([System.IO.Path]::GetFullPath([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))) ($n + '.gz'); $inBytes = [System.IO.File]::ReadAllBytes($src); $fs = [System.IO.File]::Create($dst); try { $gz = New-Object System.IO.Compression.GZipStream($fs, [System.IO.Compression.CompressionLevel]::Optimal); try { $gz.Write($inBytes, 0, $inBytes.Length) } finally { $gz.Dispose() } } finally { $fs.Dispose() } }&quot;" />
+    <Exec Condition="('$(Configuration)' == 'Debug' or '$(RedroomTestAutomation)' == 'true') and Exists('..\lib\Foundation.UI.dll') and Exists('..\lib\Foundation.Automation.dll')"
+          Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;foreach ($n in @('Foundation.UI.dll','Foundation.Automation.dll')) { $src = Join-Path '$(MSBuildProjectDirectory)\..\lib' $n; $dst = Join-Path ([System.IO.Path]::GetFullPath([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))) ($n + '.gz'); $inBytes = [System.IO.File]::ReadAllBytes($src); $fs = [System.IO.File]::Create($dst); try { $gz = New-Object System.IO.Compression.GZipStream($fs, [System.IO.Compression.CompressionLevel]::Optimal); try { $gz.Write($inBytes, 0, $inBytes.Length) } finally { $gz.Dispose() } } finally { $fs.Dispose() } }&quot;" />
+    <ItemGroup>
+      <EmbeddedResource Remove="$(IntermediateOutputPath)Foundation.Core.dll.gz;$(IntermediateOutputPath)Foundation.Installer.dll.gz;$(IntermediateOutputPath)Foundation.UI.dll.gz;$(IntermediateOutputPath)Foundation.Automation.dll.gz" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)Foundation.Core.dll.gz" LogicalName="Foundation.Core.dll.gz" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)Foundation.Installer.dll.gz" LogicalName="Foundation.Installer.dll.gz" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)Foundation.UI.dll.gz"
+                        LogicalName="Foundation.UI.dll.gz"
+                        Condition="('$(Configuration)' == 'Debug' or '$(RedroomTestAutomation)' == 'true') and Exists('$(IntermediateOutputPath)Foundation.UI.dll.gz')" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)Foundation.Automation.dll.gz"
+                        LogicalName="Foundation.Automation.dll.gz"
+                        Condition="('$(Configuration)' == 'Debug' or '$(RedroomTestAutomation)' == 'true') and Exists('$(IntermediateOutputPath)Foundation.Automation.dll.gz')" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup Condition="Exists('$(EffectiveInstallerManifestJson)')">
+    <EmbeddedResource Include="$(EffectiveInstallerManifestJson)"
+                      LogicalName="Redroom.Installer.Embedded.installer.manifest.json" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('..\redroom\assets\redroom.ico')">
+    <EmbeddedResource Include="..\redroom\assets\redroom.ico"
+                      LogicalName="Redroom.Installer.Assets.redroom.ico" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('..\redroom\assets\redroom_logo.png')">
+    <EmbeddedResource Include="..\redroom\assets\redroom_logo.png"
+                      LogicalName="Redroom.Installer.Assets.redroom_logo.png" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(InstallerDeliveryKind)' != 'onlineSetup' and '$(InstallerPayloadZip)' != '' and Exists('$(InstallerPayloadZip)')">
     <EmbeddedResource Include="$(InstallerPayloadZip)"
                       LogicalName="Redroom.Installer.Embedded.payload.zip" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(InstallerMetadataJson)' != '' and Exists('$(InstallerMetadataJson)')">
-    <EmbeddedResource Include="$(InstallerMetadataJson)"
-                      LogicalName="Redroom.Installer.Embedded.metadata.json" />
+  <ItemGroup Condition="'$(InstallerDeliveryKind)' != 'onlineSetup' and '$(InstallerPayloadMeta)' != '' and Exists('$(InstallerPayloadMeta)')">
+    <EmbeddedResource Include="$(InstallerPayloadMeta)"
+                      LogicalName="Redroom.Installer.Embedded.payload-meta.json" />
   </ItemGroup>
 
 </Project>

@@ -1,7 +1,48 @@
 ﻿# @module ReleaseHelpers.ps1
-# @purpose Modular code-signing, PII-free documentation sanitization, and 6-file Releases bundling helpers for Redroom.
-# @inputs Signing cert/signtool handles, markdown strings, staging roots (@depends-on System.IO.Compression, 7z.exe)
-# @outputs Authenticode-signed binaries and 6-file Releases\Latest + .7z bundles (@exports Invoke-SignBinary, ConvertTo-SanitizedEndUserMarkdown, Publish-RedroomReleaseBundle)
+# @purpose Modular code-signing, certificate/tool discovery, and sanitization helpers for Redroom packaging.
+# @inputs Signing cert/signtool handles, markdown strings, Dev root (@depends-on System.Security.Cryptography)
+# @outputs Authenticode-signed binaries and sanitized release strings (@exports Resolve-CodeSigningCertificate, Resolve-SigntoolPath, Invoke-SignBinary, ConvertTo-SanitizedEndUserMarkdown, Resolve-RedroomPython, Publish-RedroomReleaseBundle)
+
+function Resolve-CodeSigningCertificate {
+    param(
+        [Parameter(Mandatory = $false)][string]$Thumbprint = ""
+    )
+
+    if ($Thumbprint) {
+        $exact = Get-Item "Cert:\CurrentUser\My\$Thumbprint" -ErrorAction SilentlyContinue
+        if (-not $exact) {
+            $exact = Get-Item "Cert:\LocalMachine\My\$Thumbprint" -ErrorAction SilentlyContinue
+        }
+        return $exact
+    }
+
+    $candidates = @(
+        Get-ChildItem Cert:\CurrentUser\My, Cert:\LocalMachine\My -CodeSigningCert -ErrorAction SilentlyContinue |
+            Where-Object { $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date) } |
+            Sort-Object @{ Expression = { if ($_.Subject -match "StreamItAll|Redroom") { 0 } else { 1 } }; Ascending = $true },
+                        @{ Expression = "NotAfter"; Descending = $true }
+    )
+    if ($candidates.Count -gt 0) {
+        return $candidates[0]
+    }
+    return $null
+}
+
+function Resolve-SigntoolPath {
+    $candidates = @(
+        Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter "signtool.exe" -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match "\\x64\\signtool\.exe$" } |
+            Sort-Object FullName -Descending
+    )
+    if ($candidates.Count -gt 0) {
+        return $candidates[0].FullName
+    }
+    $cmd = Get-Command signtool.exe -ErrorAction SilentlyContinue
+    if ($cmd) {
+        return $cmd.Source
+    }
+    return $null
+}
 
 function Invoke-SignBinary {
     param(
@@ -9,8 +50,16 @@ function Invoke-SignBinary {
         [Parameter(Mandatory = $true)]$Cert,
         [Parameter(Mandatory = $false)]$Signtool = @()
     )
-    if ($Signtool -and $Signtool.Count -gt 0) {
-        & $Signtool[0].FullName sign /fd SHA256 /sha1 $Cert.Thumbprint /q $BinaryPath
+
+    $signtoolExe = $null
+    if ($Signtool -is [string] -and $Signtool) {
+        $signtoolExe = $Signtool
+    } elseif ($Signtool -and $Signtool.Count -gt 0) {
+        $signtoolExe = if ($Signtool[0] -is [System.IO.FileInfo]) { $Signtool[0].FullName } else { [string]$Signtool[0] }
+    }
+
+    if ($signtoolExe -and (Test-Path -LiteralPath $signtoolExe)) {
+        & $signtoolExe sign /fd SHA256 /sha1 $Cert.Thumbprint /q $BinaryPath
         if ($LASTEXITCODE -ne 0) {
             throw "signtool.exe failed with exit code $LASTEXITCODE on $BinaryPath"
         }
@@ -19,112 +68,73 @@ function Invoke-SignBinary {
     }
 }
 
-function ConvertTo-SanitizedEndUserMarkdown([string]$RawText) {
+function ConvertTo-SanitizedEndUserMarkdown {
+    param(
+        [Parameter(Mandatory = $false)][string]$RawText = ""
+    )
+
     if (-not $RawText) { return "" }
     $clean = $RawText
-    $clean = [regex]::Replace($clean, '(?i)file:///[A-Za-z]:/Projects/[^)\s"]+', '')
-    $clean = [regex]::Replace($clean, '(?i)file:///[A-Za-z]:/Programs/[^)\s"]+', '')
+    $clean = [regex]::Replace($clean, '(?i)file:///[A-Za-z]:/Projects/[^)\s"]+', './')
+    $clean = [regex]::Replace($clean, '(?i)file:///[A-Za-z]:/Programs/[^)\s"]+', './')
     $clean = [regex]::Replace($clean, '(?i)collection://[0-9a-fA-F-]+', '<notion-ref>')
     $clean = [regex]::Replace($clean, '\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b', '<notion-ref>')
-    $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Projects[\\/]+(?:Personal[\\/]+)?Redroom[\\/]*', '<ProjectRoot>\')
-    $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Projects[\\/]+', '<Workspace>\')
-    $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Programs[\\/]+Redroom[\\/]*', '<InstallDir>\')
-    $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Programs[\\/]+', '<ProgramsDir>\')
-    $clean = [regex]::Replace($clean, '(?i)C:[\\/]+Users[\\/]+(?!Public|Default)[A-Za-z0-9._-]+', '%USERPROFILE%')
+    $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Projects[\\/]+(?:Personal[\\/]+)?Redroom[\\/]*', '%LOCALAPPDATA%\Programs\StreamItAll\Mother\Redroom\')
+    $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Projects[\\/]+', '<ProjectsRoot>\')
+    $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Programs[\\/]+Redroom[\\/]*', '%LOCALAPPDATA%\Programs\StreamItAll\Mother\Redroom\')
+    $clean = [regex]::Replace($clean, '(?i)[A-Za-z]:[\\/]+Programs[\\/]+', '%LOCALAPPDATA%\Programs\')
+    $clean = [regex]::Replace($clean, '(?i)C:[\\/]+Users[\\/]+(?!Public|Default|<User>)[A-Za-z0-9._-]+', 'C:\Users\<User>')
     return $clean
+}
+
+function Resolve-RedroomPython {
+    param(
+        [Parameter(Mandatory = $true)][string]$DevRoot
+    )
+
+    $candidates = @(
+        (Join-Path $DevRoot ".venv\Scripts\python.exe"),
+        (Join-Path (Split-Path $DevRoot -Parent) "Builds\Latest\app\python\python.exe")
+    )
+    foreach ($c in $candidates) {
+        if (Test-Path -LiteralPath $c) {
+            return $c
+        }
+    }
+    $pyCmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($pyCmd -and $pyCmd.Source -notmatch "WindowsApps") {
+        return $pyCmd.Source
+    }
+    $py3 = Get-Command python3 -ErrorAction SilentlyContinue
+    if ($py3 -and $py3.Source -notmatch "WindowsApps") {
+        return $py3.Source
+    }
+    throw "No valid Python 3.12+ interpreter found for Redroom packaging."
 }
 
 function Publish-RedroomReleaseBundle {
     param(
         [Parameter(Mandatory = $true)][string]$ProjectRoot,
         [Parameter(Mandatory = $true)][string]$DevRoot,
-        [Parameter(Mandatory = $true)][string]$FinalExePath,
-        [Parameter(Mandatory = $true)][string]$OutExeName,
         [Parameter(Mandatory = $true)][string]$Version,
-        [Parameter(Mandatory = $true)][string]$PayloadSha,
-        [Parameter(Mandatory = $true)][int]$FileCount,
-        [Parameter(Mandatory = $true)]$Cert
+        [Parameter(Mandatory = $false)][switch]$SkipWheels,
+        [Parameter(Mandatory = $false)][switch]$TestAutomation,
+        [Parameter(Mandatory = $false)][switch]$SkipSigning,
+        [Parameter(Mandatory = $false)][string]$CertThumbprint = "",
+        [Parameter(Mandatory = $false)][string]$OutputDir = ""
     )
-    $releasesDir = Join-Path $ProjectRoot "Releases"
-    $latestReleaseDir = Join-Path $releasesDir "Latest"
-    if (Test-Path -LiteralPath $latestReleaseDir) {
-        Remove-Item -LiteralPath $latestReleaseDir -Recurse -Force
-    }
-    New-Item -ItemType Directory -Force -Path $releasesDir, $latestReleaseDir | Out-Null
 
-    Copy-Item -LiteralPath $FinalExePath -Destination (Join-Path $latestReleaseDir $OutExeName) -Force
+    $pyExe = Resolve-RedroomPython -DevRoot $DevRoot
+    $bundlerPy = Join-Path $DevRoot "scripts\pkg_release_bundle.py"
+    $argList = @($bundlerPy, "--version", $Version)
+    if ($SkipWheels) { $argList += "--skip-wheels" }
+    if ($TestAutomation) { $argList += "--test-automation" }
+    if ($SkipSigning) { $argList += "--skip-signing" }
+    if ($CertThumbprint) { $argList += @("--cert-thumbprint", $CertThumbprint) }
+    if ($OutputDir) { $argList += @("--output-dir", $OutputDir) }
 
-    $userGuideSrc = Join-Path $DevRoot "docs\USER_GUIDE.md"
-    if (Test-Path -LiteralPath $userGuideSrc) {
-        $sanitizedGuide = ConvertTo-SanitizedEndUserMarkdown ([System.IO.File]::ReadAllText($userGuideSrc))
-        Set-Content -LiteralPath (Join-Path $latestReleaseDir "README.md") -Encoding UTF8 -Value $sanitizedGuide
-    } else {
-        $srcReadme = Join-Path $ProjectRoot "README.md"
-        if (Test-Path -LiteralPath $srcReadme) {
-            $sanitizedReadme = ConvertTo-SanitizedEndUserMarkdown ([System.IO.File]::ReadAllText($srcReadme))
-            Set-Content -LiteralPath (Join-Path $latestReleaseDir "README.md") -Encoding UTF8 -Value $sanitizedReadme
-        }
-    }
-
-    foreach ($docName in @("FEATURES.md", "CHANGELOG.md")) {
-        $srcDoc = Join-Path $ProjectRoot $docName
-        if (Test-Path -LiteralPath $srcDoc) {
-            $sanitizedDoc = ConvertTo-SanitizedEndUserMarkdown ([System.IO.File]::ReadAllText($srcDoc))
-            Set-Content -LiteralPath (Join-Path $latestReleaseDir $docName) -Encoding UTF8 -Value $sanitizedDoc
-        }
-    }
-
-    $exeSha256 = (Get-FileHash -LiteralPath $FinalExePath -Algorithm SHA256).Hash.ToLowerInvariant()
-    $releaseDateIso = (Get-Date).ToString("yyyy-MM-dd")
-    $releaseNotesContent = @"
-# Redroom Media Engine v$Version — Release Notes ($releaseDateIso)
-
-## Package Summary
-- **Installer Binary:** ``$OutExeName``
-- **Installer SHA-256:** ``$exeSha256``
-- **Embedded Payload SHA-256:** ``$PayloadSha``
-- **Embedded Release Files:** $FileCount
-- **Code Signing Certificate:** $($Cert.Subject) (``$($Cert.Thumbprint)``)
-
-## Quick Start & Upgrade Instructions
-1. Run ``$OutExeName`` to install or upgrade Redroom Media Engine in place (preserving ``data\config.json``, ``data\promoted_integrity.json``, and ``data\cache\``).
-2. For unattended/automated installation:
-   ````powershell
-   .\$OutExeName --silent
-   ````
-3. Launch the Redroom Web Dashboard & Tray Service via ``Redroom.exe`` or the **Redroom Media Engine** Start Menu / Desktop shortcut (`http://127.0.0.1:5180`).
-4. See ``CHANGELOG.md`` and ``FEATURES.md`` in this release bundle for full architectural and feature details.
-"@
-    Set-Content -LiteralPath (Join-Path $latestReleaseDir "RELEASE_NOTES.md") -Encoding UTF8 -Value $releaseNotesContent
-
-    $bundleFilesForHash = @($OutExeName, "README.md", "FEATURES.md", "RELEASE_NOTES.md", "CHANGELOG.md")
-    $shaLines = New-Object System.Collections.Generic.List[string]
-    foreach ($bf in $bundleFilesForHash) {
-        $bfPath = Join-Path $latestReleaseDir $bf
-        if (Test-Path -LiteralPath $bfPath) {
-            $h = (Get-FileHash -LiteralPath $bfPath -Algorithm SHA256).Hash.ToLowerInvariant()
-            $shaLines.Add("$h  $bf")
-        }
-    }
-    Set-Content -LiteralPath (Join-Path $latestReleaseDir "SHA256SUMS.txt") -Encoding UTF8 -Value ($shaLines -join "`r`n")
-
-    $sevenZipExe = "C:\Program Files\7-Zip\7z.exe"
-    $latest7z = Join-Path $releasesDir "Latest.7z"
-    $versioned7z = Join-Path $releasesDir "v$Version.7z"
-    foreach ($arcPath in @($latest7z, $versioned7z)) {
-        if (Test-Path -LiteralPath $arcPath) {
-            Remove-Item -LiteralPath $arcPath -Force
-        }
-        if (Test-Path -LiteralPath $sevenZipExe) {
-            & $sevenZipExe a -t7z -mx=9 -mmt=on $arcPath (Join-Path $latestReleaseDir "*") | Out-Null
-            if ($LASTEXITCODE -ne 0) {
-                throw "7z.exe archive creation failed for $arcPath (exit code $LASTEXITCODE)"
-            }
-        }
-    }
-
-    return [PSCustomObject]@{
-        LatestReleaseDir = $latestReleaseDir
-        Versioned7z      = $versioned7z
+    & $pyExe @argList
+    if ($LASTEXITCODE -ne 0) {
+        throw "pkg_release_bundle.py failed with exit code $LASTEXITCODE"
     }
 }
