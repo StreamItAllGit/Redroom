@@ -1,30 +1,22 @@
 """
 @module: redroom.core.coexistence
 @purpose: Inter-app media library coexistence engine (.hklock, .mkv.hash sidecars, .coexistence.json & peer probing).
-@depends-on: json, os, re, socket, time, urllib.request, pathlib.Path, redroom.__version__
+@depends-on: json, os, time, urllib.request, contextlib, pathlib, typing, foundation_core.locks, redroom.__version__, redroom.core.hashing
 @exports: is_sister_temp_or_meta_file, has_active_foreign_hklock, acquire_directory_hklock, write_mkv_hash_sidecar, try_read_mkv_hash_sidecar, get_coexistence_status, sync_coexistence_manifest
 """
 import json
 import os
-import re
-import socket
 import time
 import urllib.request
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
+from foundation_core.locks import PidSentinelLock, get_process_state, utc_iso_ms
 from redroom import __version__
-from redroom.foundation_core.locks import PidSentinelLock, _is_pid_alive
+from redroom.core.hashing import read_hash_sidecar, write_hash_sidecar
 
-HKLOCK_TTL_SECONDS = 900  # 15 minutes per Standard 17 §6.1
-
-_HASH_SIDECAR_RE = re.compile(
-    r"^(?:#\s*Container:\s*(?P<c_name>[^|]+)\|\s*SIZE:\s*(?P<c_size>\d+)\s*\|\s*CRC32:\s*(?P<c_crc>[0-9A-Fa-f]{8}))"
-    r"|(?:FILE:\s*(?P<f_name>[^|]+)\|\s*SIZE:\s*(?P<f_size>\d+)\s*\|\s*CRC32:\s*(?P<f_crc>[0-9A-Fa-f]{8}))",
-    re.IGNORECASE,
-)
+HKLOCK_TTL_SECONDS = 900  # 15-minute lease TTL for shared media root locks
 
 
 def is_sister_temp_or_meta_file(filename: str) -> bool:
@@ -42,13 +34,13 @@ def is_sister_temp_or_meta_file(filename: str) -> bool:
 
 
 def _is_local_pid_alive(pid: int) -> bool:
-    return _is_pid_alive(pid)
+    alive, _ = get_process_state(int(pid))
+    return alive
 
 
 def has_active_foreign_hklock(target_dir: Path, stop_root: Optional[Path] = None) -> Optional[Dict[str, Any]]:
     """Checks `target_dir` and its parent chain up to `stop_root` for an active foreign `.hklock` file."""
     my_pid = os.getpid()
-    my_host = socket.gethostname().lower()
     now_ts = time.time()
 
     search_dirs: List[Path] = []
@@ -83,34 +75,27 @@ def has_active_foreign_hklock(target_dir: Path, stop_root: Optional[Path] = None
                 st = lf.stat()
             except OSError:
                 continue
-            age_s = max(0.0, now_ts - st.st_mtime)
-            if age_s > HKLOCK_TTL_SECONDS:
+            if max(0.0, now_ts - st.st_mtime) > HKLOCK_TTL_SECONDS:
                 try:
                     lf.unlink(missing_ok=True)
                 except OSError:
                     pass
                 continue
 
-            payload: Dict[str, Any] = {}
-            try:
-                payload = json.loads(lf.read_text(encoding="utf-8"))
-            except Exception:
-                payload = {"ownerApp": "unknown", "lockFile": str(lf)}
+            held, env = PidSentinelLock.inspect_lock(lf)
+            if not held or env is None:
+                try:
+                    lf.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                continue
 
-            lock_pid = int(payload.get("pid") or 0)
-            lock_owner = str(payload.get("ownerApp") or payload.get("app") or "").strip().lower()
-            lock_host = str(payload.get("hostname") or "").strip().lower()
-
+            lock_pid = int(env.get("pid") or 0)
+            lock_owner = str(env.get("appId") or env.get("ownerApp") or env.get("app") or "").strip().lower()
             if lock_owner == "redroom" and lock_pid == my_pid:
                 continue
 
-            if (not lock_host or lock_host == my_host) and lock_pid > 0 and not _is_local_pid_alive(lock_pid):
-                try:
-                    lf.unlink(missing_ok=True)
-                except OSError:
-                    pass
-                continue
-
+            payload = dict(env)
             payload["ownerApp"] = lock_owner or "unknown"
             payload["lockFile"] = str(lf)
             return payload
@@ -120,34 +105,26 @@ def has_active_foreign_hklock(target_dir: Path, stop_root: Optional[Path] = None
 
 @contextmanager
 def acquire_directory_hklock(target_dir: Path, operation: str = "promotion") -> Iterator[Path]:
-    """Creates `<target_dir>\\.redroom_<pid>.hklock` during promotion and removes it on exit."""
+    """Creates `<target_dir>\\.redroom_<pid>.hklock` via PidSentinelLock during promotion and releases on exit."""
     target_dir = Path(target_dir)
-    target_dir.mkdir(parents=True, exist_ok=True)
-    pid = os.getpid()
-    lock_path = target_dir / f".redroom_{pid}.hklock"
-    now_utc = datetime.now(timezone.utc)
-    exp_utc = now_utc + timedelta(seconds=HKLOCK_TTL_SECONDS)
-    payload = {
-        "ownerApp": "redroom",
-        "version": __version__,
-        "pid": pid,
-        "hostname": socket.gethostname(),
-        "operation": operation,
-        "targetDir": str(target_dir),
-        "acquiredAtUtc": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "expiresAtUtc": exp_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
-    }
+    lock = PidSentinelLock(
+        target_dir=target_dir,
+        app_id="redroom",
+        operation=operation,
+        lock_filename=f".redroom_{os.getpid()}.hklock",
+        lease_seconds=HKLOCK_TTL_SECONDS,
+        version=__version__,
+    )
+    acquired = False
     try:
-        lock_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        acquired = lock.acquire()
     except OSError:
-        pass
+        acquired = False
     try:
-        yield lock_path
+        yield lock.lock_path
     finally:
-        try:
-            lock_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        if acquired:
+            lock.release()
 
 
 def write_mkv_hash_sidecar(
@@ -156,58 +133,15 @@ def write_mkv_hash_sidecar(
     size_bytes: Optional[int] = None,
     mtime_ns: Optional[int] = None,
 ) -> Optional[Path]:
-    """Writes Standard 17 §6.2 `<File>.mkv.hash` sidecar alongside `mkv_path`."""
-    mkv_path = Path(mkv_path)
-    crc_clean = (crc32_hex or "").strip().upper()
-    if not crc_clean or len(crc_clean) != 8 or not all(c in "0123456789ABCDEF" for c in crc_clean):
-        return None
-    if size_bytes is None:
-        try:
-            size_bytes = int(mkv_path.stat().st_size)
-        except OSError:
-            return None
-    sidecar_path = mkv_path.with_name(f"{mkv_path.name}.hash")
-    content = (
-        "# Format: Universal Sister-App Hash Sidecar v1\n"
-        f"# Container: {mkv_path.name} | SIZE: {int(size_bytes)} | CRC32: {crc_clean}\n"
-        f"FILE: {mkv_path.name} | SIZE: {int(size_bytes)} | CRC32: {crc_clean} | MD5:  | SHA1: \n"
-    )
-    try:
-        sidecar_path.write_text(content, encoding="utf-8")
-        return sidecar_path
-    except OSError:
-        return None
+    """Writes `<File>.mkv.hash` sidecar alongside `mkv_path`."""
+    _ = mtime_ns
+    return write_hash_sidecar(mkv_path, crc32_hex, size_bytes=size_bytes)
 
 
 def try_read_mkv_hash_sidecar(mkv_path: Path, expected_size: Optional[int] = None) -> Optional[str]:
     """Reads `<File>.mkv.hash` if present and returns its 8-char uppercase CRC32 if byte size matches."""
-    mkv_path = Path(mkv_path)
-    sidecar_path = mkv_path.with_name(f"{mkv_path.name}.hash")
-    if not sidecar_path.exists():
-        return None
-    if expected_size is None:
-        try:
-            expected_size = int(mkv_path.stat().st_size)
-        except OSError:
-            return None
-    try:
-        lines = sidecar_path.read_text(encoding="utf-8", errors="ignore").splitlines()
-    except OSError:
-        return None
-
-    for line in lines:
-        m = _HASH_SIDECAR_RE.search(line.strip())
-        if not m:
-            continue
-        sz_str = m.group("c_size") or m.group("f_size")
-        crc_str = m.group("c_crc") or m.group("f_crc")
-        if sz_str and crc_str:
-            try:
-                if int(sz_str) == int(expected_size):
-                    return crc_str.upper()
-            except ValueError:
-                continue
-    return None
+    digest = read_hash_sidecar(mkv_path, expected_size=expected_size)
+    return digest.crc32 if digest is not None else None
 
 
 def _probe_sister_status(url: str, timeout_s: float = 0.25) -> Optional[Dict[str, Any]]:
@@ -238,7 +172,7 @@ def _count_active_hklocks(roots: List[str]) -> int:
 
 
 def get_coexistence_status(config: Any) -> Dict[str, Any]:
-    """Builds Standard 17 §6.4 coexistence payload and synchronizes `<MediaLibraryRoot>\\.coexistence.json`."""
+    """Builds sister-app coexistence payload and synchronizes `<MediaLibraryRoot>\\.coexistence.json`."""
     roots: List[str] = []
     proc = getattr(config, "processed_dir", None)
     if proc:
@@ -352,7 +286,7 @@ def sync_coexistence_manifest(config: Any, status_payload: Optional[Dict[str, An
     apps_map["redroom"] = {
         "appId": "redroom",
         "version": __version__,
-        "updatedAtUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "updatedAtUtc": utc_iso_ms(),
         "autoAlignWithSisterApps": bool(getattr(config, "auto_align_with_sister_apps", False)),
         "settings": (status_payload or {}).get("settings")
         or {

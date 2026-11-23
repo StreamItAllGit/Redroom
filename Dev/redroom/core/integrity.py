@@ -1,7 +1,5 @@
 """Transactional Promotion Verification, Streaming CRC32 Checksums, Integrity Ledger & Automatic Self-Healing."""
 import ctypes
-from dataclasses import dataclass, field
-from datetime import datetime
 import json
 import os
 import re
@@ -10,6 +8,8 @@ import threading
 import time
 import uuid
 import zlib
+from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -20,7 +20,7 @@ from redroom.core.coexistence import (
     write_mkv_hash_sidecar,
 )
 from redroom.core.config import RedroomConfig, safe_unlink
-from redroom.foundation_core.hashing import compute_crc32_hex as _foundation_crc32_hex
+from redroom.core.hashing import compute_crc32_hex as _foundation_crc32_hex
 
 EBML_MAGIC = b"\x1a\x45\xdf\xa3"
 DEFAULT_CHUNK_SIZE = 16 * 1024 * 1024  # 16 MiB sequential streaming buffer
@@ -54,6 +54,8 @@ class PromotionReport:
     elapsed_seconds: float = 0.0
     conflict_resolution: str = ""
     purged_replaced_files: List[str] = field(default_factory=list)
+    mux_failures: List[str] = field(default_factory=list)
+    subtitle_injection_failed: bool = False
 
     @property
     def primary_mkv_crc32(self) -> str:
@@ -81,11 +83,7 @@ def is_network_or_unc_path(path: Path) -> bool:
     return False
 
 
-def compute_file_crc32(
-    path: Path,
-    progress_callback: Optional[Callable[[int, int, float], None]] = None,
-    chunk_size: int = DEFAULT_CHUNK_SIZE,
-) -> Tuple[str, int]:
+def compute_file_crc32(path: Path, progress_callback: Optional[Callable[[int, int, float], None]] = None, chunk_size: int = DEFAULT_CHUNK_SIZE) -> Tuple[str, int]:
     """Streams `path` sequentially in `chunk_size` blocks and returns `(HEX_CRC32, total_bytes)`."""
     if progress_callback is None:
         return _foundation_crc32_hex(path, chunk_size=chunk_size)
@@ -244,7 +242,7 @@ class IntegrityLedger:
         rec = data.get(key)
         if rec and rec.get("crc32"):
             return rec
-        # Bidirectional bridge (Standard 17 §6.2): trust valid `<File>.mkv.hash` written by Housekeeping
+        # Bidirectional bridge: trust valid `<File>.mkv.hash` sidecar written by sister apps
         if mkv_path.exists():
             sidecar_crc = try_read_mkv_hash_sidecar(mkv_path)
             if sidecar_crc:
@@ -517,13 +515,9 @@ def transactional_promote_item(
         except Exception:
             pass
 
-    if (
-        enforce_collision_gate
-        and collision_type in ("same_edition", "cross_edition")
-        and eff_resolution not in ("keep_both", "replace")
-    ):
+    if (enforce_collision_gate and collision_type in ("same_edition", "cross_edition") and eff_resolution not in ("keep_both", "replace")):
         raise PromotionIntegrityError(
-            f"Master collision ({collision_type}) requires explicit conflict resolution ('keep_both' or 'replace') before promotion."
+            f"Master collision ({collision_type}) in target library: choose 'keep_both' to keep existing master(s) alongside this release or 'replace' to supersede them before promotion."
         )
 
     is_compilation = bool(getattr(getattr(item, "match_result", None), "is_compilation", False))
@@ -554,6 +548,7 @@ def transactional_promote_item(
     created_dirs: List[Path] = []
     target_final_dirs: List[Path] = []
     srt_injected_mkvs: set[str] = set()
+    mux_failures_seen: List[str] = []
 
     for staged_d in staged_dirs:
         is_primary_dir = staged_d == getattr(item, "staged_dir", None)
@@ -606,8 +601,8 @@ def transactional_promote_item(
                 item_part_num = int(pt_m.group(1))
         item_source_type = str(getattr(mr_obj, "source_type", "") or "DVD").strip()
         sub_delivery_mode = str(getattr(config, "subtitle_delivery_mode", "both") or "both").strip().lower()
-        inject_srt_flag = bool(getattr(config, "inject_srt_into_mkv", True)) and sub_delivery_mode in ("both", "inject_only")
-
+        inject_only_mode = sub_delivery_mode in ("inject_only", "inject_mkv")
+        inject_srt_flag = bool(getattr(config, "inject_srt_into_mkv", True)) and sub_delivery_mode in ("both", "sidecar_and_inject", "inject_only", "inject_mkv")
         primary_mkvs: List[Path] = []
         if is_primary_dir and inject_srt_flag:
             primary_mkvs = [p for p in staged_d.iterdir() if p.is_file() and p.suffix.lower() == ".mkv"]
@@ -617,42 +612,38 @@ def transactional_promote_item(
                         inject_role_srts_into_mkv,
                         is_mkv_srt_injection_up_to_date,
                     )
-
                     if is_mkv_srt_injection_up_to_date(primary_mkvs[0], staged_d, config=config):
                         srt_injected_mkvs.add(os.path.normcase(str(primary_mkvs[0])))
                     else:
                         inj_res = inject_role_srts_into_mkv(primary_mkvs[0], staged_d, config=config)
                         if inj_res.get("status") == "injected":
                             srt_injected_mkvs.add(os.path.normcase(str(primary_mkvs[0])))
-                except Exception:
-                    pass
-
-        primary_mkv_injected = bool(
-            primary_mkvs and os.path.normcase(str(primary_mkvs[0])) in srt_injected_mkvs
-        )
+                        elif inj_res.get("status") in ("error", "failed"):
+                            mux_err = str(inj_res.get("error") or inj_res.get("status"))
+                            mux_failures_seen.append(f"{primary_mkvs[0].name}: {mux_err}")
+                            log_fn(f"[Warning] Subtitle MKV injection issue for '{primary_mkvs[0].name}': {mux_err}")
+                except Exception as mux_exc:
+                    mux_failures_seen.append(f"{primary_mkvs[0].name}: {mux_exc}")
+                    log_fn(f"[Warning] Subtitle MKV injection failed for '{primary_mkvs[0].name}': {mux_exc}; preserving external .srt sidecar(s).")
+                    if hasattr(config, "log_to_file"):
+                        config.log_to_file(f"[Mux Warning] Subtitle MKV injection failed for '{primary_mkvs[0].name}': {mux_exc}", level="WARNING")
+        primary_mkv_injected = bool(primary_mkvs and os.path.normcase(str(primary_mkvs[0])) in srt_injected_mkvs)
         warned_inject_fallback = False
-
         for f in sorted(staged_d.iterdir(), key=lambda p: (0 if p.suffix.lower() != ".mkv" else 1, p.name.lower())):
             if f.name in (".staged_meta.json", ".in_progress.lock") or f.name.endswith((".hklock", ".hash")) or not f.is_file():
                 continue
             if f.suffix.lower() == ".srt":
-                if sub_delivery_mode == "inject_only":
+                if inject_only_mode:
                     if primary_mkv_injected and bool(srt_injected_mkvs):
                         continue
                     if not warned_inject_fallback:
-                        log_fn(
-                            f"[Warning] Subtitle delivery is 'inject_only', but MKV track injection did not succeed "
-                            f"for '{staged_d.name}'; preserving external .srt sidecar(s) so subtitles are never lost."
-                        )
+                        log_fn(f"[Warning] Subtitle delivery is '{sub_delivery_mode}', but MKV track injection did not succeed for '{staged_d.name}'; preserving external .srt sidecar(s) so subtitles are never lost.")
                         warned_inject_fallback = True
                 if is_primary_dir and item_part_num is not None and int(item_part_num) >= 1 and clean_can_stem:
                     from redroom.core.subtitle_injector import build_keep_ptx_rung_sidecar_targets
 
                     rung_targets = build_keep_ptx_rung_sidecar_targets(
-                        final_dir=final_d,
-                        canonical_part_stem=clean_can_stem,
-                        source_type=item_source_type,
-                        role_filename=f.name,
+                        final_dir=final_d, canonical_part_stem=clean_can_stem, source_type=item_source_type, role_filename=f.name,
                     )
                     for r_target in rung_targets:
                         norm_rt = os.path.normcase(str(r_target))
@@ -701,7 +692,12 @@ def transactional_promote_item(
     total_ops = max(1, len(planned_ops))
     staged_parts_to_commit: List[Tuple[Path, Path, VerifiedFileRecord]] = []
     all_attempted_parts: List[Path] = []
-    report = PromotionReport(ok=True, conflict_resolution=eff_resolution)
+    report = PromotionReport(
+        ok=True,
+        conflict_resolution=eff_resolution,
+        mux_failures=list(mux_failures_seen),
+        subtitle_injection_failed=bool(mux_failures_seen),
+    )
 
     def _emit_prog(msg: str, file_idx: int, sub_pct: float) -> None:
         if progress_callback is not None:

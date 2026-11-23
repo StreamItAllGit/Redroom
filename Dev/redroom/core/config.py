@@ -1,25 +1,31 @@
 """Configuration manager and environment setup for Redroom."""
+import ctypes
+import json
 import os
 import re
-import json
-import time
-import ctypes
 import shutil
-import threading
 import subprocess
-from datetime import datetime
-from pathlib import Path
-from dataclasses import dataclass, field
-from typing import Optional, Dict, Any, Callable, Tuple, List
 import sys
 import tempfile
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from foundation_core.sandbox_seam import (
+    assert_sandbox_path_if_active,
+    resolve_known_folders,
+    resolve_sandbox_environment,
+)
 from redroom.core.config_self_heal import (
     heal_polluted_temp_paths_if_needed,
-    is_ephemeral_unittest_temp_path,
     save_config_json,
 )
 from redroom.core.logger import RedroomLogger
+from redroom.core.secrets_dpapi import DpapiSecretsStore, extract_secrets_from_mapping, mask_secret_hint
+from redroom.core.settings_v2 import SettingsStoreV2, apply_v2_to_config, migrate_v1_payload_to_v2
 
 
 def _resolve_install_or_repo_root() -> Path:
@@ -27,7 +33,7 @@ def _resolve_install_or_repo_root() -> Path:
     if (
         pkg_parent.name.lower() == "app"
         and pkg_parent.parent != pkg_parent
-        and ((pkg_parent.parent / "Redroom.exe").exists() or (pkg_parent.parent / "Launch.bat").exists())
+        and (pkg_parent.parent / "Redroom.exe").exists()
     ):
         return pkg_parent.parent
     return pkg_parent
@@ -47,17 +53,31 @@ def _resolve_env_data_dir() -> Optional[Path]:
     return Path(raw) if raw else None
 
 
-def _default_data_home() -> Path:
+def _default_data_home(migrate_legacy: bool = False) -> Path:
     env_dir = _resolve_env_data_dir()
     if env_dir is not None:
         return env_dir
-    legacy_home = Path.home() / ".mkv-episode-matcher"
     inst_raw = (os.environ.get("REDROOM_INSTALL_ROOT") or "").strip()
     if inst_raw:
-        inst_data = Path(inst_raw) / "data"
-        if (inst_data / "config.json").exists() and not (legacy_home / "config.json").exists():
-            return inst_data
-    return legacy_home
+        return Path(inst_raw) / "data"
+    pkg_parent = Path(__file__).resolve().parents[2]
+    if pkg_parent.name.lower() == "app" and (pkg_parent.parent / "Redroom.exe").exists():
+        return pkg_parent.parent / "data"
+    use_legacy = migrate_legacy or (
+        os.environ.get("REDROOM_MIGRATE_LEGACY", "").strip().lower() in ("1", "true", "yes", "on")
+    )
+    if use_legacy:
+        legacy_home = Path.home() / ".mkv-episode-matcher"
+        if legacy_home.exists():
+            return legacy_home
+    try:
+        local_app = resolve_known_folders().get("LocalApplicationData")
+    except Exception:
+        local_app = None
+    if local_app is None:
+        raw_local = (os.environ.get("LOCALAPPDATA") or "").strip()
+        local_app = Path(raw_local) if raw_local else (Path.home() / "AppData" / "Local")
+    return local_app / "Redroom" / "data"
 
 
 def _default_source_dir() -> Path:
@@ -243,7 +263,7 @@ def _iter_process_tree_pids(root_pid: int) -> List[int]:
 
 def get_process_io_bytes(pid: int) -> Tuple[int, int]:
     """Queries Win32 GetProcessIoCounters for (ReadTransferCount, WriteTransferCount) of a child PID.
-    
+
     Sums across the process and any active descendant PIDs (e.g. Windows `.venv` redirector stubs).
     Used by the Liveness Watchdog to detect active disk I/O even when stdout is buffered or silent.
     Returns (0, 0) on non-Windows platforms or if the process has already terminated.
@@ -468,7 +488,7 @@ def clean_scratch_and_orphans(
     dry_run: bool = False
 ) -> Dict[str, Any]:
     """Sweeps orphaned temporary files in scratch_dir and abandoned work directories in staging_dir.
-    
+
     Preserves active or recently staged valid items while removing leftover .wav, .sup, .sub, .idx,
     .ass, .vtt, .tmp, .bak, temporary Master SRTs, and stale lens_sheets_*/split_* folders.
     """
@@ -602,7 +622,7 @@ class RedroomConfig:
     data_dir: Optional[Path] = None
     isolated_test: bool = False
     tray_only: bool = False
-    
+
     # API Keys & Services (loaded from config.json, .env, or environment variables — never hardcoded)
     tmdb_api_key: str = ""
     open_subtitles_api_key: str = ""
@@ -612,7 +632,7 @@ class RedroomConfig:
     ai_local_model_name: str = ""
     ai_litert_model_path: str = ""
     _clear_gemini_key_pending: bool = field(default=False, init=False, repr=False, compare=False)
-    
+
     # Tool Binaries & Pathed Tier 4 Forensic Toolchain Registry
     mkvmerge_path: str = r"C:\Program Files\MKVToolNix\mkvmerge.exe"
     mkvextract_path: str = r"C:\Program Files\MKVToolNix\mkvextract.exe"
@@ -624,7 +644,7 @@ class RedroomConfig:
     ffmpeg_path: str = "ffmpeg"
     ffprobe_path: str = "ffprobe"
     forensic_tool_paths: Dict[str, str] = field(default_factory=dict)
-    
+
     # Operating Parameters
     confidence_threshold: float = 0.90
     stall_timeout_seconds: float = 120.0
@@ -664,9 +684,14 @@ class RedroomConfig:
     admin_pin_hash: str = ""
     api_token: str = ""
     ui_density: str = "compact"  # "compact" | "comfortable" | "touch"
+    theme_mode: str = "dark"
+    auto_defer_cpu_threshold_percent: float = 65.0
+    hash_file_placement: str = "SidecarBeside"
 
     _file_logger: Optional[RedroomLogger] = field(default=None, init=False, repr=False, compare=False)
-    
+    _extra: Dict[str, Any] = field(default_factory=dict, init=False, repr=False, compare=False)
+    _clear_admin_pin_pending: bool = field(default=False, init=False, repr=False, compare=False)
+
     # Subtitle Suite Config
     suite_roles: list[str] = field(default_factory=lambda: [
         "Master.srt",
@@ -723,6 +748,8 @@ class RedroomConfig:
             eff_ord = "tmdb" if norm_ord in ("tmdb", "tmdb_default", "themoviedb") else "tvdb_aired"
             object.__setattr__(self, "tv_episode_ordering_source", eff_ord)
             return
+        if name == "admin_pin_hash" and not str(value or "").strip() and str(getattr(self, "admin_pin_hash", "") or "").strip():
+            object.__setattr__(self, "_clear_admin_pin_pending", True)
         object.__setattr__(self, name, value)
         if name == "enable_auto_split" and value is not None:
             object.__setattr__(self, "split_multi_episode", bool(value))
@@ -870,6 +897,9 @@ class RedroomConfig:
             elif env_data is not None:
                 self.log_dir = env_data / "logs"
                 self._log_dir_explicit = True
+            elif resolve_sandbox_environment().is_sandbox_active:
+                self.log_dir = _default_data_home() / "logs"
+                self._log_dir_explicit = False
             else:
                 self.log_dir = _DEFAULT_REPO_LOG_DIR
                 self._log_dir_explicit = False
@@ -935,19 +965,7 @@ class RedroomConfig:
             self._log_dir_explicit = True
 
     def validate_data_containment(self, extra_allowed_roots: Optional[List[Path]] = None) -> None:
-        """Fail-closed guard: aborts immediately if `data_dir` is active and any runtime I/O path escapes containment."""
-        if self.data_dir is None:
-            return
-        raw_roots = [Path(self.data_dir)]
-        for extra in (extra_allowed_roots or []):
-            if extra is not None:
-                raw_roots.append(Path(extra))
-        allowed_norm: List[str] = []
-        for r in raw_roots:
-            rn = os.path.normcase(os.path.normpath(str(r.resolve())))
-            if rn not in allowed_norm:
-                allowed_norm.append(rn)
-
+        """Fail-closed guard: aborts if sandbox containment is violated (ExitCode=3) or `data_dir` escapes containment."""
         managed_paths: List[Tuple[str, Optional[Path]]] = [
             ("source_dir", self.source_dir),
             ("staging_dir", self.staging_dir),
@@ -961,6 +979,30 @@ class RedroomConfig:
         ]
         for idx, lib_p in enumerate(self.media_libraries or []):
             managed_paths.append((f"media_libraries[{idx}]", lib_p))
+
+        sandbox_res = resolve_sandbox_environment()
+        if sandbox_res.is_sandbox_active:
+            if self.data_dir is not None:
+                assert_sandbox_path_if_active(self.data_dir, sandbox_res)
+            for extra in (extra_allowed_roots or []):
+                if extra is not None:
+                    assert_sandbox_path_if_active(extra, sandbox_res)
+            for _, p_val in managed_paths:
+                if p_val is not None:
+                    assert_sandbox_path_if_active(p_val, sandbox_res)
+
+        if self.data_dir is None:
+            return
+        raw_roots = [Path(self.data_dir)]
+        for extra in (extra_allowed_roots or []):
+            if extra is not None:
+                raw_roots.append(Path(extra))
+        allowed_norm: List[str] = []
+        for r in raw_roots:
+            rn = os.path.normcase(os.path.normpath(str(r.resolve())))
+            if rn not in allowed_norm:
+                allowed_norm.append(rn)
+
         for field_name, p_val in managed_paths:
             if p_val is None:
                 continue
@@ -1418,11 +1460,43 @@ class RedroomConfig:
         return save_config_json(self, custom_path=custom_path)
 
     def clear_gemini_api_key(self, persist: bool = True) -> None:
-        """Explicitly clears the persisted Gemini API key from memory and config.json."""
+        """Explicitly clears the persisted Gemini API key from memory and DPAPI vault."""
         self.gemini_api_key = ""
         self._clear_gemini_key_pending = True
         if persist:
             self.save()
+
+    def get_secret_status(self) -> Dict[str, Any]:
+        """Returns non-sensitive DPAPI/env secret presence flags and masked hints."""
+        store_dir = Path(self.data_dir) if self.data_dir is not None else (
+            self.config_file.parent.parent if self.config_file.parent.name.lower() == "config" else self.config_file.parent
+        )
+        dpapi_status: Dict[str, Any] = {}
+        try:
+            dpapi_status = DpapiSecretsStore(store_dir).get_secret_status()
+        except Exception:
+            dpapi_status = {}
+        tmdb = str(self.tmdb_api_key or "").strip()
+        opensub = str(self.open_subtitles_api_key or "").strip()
+        gemini = str(self.gemini_api_key or "").strip()
+        pin_h = str(self.admin_pin_hash or "").strip()
+        tok = str(self.api_token or "").strip()
+        return {
+            "hasTmdbApiKey": bool(tmdb or dpapi_status.get("hasTmdbApiKey")),
+            "hasOpenSubtitlesApiKey": bool(opensub or dpapi_status.get("hasOpenSubtitlesApiKey")),
+            "hasGeminiApiKey": bool(gemini or dpapi_status.get("hasGeminiApiKey")),
+            "hasAdminPin": bool(pin_h or dpapi_status.get("hasAdminPin")),
+            "hasApiToken": bool(tok or dpapi_status.get("hasApiToken")),
+            "maskedKeyHint": {
+                "tmdbApiKey": mask_secret_hint(tmdb) or (dpapi_status.get("maskedKeyHint") or {}).get("tmdbApiKey", ""),
+                "openSubtitlesApiKey": mask_secret_hint(opensub) or (dpapi_status.get("maskedKeyHint") or {}).get("openSubtitlesApiKey", ""),
+                "geminiApiKey": mask_secret_hint(gemini) or (dpapi_status.get("maskedKeyHint") or {}).get("geminiApiKey", ""),
+                "adminPinHash": "••••" if (pin_h or dpapi_status.get("hasAdminPin")) else "",
+                "apiToken": "••••" if (tok or dpapi_status.get("hasApiToken")) else "",
+            },
+            "lastWarning": dpapi_status.get("lastWarning"),
+            "quarantinedSecretsPath": dpapi_status.get("quarantinedSecretsPath"),
+        }
 
     @staticmethod
     def _parse_dotenv_file(dotenv_path: Path) -> Dict[str, str]:
@@ -1456,12 +1530,19 @@ class RedroomConfig:
         log_dir: Optional[Path] = None,
         isolated_test: Optional[bool] = None,
         tray_only: Optional[bool] = None,
+        migrate_legacy: bool = False,
     ) -> "RedroomConfig":
         config = cls()
         eff_data_dir = Path(data_dir) if data_dir is not None else _resolve_env_data_dir()
         env_cfg = (os.environ.get("REDROOM_CONFIG_FILE") or os.environ.get("CONFIG_FILE") or "").strip()
         env_log_raw = (os.environ.get("REDROOM_LOG_DIR") or os.environ.get("LOG_DIR") or "").strip()
         eff_log_dir = Path(log_dir) if log_dir is not None else (Path(env_log_raw) if env_log_raw else None)
+
+        sandbox_res = resolve_sandbox_environment()
+        if sandbox_res.is_sandbox_active:
+            for check_p in (eff_data_dir, custom_path, Path(env_cfg) if env_cfg else None, eff_log_dir):
+                if check_p is not None:
+                    assert_sandbox_path_if_active(check_p, sandbox_res)
 
         env_tm = (os.environ.get("APP_ISOLATED_TEST") or "").strip().lower() in ("1", "true", "yes", "on")
         env_hl = (os.environ.get("REDROOM_TRAY_ONLY") or "").strip().lower() in ("1", "true", "yes", "on")
@@ -1474,143 +1555,69 @@ class RedroomConfig:
                 update_config_file=(custom_path is None and not env_cfg),
                 update_log_dir=(eff_log_dir is None),
             )
-
         if custom_path is not None:
             config.config_file = Path(custom_path)
         elif env_cfg:
             config.config_file = Path(env_cfg)
-        
-        # Load external config if available
+
         json_path = Path(custom_path or config.config_file)
-        if not json_path.exists() and (json_path.parent / "settings.json").exists():
-            json_path = json_path.parent / "settings.json"
-        if json_path.exists():
+        if eff_data_dir is not None:
+            store_dir = Path(eff_data_dir)
+        elif custom_path is not None or env_cfg:
+            store_dir = json_path.parent.parent if json_path.parent.name.lower() == "config" else json_path.parent
+        else:
+            store_dir = _default_data_home(migrate_legacy=migrate_legacy)
+
+        v2_settings_path = store_dir / "config" / "settings.json"
+        dpapi_store = DpapiSecretsStore(store_dir)
+        v1_data: Optional[Dict[str, Any]] = None
+        v1_source: Optional[Path] = None
+        use_legacy_opt_in = migrate_legacy or (
+            os.environ.get("REDROOM_MIGRATE_LEGACY", "").strip().lower() in ("1", "true", "yes", "on")
+        )
+        if json_path.exists() and json_path.name.lower() == "config.json" and (
+            custom_path is not None or not v2_settings_path.exists()
+        ):
+            v1_source = json_path
+        elif not v2_settings_path.exists() and (store_dir / "settings.json").exists():
+            v1_source = store_dir / "settings.json"
+        elif not v2_settings_path.exists() and use_legacy_opt_in:
+            legacy_cfg = Path.home() / ".mkv-episode-matcher" / "config.json"
+            if legacy_cfg.exists():
+                v1_source = legacy_cfg
+
+        if v1_source is not None and v1_source.exists():
             try:
-                with open(json_path, "r", encoding="utf-8-sig") as f:
-                    data = json.load(f)
-                    if "source_dir" in data and data["source_dir"]:
-                        config.source_dir = Path(data["source_dir"])
-                        config.staging_dir = config.source_dir / ".staging"
-                    if "staging_dir" in data and data["staging_dir"]:
-                        config.staging_dir = Path(data["staging_dir"])
-                    if "processed_dir" in data and data["processed_dir"]:
-                        config.processed_dir = Path(data["processed_dir"])
-                    if isinstance(data.get("media_libraries"), list):
-                        config.set_media_libraries(data["media_libraries"], persist=False)
-                    if "scratch_dir" in data and data["scratch_dir"]:
-                        config.scratch_dir = Path(data["scratch_dir"])
-                    if "cache_dir" in data and data["cache_dir"]:
-                        config.cache_dir = Path(data["cache_dir"])
-                    if "log_dir" in data and data["log_dir"]:
-                        config.log_dir = Path(data["log_dir"])
-                        config._log_dir_explicit = True
-                    if "auto_promote_default" in data:
-                        config.auto_promote_default = bool(data["auto_promote_default"])
-                    if "auto_watcher_default" in data:
-                        config.auto_watcher_default = bool(data["auto_watcher_default"])
-                    if "redroom_confidence_threshold" in data and data["redroom_confidence_threshold"] is not None:
-                        val = float(data["redroom_confidence_threshold"])
-                        if val > 1.0:
-                            val /= 100.0
-                        config.confidence_threshold = max(0.50, min(0.99, val))
-                    if "stall_timeout_seconds" in data and data["stall_timeout_seconds"] is not None:
-                        config.stall_timeout_seconds = max(5.0, float(data["stall_timeout_seconds"]))
-                    if "file_stability_seconds" in data and data["file_stability_seconds"] is not None:
-                        config.file_stability_seconds = int(data["file_stability_seconds"])
-                    if "log_retention_days" in data and data["log_retention_days"] is not None:
-                        config.log_retention_days = int(data["log_retention_days"])
-                    if "asr_full_transcribe_max_seconds" in data:
-                        val = data["asr_full_transcribe_max_seconds"]
-                        config.asr_full_transcribe_max_seconds = float(val) if val is not None else None
-                    if "process_priority_name" in data and data["process_priority_name"]:
-                        config.set_process_priority(data["process_priority_name"], persist=False)
-                    if "subtitle_mode" in data and data["subtitle_mode"]:
-                        config.set_subtitle_mode(data["subtitle_mode"], persist=False)
-                    if "ai_escalation_mode" in data and data["ai_escalation_mode"]:
-                        config.set_ai_escalation_mode(data["ai_escalation_mode"], persist=False)
-                    if "enable_tier4_auto" in data:
-                        config.enable_tier4_auto = bool(data["enable_tier4_auto"])
-                    if "deep_scan" in data:
-                        config.deep_scan = bool(data["deep_scan"])
-                    if "enable_asr_fallback" in data:
-                        config.enable_asr_fallback = bool(data["enable_asr_fallback"])
-                    if "enable_auto_split" in data:
-                        config.enable_auto_split = bool(data["enable_auto_split"])
-                    if "auto_stitch_parts" in data and data["auto_stitch_parts"] is not None:
-                        config.auto_stitch_parts = bool(data["auto_stitch_parts"])
-                    elif "autoStitchParts" in data and data["autoStitchParts"] is not None:
-                        config.auto_stitch_parts = bool(data["autoStitchParts"])
-                    if "multipart_handling_mode" in data and data["multipart_handling_mode"]:
-                        config.set_multipart_handling_mode(str(data["multipart_handling_mode"]), persist=False)
-                    elif "multipartHandlingMode" in data and data["multipartHandlingMode"]:
-                        config.set_multipart_handling_mode(str(data["multipartHandlingMode"]), persist=False)
-                    if "inject_srt_into_mkv" in data and data["inject_srt_into_mkv"] is not None:
-                        config.inject_srt_into_mkv = bool(data["inject_srt_into_mkv"])
-                    elif "injectSrtIntoMkv" in data and data["injectSrtIntoMkv"] is not None:
-                        config.inject_srt_into_mkv = bool(data["injectSrtIntoMkv"])
-                    if "subtitle_delivery_mode" in data and data["subtitle_delivery_mode"]:
-                        config.set_subtitle_delivery_mode(str(data["subtitle_delivery_mode"]), persist=False)
-                    elif "subtitleDeliveryMode" in data and data["subtitleDeliveryMode"]:
-                        config.set_subtitle_delivery_mode(str(data["subtitleDeliveryMode"]), persist=False)
-                    if "tv_episode_ordering_source" in data and data["tv_episode_ordering_source"]:
-                        config.set_tv_episode_ordering_source(str(data["tv_episode_ordering_source"]), persist=False)
-                    elif "tvEpisodeOrderingSource" in data and data["tvEpisodeOrderingSource"]:
-                        config.set_tv_episode_ordering_source(str(data["tvEpisodeOrderingSource"]), persist=False)
-                    if "keep_source_on_promote" in data:
-                        config.keep_source_on_promote = bool(data["keep_source_on_promote"])
-                    if "verify_promotions" in data:
-                        config.verify_promotions = bool(data["verify_promotions"])
-                    if "write_hash_sidecars_on_promote" in data:
-                        config.write_hash_sidecars_on_promote = bool(data["write_hash_sidecars_on_promote"])
-                    if "auto_align_with_sister_apps" in data:
-                        config.auto_align_with_sister_apps = bool(data["auto_align_with_sister_apps"])
-                    if "hide_console_window" in data:
-                        config.hide_console_window = bool(data["hide_console_window"])
-                    if "movie_runtime_tolerance_pct" in data and data["movie_runtime_tolerance_pct"] is not None:
-                        config.movie_runtime_tolerance_pct = max(0.02, min(0.50, float(data["movie_runtime_tolerance_pct"])))
-                    if "tv_runtime_tolerance_pct" in data and data["tv_runtime_tolerance_pct"] is not None:
-                        config.tv_runtime_tolerance_pct = max(0.02, min(0.50, float(data["tv_runtime_tolerance_pct"])))
-                    if "tmdb_api_key" in data and data["tmdb_api_key"]:
-                        config.tmdb_api_key = data["tmdb_api_key"]
-                    if "open_subtitles_api_key" in data:
-                        config.open_subtitles_api_key = data["open_subtitles_api_key"]
-                    if "gemini_api_key" in data and data["gemini_api_key"]:
-                        config.gemini_api_key = str(data["gemini_api_key"]).strip()
-                    if "antigravity_cli_path" in data and data["antigravity_cli_path"] is not None:
-                        config.antigravity_cli_path = str(data["antigravity_cli_path"]).strip()
-                    if "ai_local_openai_url" in data and data["ai_local_openai_url"] is not None:
-                        config.ai_local_openai_url = str(data["ai_local_openai_url"]).strip()
-                    if "ai_local_model_name" in data and data["ai_local_model_name"] is not None:
-                        config.ai_local_model_name = str(data["ai_local_model_name"]).strip()
-                    if "ai_litert_model_path" in data and data["ai_litert_model_path"] is not None:
-                        config.ai_litert_model_path = str(data["ai_litert_model_path"]).strip()
-                    if "web_host" in data and data["web_host"]:
-                        config.web_host = str(data["web_host"]).strip()
-                    if "web_port" in data and data["web_port"] is not None:
-                        config.web_port = max(1024, min(65535, int(data["web_port"])))
-                    if "trust_localhost" in data:
-                        config.trust_localhost = bool(data["trust_localhost"])
-                    if "trust_tailscale_headers" in data:
-                        config.trust_tailscale_headers = bool(data["trust_tailscale_headers"])
-                    if "admin_pin_hash" in data and data["admin_pin_hash"] is not None:
-                        config.admin_pin_hash = str(data["admin_pin_hash"]).strip()
-                    if "api_token" in data and data["api_token"] is not None:
-                        config.api_token = str(data["api_token"]).strip()
-                    if "ui_density" in data and data["ui_density"]:
-                        d_norm = str(data["ui_density"]).strip().lower()
-                        config.ui_density = d_norm if d_norm in ("compact", "comfortable", "touch") else "compact"
-                    if isinstance(data.get("forensic_tool_paths"), dict):
-                        config.forensic_tool_paths = {
-                            str(k).strip().lower(): str(v).strip()
-                            for k, v in data["forensic_tool_paths"].items()
-                            if str(k).strip() and str(v or "").strip()
-                        }
-                        for tid_k, spec_k in DEFAULT_FORENSIC_TOOL_SPECS.items():
-                            s_attr = spec_k.get("sync_attr")
-                            if s_attr and tid_k in config.forensic_tool_paths and config.forensic_tool_paths[tid_k]:
-                                setattr(config, s_attr, config.forensic_tool_paths[tid_k])
+                loaded_raw = json.loads(v1_source.read_text(encoding="utf-8-sig"))
+                if isinstance(loaded_raw, dict):
+                    v1_data = loaded_raw
+                    v2_mem = migrate_v1_payload_to_v2(loaded_raw, data_dir=store_dir, secrets_store=None)
+                    apply_v2_to_config(config, v2_mem)
+                    sec_mem = extract_secrets_from_mapping(loaded_raw)
+                    config.tmdb_api_key = sec_mem.get("tmdbApiKey", config.tmdb_api_key)
+                    config.open_subtitles_api_key = sec_mem.get("openSubtitlesApiKey", config.open_subtitles_api_key)
+                    config.gemini_api_key = sec_mem.get("geminiApiKey", config.gemini_api_key)
+                    config.admin_pin_hash = sec_mem.get("adminPinHash", config.admin_pin_hash)
+                    config.api_token = sec_mem.get("apiToken", config.api_token)
             except Exception as e:
-                print(f"[Warning] Could not parse config file {json_path}: {e}")
+                print(f"[Warning] Could not parse config file {v1_source}: {e}")
+        elif v2_settings_path.exists() or json_path.name.lower() == "settings.json":
+            try:
+                bundle = SettingsStoreV2(store_dir, secrets_store=dpapi_store).load_or_self_heal(
+                    legacy_config_path=(store_dir / "config.json") if (store_dir / "config.json").exists() else None
+                )
+                apply_v2_to_config(config, bundle.merged)
+            except Exception as e:
+                print(f"[Warning] Could not load v2 settings in {store_dir}: {e}")
+
+        if dpapi_store.secrets_file_path.exists():
+            dpapi_secrets = dpapi_store.load_all()
+            for dpapi_k, attr_n in (
+                ("tmdbApiKey", "tmdb_api_key"), ("openSubtitlesApiKey", "open_subtitles_api_key"),
+                ("geminiApiKey", "gemini_api_key"), ("adminPinHash", "admin_pin_hash"), ("apiToken", "api_token"),
+            ):
+                if dpapi_secrets.get(dpapi_k) and not getattr(config, attr_n):
+                    setattr(config, attr_n, dpapi_secrets[dpapi_k])
 
         # Check optional .env files (config directory, plus install/repo root when not isolated) as fallback
         dotenv_candidates = [json_path.parent / ".env"]
@@ -1666,12 +1673,12 @@ class RedroomConfig:
             found = shutil.which("mkvmerge")
             if found:
                 config.mkvmerge_path = found
-                
+
         if not Path(config.mkvextract_path).exists():
             found = shutil.which("mkvextract")
             if found:
                 config.mkvextract_path = found
-                
+
         if not Path(config.subtitle_edit_path).exists():
             found = shutil.which("SubtitleEdit")
             if found:
@@ -1680,7 +1687,7 @@ class RedroomConfig:
         found_ff = shutil.which("ffmpeg")
         if found_ff and config.ffmpeg_path in ("", "ffmpeg"):
             config.ffmpeg_path = found_ff
-            
+
         found_probe = shutil.which("ffprobe")
         if found_probe and config.ffprobe_path in ("", "ffprobe"):
             config.ffprobe_path = found_probe
@@ -1695,8 +1702,8 @@ class RedroomConfig:
             default_log_dir=_DEFAULT_REPO_LOG_DIR,
         )
 
-        # Fail-closed data containment check BEFORE creating any directories on disk
-        if eff_data_dir is not None:
+        # Fail-closed data containment check BEFORE creating or migrating any directories/files on disk
+        if eff_data_dir is not None or sandbox_res.is_sandbox_active:
             extra_roots: List[Path] = []
             if eff_log_dir is not None:
                 extra_roots.append(eff_log_dir)
@@ -1704,13 +1711,22 @@ class RedroomConfig:
                 extra_roots.append(json_path.parent)
             config.validate_data_containment(extra_allowed_roots=extra_roots)
 
+        # Complete v1 -> v2 migration onto data/config/settings*.json + secrets.dpapi after containment passes
+        if v1_data is not None and v1_source is not None and not v2_settings_path.exists():
+            try:
+                SettingsStoreV2(store_dir, secrets_store=dpapi_store).migrate_from_v1_config(v1_source)
+            except Exception:
+                pass
+
         # Ensure required directories exist safely (do not crash import if scratch drive is offline)
         for req_dir in (config.scratch_dir, config.cache_dir, config.log_dir):
             try:
                 req_dir.mkdir(parents=True, exist_ok=True)
             except OSError as e:
                 print(f"[Warning] Could not initialize directory {req_dir}: {e}")
-        
+        if dpapi_store.last_warning:
+            config.log_to_file(f"[Secrets Warning] {dpapi_store.last_warning}", level="WARNING")
+
         return config
 
     def _log_subprocess_result(self, args: list[str], res: subprocess.CompletedProcess):
@@ -1747,7 +1763,7 @@ class RedroomConfig:
         **kwargs
     ) -> subprocess.CompletedProcess:
         """Runs a subprocess with configured Win32 priority and Multi-Signal Liveness Watchdog.
-        
+
         When stall_timeout, line_callback, or telemetry_callback is provided:
         - Monitors 3 forward-progress signals every heartbeat_interval:
           1. Stdout/Stderr stream bytes (and invokes line_callback on \\r or \\n lines)
@@ -2143,6 +2159,7 @@ def configure_runtime_environment(
     log_dir: Optional[Path] = None,
     isolated_test: Optional[bool] = None,
     tray_only: Optional[bool] = None,
+    migrate_legacy: Optional[bool] = None,
 ) -> RedroomConfig:
     """Applies CLI runtime overrides to environment variables (for child daemon inheritance) and refreshes CONFIG."""
     if data_dir is not None:
@@ -2161,6 +2178,8 @@ def configure_runtime_environment(
         os.environ["APP_ISOLATED_TEST"] = "1" if isolated_test else "0"
     if tray_only is not None:
         os.environ["REDROOM_TRAY_ONLY"] = "1" if tray_only else "0"
+    if migrate_legacy is not None:
+        os.environ["REDROOM_MIGRATE_LEGACY"] = "1" if migrate_legacy else "0"
 
     fresh = RedroomConfig.load(
         custom_path=Path(config_file) if config_file is not None else None,
@@ -2168,79 +2187,29 @@ def configure_runtime_environment(
         log_dir=Path(log_dir) if log_dir is not None else None,
         isolated_test=isolated_test,
         tray_only=tray_only,
+        migrate_legacy=bool(migrate_legacy) if migrate_legacy is not None else False,
     )
     try:
         CONFIG.close_logger()
     except Exception:
         pass
     for attr_name in (
-        "source_dir",
-        "processed_dir",
-        "media_libraries",
-        "staging_dir",
-        "scratch_dir",
-        "cache_dir",
-        "log_dir",
-        "config_file",
-        "tmdb_cache_path",
-        "jobs_db_path",
-        "data_dir",
-        "isolated_test",
-        "tray_only",
-        "tmdb_api_key",
-        "open_subtitles_api_key",
-        "gemini_api_key",
-        "antigravity_cli_path",
-        "ai_local_openai_url",
-        "ai_local_model_name",
-        "ai_litert_model_path",
-        "mkvmerge_path",
-        "mkvextract_path",
-        "mkvinfo_path",
-        "subtitle_edit_path",
-        "google_lens_path",
-        "tesseract_path",
-        "mediainfo_path",
-        "ffmpeg_path",
-        "ffprobe_path",
-        "forensic_tool_paths",
-        "confidence_threshold",
-        "stall_timeout_seconds",
-        "file_stability_seconds",
-        "auto_promote_default",
-        "auto_watcher_default",
-        "log_retention_days",
-        "process_priority",
-        "process_priority_name",
-        "subtitle_mode",
-        "ai_escalation_mode",
-        "enable_tier4_auto",
-        "deep_scan",
-        "enable_asr_fallback",
-        "enable_auto_split",
-        "split_multi_episode",
-        "multipart_handling_mode",
-        "auto_stitch_parts",
-        "subtitle_delivery_mode",
-        "inject_srt_into_mkv",
-        "tv_episode_ordering_source",
-        "keep_source_on_promote",
-        "verify_promotions",
-        "write_hash_sidecars_on_promote",
-        "auto_align_with_sister_apps",
-        "hide_console_window",
-        "movie_runtime_tolerance_pct",
-        "tv_runtime_tolerance_pct",
-        "max_path_limit",
-        "asr_full_transcribe_max_seconds",
-        "web_host",
-        "web_port",
-        "trust_localhost",
-        "trust_tailscale_headers",
-        "admin_pin_hash",
-        "api_token",
-        "ui_density",
-        "_log_dir_explicit",
+        "source_dir", "processed_dir", "media_libraries", "staging_dir", "scratch_dir", "cache_dir",
+        "log_dir", "config_file", "tmdb_cache_path", "jobs_db_path", "data_dir", "isolated_test", "tray_only",
+        "tmdb_api_key", "open_subtitles_api_key", "gemini_api_key", "antigravity_cli_path",
+        "ai_local_openai_url", "ai_local_model_name", "ai_litert_model_path", "mkvmerge_path",
+        "mkvextract_path", "mkvinfo_path", "subtitle_edit_path", "google_lens_path", "tesseract_path",
+        "mediainfo_path", "ffmpeg_path", "ffprobe_path", "forensic_tool_paths", "confidence_threshold",
+        "stall_timeout_seconds", "file_stability_seconds", "auto_promote_default", "auto_watcher_default",
+        "log_retention_days", "process_priority", "process_priority_name", "subtitle_mode",
+        "ai_escalation_mode", "enable_tier4_auto", "deep_scan", "enable_asr_fallback", "enable_auto_split",
+        "split_multi_episode", "multipart_handling_mode", "auto_stitch_parts", "subtitle_delivery_mode",
+        "inject_srt_into_mkv", "tv_episode_ordering_source", "keep_source_on_promote", "verify_promotions",
+        "write_hash_sidecars_on_promote", "auto_align_with_sister_apps", "hide_console_window",
+        "movie_runtime_tolerance_pct", "tv_runtime_tolerance_pct", "max_path_limit",
+        "asr_full_transcribe_max_seconds", "web_host", "web_port", "trust_localhost",
+        "trust_tailscale_headers", "admin_pin_hash", "api_token", "ui_density", "theme_mode",
+        "auto_defer_cpu_threshold_percent", "hash_file_placement", "_extra", "_log_dir_explicit",
     ):
         setattr(CONFIG, attr_name, getattr(fresh, attr_name))
     return fresh

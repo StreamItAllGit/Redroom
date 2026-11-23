@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Any, Dict, Optional
 
 APP_USER_MODEL_ID = "Redroom.MediaEngine"
 SW_HIDE = 0
@@ -107,7 +107,7 @@ def ensure_windows_shortcuts(
     if not ico_path.exists():
         ico_path = get_icon_ico_path()
 
-    # Standard 12 §3: deployed release root has Redroom.exe as sole root file; do not drop a root .lnk unless explicitly requested
+    # Clean release root has Redroom.exe as sole root binary; do not drop a root .lnk unless explicitly requested
     eff_create_root_lnk = (not is_standard12_release) if create_launcher_lnk is None else bool(create_launcher_lnk)
 
     targets = []

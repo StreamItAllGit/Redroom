@@ -5,18 +5,18 @@ Extracts audio segments to NVMe scratch and transcribes locally
 with zero tokens and zero external web requests.
 """
 import os
-import wave
-import threading
 import subprocess
+import threading
+import wave
 from pathlib import Path
-from typing import Optional, Dict, List, Tuple, Callable, Any
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from redroom.core.config import (
     CONFIG,
     RedroomConfig,
-    sanitize_filename,
-    safe_unlink,
     register_active_scratch,
+    safe_unlink,
+    sanitize_filename,
     unregister_active_scratch,
 )
 from redroom.core.subtitles import ms_to_timestamp
@@ -101,11 +101,7 @@ class LocalASREngine:
                 import ctranslate2
                 has_cuda = ctranslate2.get_cuda_device_count() > 0
             except Exception:
-                try:
-                    import torch
-                    has_cuda = bool(torch.cuda.is_available())
-                except Exception:
-                    has_cuda = False
+                has_cuda = False
 
         if has_cuda and not self._cuda_disabled:
             self._device = "cuda"
@@ -114,7 +110,7 @@ class LocalASREngine:
             self._device = "cpu"
             self._compute_type = "int8"
 
-        # Cache models inside ~/.mkv-episode-matcher/cache or scratch
+        # Cache models inside configured cache_dir/models
         download_root = str(self.config.cache_dir / "models")
         try:
             self._model = WhisperModel(

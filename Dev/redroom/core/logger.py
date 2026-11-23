@@ -1,22 +1,22 @@
 # @module: redroom.core.logger
 # @purpose: Thread-safe rotating and daily file logger backed by Foundation SDK RollingLogSink & CrashDumper
-# @depends-on: collections, json, logging, re, sys, threading, traceback, datetime, pathlib, redroom.foundation_core
+# @depends-on: collections, json, logging, re, sys, threading, traceback, datetime, pathlib, foundation_core
 # @exports: RedroomLogger, sanitize_crash_text
-"""Thread-safe persistent rotating and daily file logger with Standard 15 §5 crash bundle telemetry for Redroom."""
-from collections import deque
+"""Thread-safe persistent rotating and daily file logger with Zero-PII crash bundle telemetry for Redroom."""
 import json
 import logging
 import re
 import sys
 import threading
 import traceback
+from collections import deque
 from datetime import date, datetime, timedelta
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from redroom.foundation_core.crash_dumper import CrashDumper
-from redroom.foundation_core.logging import RollingLogSink
+from foundation_core.crash_dumper import CrashDumper
+from foundation_core.logging import RollingLogSink
 
 _DAILY_LOG_PATTERN = re.compile(r"^redroom_(\d{4}-\d{2}-\d{2})\.log$")
 _USER_PATH_RE = re.compile(r"([A-Za-z]:[\\/]+Users[\\/]+)([^\\/\"'\s]+)", re.IGNORECASE)
@@ -99,12 +99,24 @@ class RedroomLogger:
                 self._logger.addHandler(daily_handler)
 
                 try:
-                    self._foundation_sink = RollingLogSink(target_dir, app_name="redroom")
-                    self._foundation_crash_dumper = CrashDumper(
-                        target_dir, app_name="Redroom", ring_buffer=self._foundation_sink
-                    )
+                    from redroom import __version__ as app_ver
                 except Exception:
-                    pass
+                    app_ver = "0.2.0"
+                try:
+                    self._foundation_sink = RollingLogSink(
+                        target_dir,
+                        base_name="redroom.log",
+                        app_version=app_ver,
+                        retention_days=float(self.retention_days),
+                    )
+                    self._foundation_crash_dumper = CrashDumper(
+                        target_dir,
+                        app_name="Redroom",
+                        app_version=app_ver,
+                        recent_logs_provider=self.get_recent_lines,
+                    )
+                except Exception as sdk_exc:
+                    self._ring_buffer.append(f"[Logger Init Notice] SDK sink/dumper unavailable: {sdk_exc}")
 
                 self._initialized = True
             except OSError:
