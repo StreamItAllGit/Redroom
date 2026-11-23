@@ -6,7 +6,6 @@
 import concurrent.futures
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import socket
@@ -15,9 +14,11 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import psutil
+from foundation_core.sandbox_seam import is_path_within_sandbox, resolve_sandbox_environment
 
 from redroom.core.config import CREATE_NO_WINDOW, RedroomConfig
 
@@ -28,7 +29,7 @@ SISTER_APPS: List[Dict[str, Any]] = [
 ]
 
 _DRIVE_CACHE_LOCK = threading.Lock()
-_DRIVE_CACHE_DATA: Tuple[float, List[Dict[str, Any]]] = (0.0, [])
+_DRIVE_CACHE_DATA: Tuple[float, Tuple[bool, str], List[Dict[str, Any]]] = (0.0, (False, ""), [])
 _NEGATIVE_SMB_CACHE: Dict[str, float] = {}
 _DRIVE_EXECUTOR = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="rr-drive")
 _UNC_SEP_RE = re.compile(r"[\\/]+")
@@ -89,12 +90,14 @@ def _stat_drive_usage(root_path: str) -> Tuple[int, int, int]:
 
 
 def get_drive_strip(config: Optional[RedroomConfig] = None, cache_ttl: float = 10.0) -> List[Dict[str, Any]]:
-    """Returns non-blocking Drive Free-Space pills for local volumes, media libraries, and mapped NAS shares."""
+    """Returns non-blocking Drive Free-Space pills for sandbox mounts or local volumes, libraries, and mapped NAS shares."""
     global _DRIVE_CACHE_DATA
+    sandbox = resolve_sandbox_environment()
+    cache_scope = (bool(sandbox.is_sandbox_active), str(sandbox.sandbox_root or ""))
     now = time.monotonic()
     with _DRIVE_CACHE_LOCK:
-        cached_ts, cached_list = _DRIVE_CACHE_DATA
-        if cached_list and (now - cached_ts) < cache_ttl:
+        cached_ts, cached_scope, cached_list = _DRIVE_CACHE_DATA
+        if cached_list and cached_scope == cache_scope and (now - cached_ts) < cache_ttl:
             return cached_list
 
     role_by_drive: Dict[str, List[str]] = {}
@@ -105,6 +108,8 @@ def get_drive_strip(config: Optional[RedroomConfig] = None, cache_ttl: float = 1
             ("Scratch", config.scratch_dir),
         ):
             try:
+                if sandbox.is_sandbox_active and not is_path_within_sandbox(p_val, sandbox):
+                    continue
                 drv = Path(p_val).drive.upper()
                 if drv and role_lbl not in role_by_drive.setdefault(drv, []):
                     role_by_drive[drv].append(role_lbl)
@@ -112,17 +117,30 @@ def get_drive_strip(config: Optional[RedroomConfig] = None, cache_ttl: float = 1
                 pass
         try:
             for lib_p in config.get_effective_media_libraries():
+                if sandbox.is_sandbox_active and not is_path_within_sandbox(lib_p, sandbox):
+                    continue
                 drv = Path(lib_p).drive.upper()
                 if drv and "Library" not in role_by_drive.setdefault(drv, []):
                     role_by_drive[drv].append("Library")
         except Exception:
             pass
 
-    mapped_unc = _discover_windows_mapped_network_drives()
+    sandbox_roles: Dict[str, str] = {}
     candidates: List[Tuple[str, str, bool, str]] = []
     seen: set[str] = set()
 
-    if os.name == "nt":
+    if sandbox.is_sandbox_active:
+        for mount_spec in sandbox.mounts:
+            if not mount_spec.is_enabled or mount_spec.directory_path is None:
+                continue
+            drv = (mount_spec.drive_mount or mount_spec.directory_path.drive or str(mount_spec.directory_path)).upper()
+            if drv in seen:
+                continue
+            seen.add(drv)
+            sandbox_roles[drv] = mount_spec.drive_role
+            candidates.append((drv, str(mount_spec.directory_path), False, ""))
+    elif os.name == "nt":
+        mapped_unc = _discover_windows_mapped_network_drives()
         try:
             for part in psutil.disk_partitions(all=False):
                 drv = Path(part.mountpoint).drive.upper() or part.mountpoint
@@ -147,14 +165,19 @@ def get_drive_strip(config: Optional[RedroomConfig] = None, cache_ttl: float = 1
 
     results: List[Dict[str, Any]] = []
     for drv_key, mount_root, is_net, unc in candidates:
-        roles = role_by_drive.get(drv_key, [])
+        roles = list(role_by_drive.get(drv_key, []))
+        sb_role = sandbox_roles.get(drv_key, "")
+        if sb_role and sb_role not in roles:
+            roles.append(sb_role)
         if is_net and unc:
             host = _extract_unc_host(unc)
             if host and not _probe_smb_host_reachable(host, timeout=0.85):
                 results.append({
-                    "drive": drv_key, "mount": mount_root, "is_network": True, "unc": unc,
-                    "online": False, "free_gb": 0.0, "used_gb": 0.0, "total_gb": 0.0,
-                    "used_pct": 0.0, "free_pct": 0.0, "roles": roles, "health": "offline", "health_state": "critical",
+                    "drive": drv_key, "driveRoot": drv_key, "mount": mount_root, "is_network": True, "isNetwork": True,
+                    "isSandbox": sandbox.is_sandbox_active, "sandboxRole": sb_role, "unc": unc, "online": False, "isOnline": False,
+                    "free_gb": 0.0, "used_gb": 0.0, "total_gb": 0.0, "freeBytes": 0, "usedBytes": 0, "totalBytes": 0,
+                    "used_pct": 0.0, "usedPct": 0.0, "free_pct": 0.0, "freePct": 0.0, "roles": roles,
+                    "health": "offline", "health_state": "critical", "healthStatus": "critical",
                 })
                 continue
 
@@ -169,19 +192,23 @@ def get_drive_strip(config: Optional[RedroomConfig] = None, cache_ttl: float = 1
             health = "crit" if free_gb < 25.0 or used_pct >= 92.0 else ("warn" if free_gb < 80.0 or used_pct >= 80.0 else "ok")
             health_state = "critical" if health == "crit" else ("warning" if health == "warn" else "healthy")
             results.append({
-                "drive": drv_key, "mount": mount_root, "is_network": is_net, "unc": unc,
-                "online": True, "free_gb": free_gb, "used_gb": used_gb, "total_gb": total_gb,
-                "used_pct": used_pct, "free_pct": free_pct, "roles": roles, "health": health, "health_state": health_state,
+                "drive": drv_key, "driveRoot": drv_key, "mount": mount_root, "is_network": is_net, "isNetwork": is_net,
+                "isSandbox": sandbox.is_sandbox_active, "sandboxRole": sb_role, "unc": unc, "online": True, "isOnline": True,
+                "free_gb": free_gb, "used_gb": used_gb, "total_gb": total_gb, "freeBytes": free_b, "usedBytes": used_b, "totalBytes": total_b,
+                "used_pct": used_pct, "usedPct": used_pct, "free_pct": free_pct, "freePct": free_pct, "roles": roles,
+                "health": health, "health_state": health_state, "healthStatus": health_state,
             })
         except Exception:
             results.append({
-                "drive": drv_key, "mount": mount_root, "is_network": is_net, "unc": unc,
-                "online": False, "free_gb": 0.0, "used_gb": 0.0, "total_gb": 0.0,
-                "used_pct": 0.0, "free_pct": 0.0, "roles": roles, "health": "offline", "health_state": "critical",
+                "drive": drv_key, "driveRoot": drv_key, "mount": mount_root, "is_network": is_net, "isNetwork": is_net,
+                "isSandbox": sandbox.is_sandbox_active, "sandboxRole": sb_role, "unc": unc, "online": False, "isOnline": False,
+                "free_gb": 0.0, "used_gb": 0.0, "total_gb": 0.0, "freeBytes": 0, "usedBytes": 0, "totalBytes": 0,
+                "used_pct": 0.0, "usedPct": 0.0, "free_pct": 0.0, "freePct": 0.0, "roles": roles,
+                "health": "offline", "health_state": "critical", "healthStatus": "critical",
             })
 
     with _DRIVE_CACHE_LOCK:
-        _DRIVE_CACHE_DATA = (time.monotonic(), results)
+        _DRIVE_CACHE_DATA = (time.monotonic(), cache_scope, results)
     return results
 
 
@@ -299,12 +326,17 @@ def list_server_directories(raw_path: Optional[str] = None, config: Optional[Red
         return {"current_path": "", "parent_path": "", "entries": roots, "drives": drives}
 
     target = Path(clean_req)
-    mapped_unc = _discover_windows_mapped_network_drives()
-    drv_upper = target.drive.upper()
-    if drv_upper in mapped_unc:
-        host = _extract_unc_host(mapped_unc[drv_upper])
-        if host and not _probe_smb_host_reachable(host, timeout=0.85):
-            return {"current_path": str(target), "parent_path": "", "entries": [], "error": f"Network drive {drv_upper} ({mapped_unc[drv_upper]}) is currently offline.", "drives": drives}
+    sandbox = resolve_sandbox_environment()
+    if sandbox.is_sandbox_active:
+        if not is_path_within_sandbox(target, sandbox):
+            return {"current_path": str(target), "parent_path": "", "entries": [], "error": "Path escapes active sandbox containment.", "drives": drives}
+    else:
+        mapped_unc = _discover_windows_mapped_network_drives()
+        drv_upper = target.drive.upper()
+        if drv_upper in mapped_unc:
+            host = _extract_unc_host(mapped_unc[drv_upper])
+            if host and not _probe_smb_host_reachable(host, timeout=0.85):
+                return {"current_path": str(target), "parent_path": "", "entries": [], "error": f"Network drive {drv_upper} ({mapped_unc[drv_upper]}) is currently offline.", "drives": drives}
 
     if not target.exists() or not target.is_dir():
         parent_try = target.parent

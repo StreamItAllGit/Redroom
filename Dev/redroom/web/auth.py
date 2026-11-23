@@ -13,7 +13,6 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -252,23 +251,29 @@ def evaluate_request_auth(
     }
 
 
-class RedroomAuthMiddleware(BaseHTTPMiddleware):
-    """Protects `/api/v1/*` routes while allowing static PWA shell & auth endpoints."""
+class RedroomAuthMiddleware:
+    """Pure ASGI auth middleware protecting `/api/v1/*` without buffering SSE/streams or blocking disconnects."""
 
-    def __init__(self, app, config: RedroomConfig, signing_secret: str):
-        super().__init__(app)
+    def __init__(self, app: Any, config: RedroomConfig, signing_secret: str) -> None:
+        self.app = app
         self.config = config
         self.signing_secret = signing_secret
 
-    async def dispatch(self, request: Request, call_next):
+    async def __call__(self, scope: Dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        request = Request(scope)
         path = request.url.path
         if path in _PUBLIC_EXACT_PATHS or path.startswith("/static/"):
-            return await call_next(request)
+            await self.app(scope, receive, send)
+            return
 
         verdict = evaluate_request_auth(request, self.config, self.signing_secret)
-        request.state.auth = verdict
+        scope.setdefault("state", {})["auth"] = verdict
         if not verdict.get("authorized"):
-            return JSONResponse(
+            resp = JSONResponse(
                 {
                     "ok": False,
                     "error": "Authentication required",
@@ -276,7 +281,9 @@ class RedroomAuthMiddleware(BaseHTTPMiddleware):
                 },
                 status_code=401,
             )
-        return await call_next(request)
+            await resp(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
 
 
 def _find_tailscale_exe() -> Optional[str]:
@@ -484,3 +491,47 @@ def disable_tailscale_https(port: int = DEFAULT_WEB_PORT) -> Tuple[bool, str, Di
         return True, "Tailscale HTTPS route disabled for Redroom.", status
     except Exception as exc:
         return False, str(exc), get_tailscale_pwa_status(port)
+
+
+def _mask_secret_hint(value: str) -> str:
+    s = (value or "").strip()
+    if not s:
+        return ""
+    return f"***{s[-4:]}" if len(s) >= 4 else "***"
+
+
+def build_secret_status_payload(config: RedroomConfig, ai_rt: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Returns DPAPI-aware secret presence booleans and masked hints without exposing plaintext secrets."""
+    rt = ai_rt if isinstance(ai_rt, dict) else {}
+    status = config.get_secret_status() if hasattr(config, "get_secret_status") else None
+    if isinstance(status, dict):
+        hints = dict(status.get("maskedKeyHint") or {})
+        has_tmdb = bool(status.get("hasTmdbApiKey"))
+        has_osub = bool(status.get("hasOpenSubtitlesApiKey"))
+        has_gem = bool(status.get("hasGeminiApiKey") or rt.get("has_gemini_key"))
+        has_pin = bool(status.get("hasAdminPin") or (getattr(config, "admin_pin_hash", "") or "").strip())
+        has_tok = bool(status.get("hasApiToken") or (getattr(config, "api_token", "") or "").strip())
+    else:
+        has_tmdb = bool((getattr(config, "tmdb_api_key", "") or "").strip())
+        has_osub = bool((getattr(config, "open_subtitles_api_key", "") or "").strip())
+        has_gem = bool(rt.get("has_gemini_key") or (getattr(config, "gemini_api_key", "") or "").strip())
+        has_pin = bool((getattr(config, "admin_pin_hash", "") or "").strip())
+        has_tok = bool((getattr(config, "api_token", "") or "").strip())
+        hints = {
+            "tmdbApiKey": _mask_secret_hint(getattr(config, "tmdb_api_key", "")),
+            "openSubtitlesApiKey": _mask_secret_hint(getattr(config, "open_subtitles_api_key", "")),
+            "geminiApiKey": _mask_secret_hint(getattr(config, "gemini_api_key", "")),
+            "adminPin": "****" if has_pin else "",
+            "apiToken": _mask_secret_hint(getattr(config, "api_token", "")),
+        }
+    return {
+        "pin_configured": has_pin,
+        "has_tmdb_key": has_tmdb,
+        "has_gemini_key": has_gem,
+        "hasTmdbApiKey": has_tmdb,
+        "hasOpenSubtitlesApiKey": has_osub,
+        "hasGeminiApiKey": has_gem,
+        "hasAdminPin": has_pin,
+        "hasApiToken": has_tok,
+        "maskedKeyHint": hints,
+    }

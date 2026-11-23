@@ -1,7 +1,7 @@
 """Background Daemon, Chromeless App-Window Launcher & Windows Autostart Manager for Redroom (:5180)."""
 import argparse
-import json
 import atexit
+import json
 import os
 import shutil
 import subprocess
@@ -13,6 +13,19 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import requests
+from foundation_core.automation import (
+    AUTOMATION_DISABLED_EXIT_CODE,
+    AutomationDisabledError,
+    AutomationLoopbackServer,
+    AutomationServerOptions,
+    parse_automation_cli_args,
+)
+from foundation_core.sandbox_seam import (
+    CONTAINMENT_EXIT_CODE,
+    SandboxContainmentError,
+    assert_sandbox_path_if_active,
+    resolve_sandbox_environment,
+)
 
 from redroom import __version__
 from redroom.core.config import (
@@ -24,6 +37,7 @@ from redroom.core.config import (
 )
 from redroom.core.shortcuts import apply_app_user_model_id, is_isolated_test_environment
 from redroom.web import DEFAULT_WEB_HOST, DEFAULT_WEB_PORT
+from redroom.web.tray import is_managed_by_mother
 
 DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -52,6 +66,43 @@ def ensure_windowless_stdio() -> None:
             handle = os.fdopen(fd, "w", encoding="utf-8", errors="replace")
             _DEVNULL_HANDLES.append(handle)
             setattr(sys, attr, handle)
+
+
+def _is_automation_build_allowed() -> bool:
+    pkg_root = Path(__file__).resolve().parents[2]
+    for cand in (pkg_root / "_build_meta.json", pkg_root.parent / "_build_meta.json"):
+        if cand.is_file():
+            try:
+                meta = json.loads(cand.read_text(encoding="utf-8"))
+                if isinstance(meta, dict):
+                    return bool(meta.get("testAutomation", False))
+            except (OSError, ValueError):
+                return False
+    return (os.environ.get("REDROOM_TEST_AUTOMATION") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _parse_or_fail_automation(port: Optional[int], token: Optional[str]) -> Optional[AutomationServerOptions]:
+    if port is None:
+        return None
+    argv = ["--automation-port", str(port)] + (["--automation-token", token] if token else [])
+    try:
+        return parse_automation_cli_args("redroom", argv, allow_automation=_is_automation_build_allowed())
+    except AutomationDisabledError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(AUTOMATION_DISABLED_EXIT_CODE) from exc
+
+
+def _enforce_sandbox_containment(cfg: RedroomConfig) -> None:
+    sb = resolve_sandbox_environment()
+    if not sb.is_sandbox_active:
+        return
+    try:
+        for p in (cfg.data_dir, cfg.config_file, cfg.log_dir, cfg.source_dir, cfg.processed_dir, cfg.scratch_dir, cfg.cache_dir):
+            if p is not None:
+                assert_sandbox_path_if_active(p, sb)
+    except SandboxContainmentError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(CONTAINMENT_EXIT_CODE) from exc
 
 
 def get_pid_file(config: Optional[RedroomConfig] = None, port: Optional[int] = None) -> Path:
@@ -88,25 +139,9 @@ def get_daemon_status(config: Optional[RedroomConfig] = None, port: Optional[int
             recorded_pid = 0
 
     if health is not None:
-        return {
-            "running": True,
-            "pid": int(health.get("pid") or recorded_pid or 0),
-            "port": eff_port,
-            "version": health.get("version", __version__),
-            "url": f"http://127.0.0.1:{eff_port}",
-            "watcher_active": bool(health.get("watcher_active", False)),
-            "autostart": get_windows_autostart_status(),
-        }
+        return {"running": True, "pid": int(health.get("pid") or recorded_pid or 0), "port": eff_port, "version": health.get("version", __version__), "url": f"http://127.0.0.1:{eff_port}", "watcher_active": bool(health.get("watcher_active", False)), "autostart": get_windows_autostart_status()}
 
-    return {
-        "running": False,
-        "pid": recorded_pid if (recorded_pid and is_pid_alive(recorded_pid)) else 0,
-        "port": eff_port,
-        "version": __version__,
-        "url": f"http://127.0.0.1:{eff_port}",
-        "watcher_active": False,
-        "autostart": get_windows_autostart_status(),
-    }
+    return {"running": False, "pid": recorded_pid if (recorded_pid and is_pid_alive(recorded_pid)) else 0, "port": eff_port, "version": __version__, "url": f"http://127.0.0.1:{eff_port}", "watcher_active": False, "autostart": get_windows_autostart_status()}
 
 
 def _find_chromeless_browser_exe() -> Optional[str]:
@@ -132,20 +167,13 @@ def _find_chromeless_browser_exe() -> Optional[str]:
 
 def launch_browser_window(url: str, app_mode: bool = True) -> bool:
     """Opens `url` in a chromeless `--app=` desktop window (0 MB UI RAM once closed) or default browser."""
-    if app_mode:
-        exe = _find_chromeless_browser_exe()
-        if exe:
-            flags = CREATE_NO_WINDOW if os.name == "nt" else 0
-            try:
-                subprocess.Popen(
-                    [exe, f"--app={url}", "--new-window"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    creationflags=flags,
-                )
-                return True
-            except OSError:
-                pass
+    if app_mode and (exe := _find_chromeless_browser_exe()):
+        flags = CREATE_NO_WINDOW if os.name == "nt" else 0
+        try:
+            subprocess.Popen([exe, f"--app={url}", "--new-window"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+            return True
+        except OSError:
+            pass
     try:
         return bool(webbrowser.open(url))
     except Exception:
@@ -171,18 +199,13 @@ def start_daemon(
 ) -> Dict[str, Any]:
     """Starts the Redroom background web daemon + system tray if not already running."""
     cfg = config or RedroomConfig.load()
-    bind_host = host or getattr(cfg, "web_host", DEFAULT_WEB_HOST) or DEFAULT_WEB_HOST
+    managed = is_managed_by_mother()
+    bind_host = host or ("127.0.0.1" if managed else getattr(cfg, "web_host", DEFAULT_WEB_HOST)) or DEFAULT_WEB_HOST
     bind_port = int(port or getattr(cfg, "web_port", DEFAULT_WEB_PORT) or DEFAULT_WEB_PORT)
 
     existing = probe_health(port=bind_port)
     if existing is not None:
-        return {
-            "ok": True,
-            "already_running": True,
-            "pid": existing.get("pid"),
-            "port": bind_port,
-            "url": f"http://127.0.0.1:{bind_port}",
-        }
+        return {"ok": True, "already_running": True, "pid": existing.get("pid"), "port": bind_port, "url": f"http://127.0.0.1:{bind_port}"}
 
     # Clean up any portless zombie PID recorded in pid_file before spawning a fresh daemon
     stale_pid_file = get_pid_file(cfg, port=bind_port)
@@ -203,17 +226,10 @@ def start_daemon(
 
     repo_root = Path(__file__).resolve().parents[2]
     py_exe = _resolve_background_python_exe()
-    eff_tray = bool(with_tray)
-    cmd: List[str] = [
-        py_exe,
-        "-m",
-        "redroom.web.daemon",
-        "--run-foreground",
-        "--host",
-        bind_host,
-        "--port",
-        str(bind_port),
-    ]
+    eff_tray = bool(with_tray and not managed)
+    cmd: List[str] = [py_exe, "-m", "redroom.web.daemon", "--run-foreground", "--bind", bind_host, "--port", str(bind_port)]
+    if managed:
+        cmd.append("--managed-by-suite")
     if not eff_tray:
         cmd.append("--no-tray")
     if getattr(cfg, "data_dir", None) is not None:
@@ -231,15 +247,15 @@ def start_daemon(
     existing_pypath = (child_env.get("PYTHONPATH") or "").strip()
     child_env["PYTHONPATH"] = f"{repo_root}{os.pathsep}{existing_pypath}" if existing_pypath else str(repo_root)
     if getattr(cfg, "data_dir", None) is not None:
-        child_env["REDROOM_DATA_DIR"] = str(cfg.data_dir)
-        child_env["DATA_DIR"] = str(cfg.data_dir)
+        child_env["REDROOM_DATA_DIR"] = child_env["DATA_DIR"] = str(cfg.data_dir)
     if getattr(cfg, "_log_dir_explicit", False) and getattr(cfg, "log_dir", None) is not None:
-        child_env["REDROOM_LOG_DIR"] = str(cfg.log_dir)
-        child_env["LOG_DIR"] = str(cfg.log_dir)
+        child_env["REDROOM_LOG_DIR"] = child_env["LOG_DIR"] = str(cfg.log_dir)
     if getattr(cfg, "isolated_test", False):
         child_env["APP_ISOLATED_TEST"] = "1"
     if getattr(cfg, "tray_only", False):
         child_env["REDROOM_TRAY_ONLY"] = "1"
+    if managed:
+        child_env["REDROOM_MANAGED_BY_MOTHER"] = child_env["MANAGED_BY_SUITE"] = "1"
 
     is_pythonw = Path(py_exe).name.lower() == "pythonw.exe"
     base_flags = 0
@@ -247,44 +263,21 @@ def start_daemon(
         base_flags = CREATE_NEW_PROCESS_GROUP | (0 if is_pythonw else CREATE_NO_WINDOW)
 
     proc = None
+    popen_kw: Dict[str, Any] = {"cwd": str(repo_root), "env": child_env, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "stdin": subprocess.DEVNULL, "close_fds": True}
     if os.name == "nt":
         try:
-            proc = subprocess.Popen(
-                cmd,
-                cwd=str(repo_root),
-                env=child_env,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                stdin=subprocess.DEVNULL,
-                creationflags=base_flags | CREATE_BREAKAWAY_FROM_JOB,
-                close_fds=True,
-            )
+            proc = subprocess.Popen(cmd, creationflags=base_flags | CREATE_BREAKAWAY_FROM_JOB, **popen_kw)
         except OSError:
             proc = None
     if proc is None:
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(repo_root),
-            env=child_env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL,
-            creationflags=base_flags,
-            close_fds=True,
-        )
+        proc = subprocess.Popen(cmd, creationflags=base_flags, **popen_kw)
 
     if wait_ready:
         deadline = time.monotonic() + 30.0
         while time.monotonic() < deadline:
             h = probe_health(port=bind_port, timeout=0.5)
             if h is not None:
-                return {
-                    "ok": True,
-                    "already_running": False,
-                    "pid": h.get("pid", proc.pid),
-                    "port": bind_port,
-                    "url": f"http://127.0.0.1:{bind_port}",
-                }
+                return {"ok": True, "already_running": False, "pid": h.get("pid", proc.pid), "port": bind_port, "url": f"http://127.0.0.1:{bind_port}"}
             rc = proc.poll()
             if rc is not None and rc != 0:
                 break
@@ -292,15 +285,8 @@ def start_daemon(
 
         final_h = probe_health(port=bind_port, timeout=0.5)
         if final_h is not None:
-            return {
-                "ok": True,
-                "already_running": False,
-                "pid": final_h.get("pid", proc.pid),
-                "port": bind_port,
-                "url": f"http://127.0.0.1:{bind_port}",
-            }
+            return {"ok": True, "already_running": False, "pid": final_h.get("pid", proc.pid), "port": bind_port, "url": f"http://127.0.0.1:{bind_port}"}
 
-        # Timed out or exited before binding: terminate child process so zero orphan pythonw.exe processes leak
         try:
             if proc.poll() is None:
                 proc.kill()
@@ -308,22 +294,9 @@ def start_daemon(
         except Exception:
             pass
         safe_unlink(get_pid_file(cfg, port=bind_port))
-        return {
-            "ok": False,
-            "already_running": False,
-            "pid": proc.pid,
-            "port": bind_port,
-            "url": f"http://127.0.0.1:{bind_port}",
-            "error": f"Timed out waiting for Redroom daemon on 127.0.0.1:{bind_port}",
-        }
+        return {"ok": False, "already_running": False, "pid": proc.pid, "port": bind_port, "url": f"http://127.0.0.1:{bind_port}", "error": f"Timed out waiting for Redroom daemon on 127.0.0.1:{bind_port}"}
 
-    return {
-        "ok": probe_health(port=bind_port) is not None,
-        "already_running": False,
-        "pid": proc.pid,
-        "port": bind_port,
-        "url": f"http://127.0.0.1:{bind_port}",
-    }
+    return {"ok": probe_health(port=bind_port) is not None, "already_running": False, "pid": proc.pid, "port": bind_port, "url": f"http://127.0.0.1:{bind_port}"}
 
 
 def stop_daemon(config: Optional[RedroomConfig] = None, port: Optional[int] = None) -> Dict[str, Any]:
@@ -436,12 +409,13 @@ def _get_startup_vbs_path() -> Optional[Path]:
 
 def get_windows_autostart_status() -> Dict[str, Any]:
     vbs = _get_startup_vbs_path()
-    enabled = bool(vbs and vbs.exists())
-    return {"supported": os.name == "nt", "enabled": enabled, "path": str(vbs) if vbs else ""}
+    return {"supported": os.name == "nt", "enabled": bool(vbs and vbs.exists()), "managed_by_suite": is_managed_by_mother(), "path": str(vbs) if vbs else ""}
 
 
 def install_windows_autostart(repo_root: Optional[Path] = None) -> Dict[str, Any]:
     """Installs a windowless Startup VBS launcher so Redroom's tray daemon starts silently on Windows login."""
+    if is_managed_by_mother():
+        return {"ok": False, "enabled": False, "skipped": "managed_by_suite", "error": "Autostart suppressed when managed by suite."}
     if repo_root is None and is_isolated_test_environment():
         return {"ok": False, "enabled": False, "error": "Autostart installation is disabled in isolated test mode."}
     vbs = _get_startup_vbs_path()
@@ -479,39 +453,33 @@ def run_foreground_server(
     port: Optional[int] = None,
     with_tray: bool = True,
     open_window: bool = False,
+    automation_port: Optional[int] = None,
+    automation_token: Optional[str] = None,
 ) -> None:
-    """Runs Uvicorn + optional Win32 System Tray in the current process."""
+    """Runs Uvicorn + optional Win32 System Tray (and optional loopback automation server) in the current process."""
+    auto_opts = _parse_or_fail_automation(automation_port, automation_token)
     ensure_windowless_stdio()
     import uvicorn
+
     from redroom.web.orchestrator import RedroomWebOrchestrator
     from redroom.web.server import create_web_app
     from redroom.web.tray import RedroomSystemTray
 
     apply_app_user_model_id()
     cfg = config or RedroomConfig.load()
-    bind_host = host or getattr(cfg, "web_host", DEFAULT_WEB_HOST) or DEFAULT_WEB_HOST
+    _enforce_sandbox_containment(cfg)
+    managed = is_managed_by_mother()
+    bind_host = host or ("127.0.0.1" if managed else getattr(cfg, "web_host", DEFAULT_WEB_HOST)) or DEFAULT_WEB_HOST
     bind_port = int(port or getattr(cfg, "web_port", DEFAULT_WEB_PORT) or DEFAULT_WEB_PORT)
-    cfg.web_host = bind_host
-    cfg.web_port = bind_port
+    cfg.web_host, cfg.web_port = bind_host, bind_port
 
     orchestrator = RedroomWebOrchestrator(config=cfg, defer_initial_scan=True)
     app = create_web_app(config=cfg, orchestrator=orchestrator)
-
-    uv_config = uvicorn.Config(
-        app=app,
-        host=bind_host,
-        port=bind_port,
-        log_level="warning",
-        log_config=None,
-        access_log=False,
-        timeout_graceful_shutdown=2,
-    )
+    uv_config = uvicorn.Config(app=app, host=bind_host, port=bind_port, log_level="warning", log_config=None, access_log=False, timeout_graceful_shutdown=2)
     server = uvicorn.Server(uv_config)
 
-    from redroom.web.tray import is_managed_by_mother
-
     tray: Optional[RedroomSystemTray] = None
-    eff_tray = bool(with_tray and not is_managed_by_mother())
+    eff_tray = bool(with_tray and not managed)
     if eff_tray and os.name == "nt":
         tray = RedroomSystemTray(
             port=bind_port,
@@ -527,9 +495,16 @@ def run_foreground_server(
             orchestrator.set_tray_notifier(tray.show_balloon)
         tray.start()
 
+    auto_srv: Optional[AutomationLoopbackServer] = None
+    if auto_opts is not None:
+        auto_srv = AutomationLoopbackServer(auto_opts, state_provider=lambda: orchestrator.get_snapshot(include_logs=False), shutdown_callback=orchestrator.shutdown_engine)
+        auto_srv.start()
+
     def _request_uvicorn_exit() -> None:
         if tray is not None:
             tray.stop()
+        if auto_srv is not None:
+            auto_srv.stop()
         server.should_exit = True
         if "unittest" not in sys.modules and not os.environ.get("PYTEST_CURRENT_TEST"):
             watchdog = threading.Timer(2.5, lambda: os._exit(0))
@@ -537,18 +512,14 @@ def run_foreground_server(
             watchdog.start()
 
     orchestrator.register_shutdown_callback(_request_uvicorn_exit)
-
     pid_file = get_pid_file(cfg, port=bind_port)
     try:
         pid_file.parent.mkdir(parents=True, exist_ok=True)
-        pid_file.write_text(
-            json.dumps({"pid": os.getpid(), "port": bind_port, "started_at": time.time()}),
-            encoding="utf-8",
-        )
+        pid_file.write_text(json.dumps({"pid": os.getpid(), "port": bind_port, "started_at": time.time()}), encoding="utf-8")
     except OSError:
         pass
 
-    if open_window and not getattr(cfg, "tray_only", False):
+    if open_window and not getattr(cfg, "tray_only", False) and not managed:
         def _delayed_open() -> None:
             for _ in range(80):
                 if probe_health(port=bind_port, timeout=0.3) is not None:
@@ -560,6 +531,8 @@ def run_foreground_server(
     try:
         server.run()
     finally:
+        if auto_srv is not None:
+            auto_srv.stop()
         if tray is not None:
             tray.stop()
         safe_unlink(pid_file)
@@ -571,19 +544,27 @@ def _cli_main() -> None:
     parser = argparse.ArgumentParser(description="Redroom Background Web Daemon")
     parser.add_argument("--run-foreground", action="store_true")
     parser.add_argument("--host", default=None)
+    parser.add_argument("--bind", default=None)
     parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--no-tray", action="store_true")
     parser.add_argument("--managed-by-mother", action="store_true")
+    parser.add_argument("--managed-by-suite", action="store_true")
+    parser.add_argument("--suite-id", default=None)
     parser.add_argument("--open", action="store_true")
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--config", default=None)
     parser.add_argument("--log-dir", default=None)
     parser.add_argument("--tray-only", action="store_true")
+    parser.add_argument("--automation-port", type=int, default=None)
+    parser.add_argument("--automation-token", default=None)
     args = parser.parse_args()
 
-    if args.managed_by_mother:
-        os.environ["REDROOM_MANAGED_BY_MOTHER"] = "1"
-
+    _parse_or_fail_automation(args.automation_port, args.automation_token)
+    supervised = bool(args.managed_by_mother or args.managed_by_suite)
+    if supervised:
+        os.environ["REDROOM_MANAGED_BY_MOTHER"] = os.environ["MANAGED_BY_SUITE"] = "1"
+    if args.suite_id:
+        os.environ["REDROOM_SUITE_ID"] = str(args.suite_id).strip()
     if any((args.data_dir, args.config, args.log_dir, args.tray_only)):
         configure_runtime_environment(
             data_dir=Path(args.data_dir) if args.data_dir else None,
@@ -592,14 +573,10 @@ def _cli_main() -> None:
             tray_only=True if args.tray_only else None,
         )
 
-    with_tray_flag = not (args.no_tray or args.managed_by_mother)
-    if args.run_foreground:
-        run_foreground_server(
-            host=args.host,
-            port=args.port,
-            with_tray=with_tray_flag,
-            open_window=args.open and not args.tray_only,
-        )
+    eff_host = args.bind or args.host or ("127.0.0.1" if supervised else None)
+    with_tray_flag = not (args.no_tray or supervised)
+    if args.run_foreground or supervised:
+        run_foreground_server(host=eff_host, port=args.port, with_tray=with_tray_flag, open_window=args.open and not args.tray_only and not supervised, automation_port=args.automation_port, automation_token=args.automation_token)
     else:
         open_desktop_window(port=args.port, with_tray=with_tray_flag)
 

@@ -16,18 +16,18 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Redroom">
   <title>Redroom — Autonomous Media Processing Engine</title>
-  <link rel="icon" href="/favicon.ico" sizes="any">
-  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
-  <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="/static/styles.css">
-  <link rel="stylesheet" href="/static/shell-parity.css">
+  <link rel="icon" href="./favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="./static/icons/apple-touch-icon.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./static/styles.css">
+  <link rel="stylesheet" href="./static/shell-parity.css">
 </head>
 <body>
   <div class="rr-shell" id="app-shell">
     <!-- Collapsible Left Sidebar Navigation Rail (220px expanded <-> 56px icon rail) -->
     <aside id="sidebar-rail" class="rr-sidebar" aria-label="Redroom Navigation">
       <div class="rr-sidebar-brand">
-        <img src="/static/icons/logo-96.png" alt="Redroom Logo" class="rr-brand-logo" width="28" height="28">
+        <img src="./static/icons/logo-96.png" alt="Redroom Logo" class="rr-brand-logo" width="28" height="28">
         <div class="rr-brand-text">
           <span class="rr-brand-title">Redroom</span>
           <span class="rr-brand-sub">Media Pipeline</span>
@@ -89,7 +89,7 @@
           <span class="rr-bc-sep rr-suite-hide">/</span>
           <strong id="topbar-active-breadcrumb">Dashboard &amp; Queue</strong>
         </div>
-        <span id="version-pill" class="rr-pill rr-pill-accent">v0.1.23-hf.1</span>
+        <span id="version-pill" class="rr-pill rr-pill-accent">v0.2.0</span>
         <span id="sse-pill" class="rr-live-pill" title="Real-time Server-Sent Events connection">
           <span class="rr-live-dot"></span>
           <span id="sse-label">LIVE</span>
@@ -709,7 +709,7 @@
             <div class="rr-header-tools">
               <button id="btn-run-doctor" type="button" class="rr-btn rr-btn-primary">🩺 Run System Doctor</button>
               <button id="btn-backup-now" type="button" class="rr-btn rr-btn-secondary">📦 Backup State (.7z)</button>
-              <a id="btn-export-diag" href="/api/v1/system/diagnostic-bundle" download class="rr-btn rr-btn-ghost">📥 Diagnostic Bundle (.zip)</a>
+              <a id="btn-export-diag" href="./api/v1/system/diagnostic-bundle" download class="rr-btn rr-btn-ghost">📥 Diagnostic Bundle (.zip)</a>
             </div>
           </div>
           <div id="doctor-summary-banner" class="rr-notice-box">Click <strong>Run System Doctor</strong> to verify all media binaries and directory permissions.</div>
@@ -732,7 +732,7 @@
                 </p>
                 <div id="forensic-tools-registry-list" class="rr-forensic-list" aria-live="polite"></div>
 
-                <form id="add-forensic-tool-form" class="rr-forensic-add-form" action="/api/v1/config" method="POST" novalidate>
+                <form id="add-forensic-tool-form" class="rr-forensic-add-form" action="./api/v1/config" method="POST" novalidate>
                   <div class="rr-forensic-add-title">Register Additional Pathed Media Binary</div>
                   <div class="rr-settings-grid">
                     <div class="rr-field">
@@ -781,7 +781,7 @@
             <section class="rr-card">
               <h2 class="rr-card-title">Watchdog, Tolerances, Antigravity Runtime &amp; API Keys</h2>
               <div id="ai-runtime-summary" class="rr-notice-box" role="status" aria-live="polite">Checking Antigravity SDK harness &amp; AI credentials...</div>
-              <form id="advanced-settings-form" action="/api/v1/config" method="POST" class="rr-settings-grid">
+              <form id="advanced-settings-form" action="./api/v1/config" method="POST" class="rr-settings-grid">
                 <div class="rr-field">
                   <label for="set-stall-timeout">Liveness Watchdog Timeout (s)</label>
                   <input id="set-stall-timeout" name="stall_timeout_seconds" type="number" min="15" max="1800" step="5">
@@ -919,8 +919,8 @@
               <div class="rr-card-header">
                 <h2 class="rr-card-title">⏪ Config History (20 Snapshots) &amp; Import/Export</h2>
                 <div class="rr-header-tools">
-                  <a href="/api/v1/config/export?format=json" download class="rr-btn rr-btn-ghost rr-btn-sm">📥 Export JSON</a>
-                  <a href="/api/v1/config/export?format=yaml" download class="rr-btn rr-btn-ghost rr-btn-sm">📥 Export YAML</a>
+                  <a href="./api/v1/config/export?format=json" download class="rr-btn rr-btn-ghost rr-btn-sm">📥 Export JSON</a>
+                  <a href="./api/v1/config/export?format=yaml" download class="rr-btn rr-btn-ghost rr-btn-sm">📥 Export YAML</a>
                   <button id="btn-refresh-snapshots" type="button" class="rr-btn rr-btn-ghost rr-btn-sm">↻ Refresh</button>
                 </div>
               </div>
@@ -1273,7 +1273,7 @@
     </div>
   </dialog>
 
-  <!-- Standard 09 §5.6 2-Line Styled Tooltip Surface -->
+  <!-- 2-Line Styled Tooltip Surface -->
   <div id="rr-styled-tooltip" class="rr-styled-tooltip" role="tooltip" hidden>
     <div class="rr-tooltip-line1">
       <span id="rr-tooltip-title" class="rr-tooltip-title"></span>
@@ -1281,9 +1281,9 @@
     </div>
     <div id="rr-tooltip-desc" class="rr-tooltip-line2"></div>
   </div>
-
-  <script src="/static/app.js" defer></script>
-  <script src="/static/shell-parity.js" defer></script>
-  <script src="/static/library-parity.js" defer></script>
+  <script src="./static/subpath-base.js" defer></script>
+  <script src="./static/app.js" defer></script>
+  <script src="./static/shell-parity.js" defer></script>
+  <script src="./static/library-parity.js" defer></script>
 </body>
 </html>

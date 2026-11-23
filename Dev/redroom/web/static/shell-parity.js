@@ -1,12 +1,13 @@
 /* @module: redroom.web.static.shell-parity
- * @purpose: ShadowLibrary (Standard 09 / Standard 17) shell, docked terminal, mobile nav, drives modal, topbar, and 2-line tooltip controller
- * @depends-on: app.js, shell-parity.css
+ * @purpose: Sister-app suite shell, docked terminal, mobile nav, drives modal, topbar, and 2-line tooltip controller
+ * @depends-on: subpath-base.js, app.js, shell-parity.css
  * @exports: window.RedroomShellParity
  */
 (function () {
   "use strict";
 
   const $ = (id) => document.getElementById(id);
+  const rrUrl = (p) => (typeof window.rrUrl === "function" ? window.rrUrl(p) : p);
   const TAB_TITLES = {
     dashboard: "Dashboard & Queue",
     inspector: "Match Inspector",
@@ -122,7 +123,7 @@
         if ($("drawer-autoscroll-toggle")?.checked !== false) bodyEl.scrollTop = bodyEl.scrollHeight;
       }).observe(bodyEl, { childList: true });
     }
-    $("term-stop-current-btn")?.addEventListener("click", () => fetch("/api/v1/scan/cancel", { method: "POST" }));
+    $("term-stop-current-btn")?.addEventListener("click", () => fetch(rrUrl("/api/v1/scan/cancel"), { method: "POST" }));
   }
 
   function syncActiveTabChrome(tabName) {
@@ -195,7 +196,7 @@
       e.preventDefault();
       const dlg = $("confirm-action-dialog");
       if (!dlg || typeof dlg.showModal !== "function") {
-        fetch("/api/v1/engine/stop_all", { method: "POST" });
+        fetch(rrUrl("/api/v1/engine/stop_all"), { method: "POST" });
         return;
       }
       if ($("confirm-dialog-title")) $("confirm-dialog-title").textContent = "Confirm Emergency Stop All?";
@@ -206,7 +207,7 @@
       if ($("confirm-extra-wrap")) $("confirm-extra-wrap").hidden = true;
       const onClose = () => {
         dlg.removeEventListener("close", onClose);
-        if (dlg.returnValue === "confirm") fetch("/api/v1/engine/stop_all", { method: "POST" });
+        if (dlg.returnValue === "confirm") fetch(rrUrl("/api/v1/engine/stop_all"), { method: "POST" });
       };
       dlg.addEventListener("close", onClose);
       dlg.showModal();
@@ -250,7 +251,7 @@
 
   async function refreshDrivesNow() {
     try {
-      const resp = await fetch("/api/v1/state");
+      const resp = await fetch(rrUrl("/api/v1/state"));
       const data = await resp.json();
       if (data?.telemetry?.drives) renderEnhancedDrives(data.telemetry.drives);
     } catch (_) {}

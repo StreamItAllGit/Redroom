@@ -44,7 +44,6 @@ from redroom.web.media import (
     build_media_info_payload,
     discover_sidecar_subtitles,
     launch_local_media_player,
-    probe_cached,
     read_srt_text_resilient,
     resolve_media_target,
     serve_byte_range_file,
@@ -54,8 +53,14 @@ from redroom.web.media import (
 )
 from redroom.web.orchestrator import RedroomWebOrchestrator
 from redroom.web.qr import generate_qr_svg
+from redroom.web.subpath_proxy import (
+    build_scoped_manifest_bytes,
+    normalize_forwarded_prefix,
+    resolve_service_worker_scope,
+)
 from redroom.web.telemetry import (
     browse_native_os_folder,
+    get_drive_strip,
     get_system_metrics,
     get_tool_health,
     list_server_directories,
@@ -120,22 +125,12 @@ def create_web_app(
             headers={"Cache-Control": "no-cache"},
         )
 
-    async def manifest_route(_request: Request):
-        return FileResponse(
-            static_dir / "manifest.webmanifest",
-            media_type="application/manifest+json",
-            headers={"Cache-Control": "no-cache, must-revalidate"},
-        )
+    async def manifest_route(request: Request):
+        prefix = normalize_forwarded_prefix(request.headers.get("x-forwarded-prefix") or str(request.scope.get("root_path") or ""))
+        return Response(content=build_scoped_manifest_bytes(static_dir / "manifest.webmanifest", prefix), media_type="application/manifest+json", headers={"Cache-Control": "no-cache, must-revalidate"})
 
-    async def sw_route(_request: Request):
-        return FileResponse(
-            static_dir / "sw.js",
-            media_type="application/javascript",
-            headers={
-                "Service-Worker-Allowed": "/",
-                "Cache-Control": "no-cache, must-revalidate",
-            },
-        )
+    async def sw_route(request: Request):
+        return FileResponse(static_dir / "sw.js", media_type="application/javascript", headers={"Service-Worker-Allowed": resolve_service_worker_scope(request), "Cache-Control": "no-cache, must-revalidate"})
 
     async def favicon_route(_request: Request):
         return FileResponse(get_icons_dir() / "favicon.ico", media_type="image/x-icon")
@@ -259,6 +254,11 @@ def create_web_app(
             "tools": tools,
         })
 
+    async def api_system_drives(_request: Request):
+        from foundation_core.sandbox_seam import resolve_sandbox_environment
+        drives = await asyncio.to_thread(get_drive_strip, cfg)
+        return JSONResponse({"ok": True, "status": "ok", "sandboxActive": bool(resolve_sandbox_environment().is_sandbox_active), "drives": drives})
+
     async def api_events(request: Request):
         sub = orch.sse.subscribe()
         _loop, queue = sub
@@ -282,13 +282,13 @@ def create_web_app(
                         if getattr(orch, "_is_shutting_down", None) is not None and orch._is_shutting_down.is_set():
                             break
                         idle_ticks += 1
-                        if idle_ticks >= 15:
+                        if idle_ticks >= 10:
                             idle_ticks = 0
                             yield {"event": "ping", "data": "{}"}
             finally:
                 orch.sse.unsubscribe(sub)
 
-        return EventSourceResponse(_event_gen())
+        return EventSourceResponse(_event_gen(), headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     async def api_update_config(request: Request):
         if request.method == "GET":
@@ -310,7 +310,7 @@ def create_web_app(
 
     async def api_engine_stop_all(_request: Request):
         res = await asyncio.to_thread(orch.stop_all_activity)
-        return JSONResponse(res)
+        return JSONResponse({"status": "stopped", "stoppedCount": int(res.get("subprocesses_terminated") or 0), **res})
 
     async def api_staging_force_clear(_request: Request):
         res = await asyncio.to_thread(orch.force_clear_staging)
@@ -831,23 +831,12 @@ def create_web_app(
         )
 
     async def api_system_dependencies(_request: Request):
-        from redroom.foundation_core import SDK_VERSION, __version__ as fc_ver
-
+        from foundation_core import MODULE_VERSION as fc_ver
+        from foundation_core import SDK_VERSION
         return JSONResponse({
-            "ok": True,
-            "app": "Redroom",
-            "version": __version__,
-            "foundationSdk": {
-                "version": SDK_VERSION,
-                "moduleVersion": fc_ver,
-            },
-            "dependencies": {
-                "foundation_core": fc_ver,
-                "Foundation.Core": SDK_VERSION,
-                "Foundation.Installer": SDK_VERSION,
-                "Foundation.Sidecars": SDK_VERSION,
-                "Foundation.Launcher": SDK_VERSION,
-            },
+            "ok": True, "app": "Redroom", "version": __version__,
+            "foundationSdk": {"version": SDK_VERSION, "moduleVersion": fc_ver},
+            "dependencies": {"foundation_core": fc_ver, "Foundation.Core": SDK_VERSION, "Foundation.Installer": SDK_VERSION, "Foundation.Sidecars": SDK_VERSION, "Foundation.Launcher": SDK_VERSION},
         })
 
     async def api_media_multipart_normalize(request: Request):
@@ -932,6 +921,7 @@ def create_web_app(
         Route("/api/v1/scan", api_start_scan, methods=["POST"]),
         Route("/api/v1/scan/cancel", api_cancel_scan, methods=["POST"]),
         Route("/api/v1/engine/stop_all", api_engine_stop_all, methods=["POST"]),
+        Route("/api/v1/jobs/stop-all", api_engine_stop_all, methods=["POST"]),
         Route("/api/v1/engine/suspend", api_engine_suspend, methods=["POST"]),
         Route("/api/v1/engine/dry-run", api_engine_dry_run, methods=["POST"]),
         Route("/api/v1/staging/force_clear", api_staging_force_clear, methods=["POST"]),
@@ -977,6 +967,7 @@ def create_web_app(
         Route("/api/v1/scheduler/defer", api_scheduler_defer, methods=["POST"]),
         Route("/api/v1/doctor", api_doctor, methods=["GET", "POST"]),
         Route("/api/v1/system/doctor/run", api_doctor, methods=["GET", "POST"]),
+        Route("/api/v1/system/drives", api_system_drives, methods=["GET"]),
         Route("/api/v1/coexistence/status", api_coexistence_status, methods=["GET"]),
         Route("/api/coexistence/status", api_coexistence_status, methods=["GET"]),
         Route("/api/v1/coexistence/apply-recommendations", api_coexistence_apply, methods=["POST"]),
@@ -985,16 +976,17 @@ def create_web_app(
         Route("/api/v1/system/diagnostic-bundle", api_system_diagnostic_bundle, methods=["GET"]),
         Route("/api/v1/system/autostart", api_system_autostart, methods=["POST"]),
         Route("/api/v1/system/shutdown", api_system_shutdown, methods=["POST"]),
+        Route("/api/v1/shutdown", api_system_shutdown, methods=["POST"]),
         Mount("/static", StaticFiles(directory=str(static_dir)), name="static"),
     ]
 
     class _MediaSafeGZipMiddleware(GZipMiddleware):
-        """Skips GZip buffering/compression on live video streams & HTTP 206 byte-range downloads."""
+        """Skips GZip buffering/compression on SSE event streams, live video streams & HTTP 206 byte-range downloads."""
 
         async def __call__(self, scope, receive, send):
             if scope.get("type") == "http":
                 p = scope.get("path") or ""
-                if p.startswith("/api/v1/media/raw/") or p == "/api/v1/media/stream":
+                if p.startswith("/api/v1/media/raw/") or p in ("/api/v1/media/stream", "/api/v1/events"):
                     await self.app(scope, receive, send)
                     return
             await super().__call__(scope, receive, send)

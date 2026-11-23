@@ -1,10 +1,10 @@
 {
-  "id": "/",
+  "id": "./",
   "name": "Redroom Media Engine",
   "short_name": "Redroom",
   "description": "Autonomous Media Processing, VobSub/PGS OCR, Multi-Signal Episode Matching & Staging Dashboard",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#090e17",
@@ -12,25 +12,25 @@
   "categories": ["multimedia", "utilities", "productivity"],
   "icons": [
     {
-      "src": "/static/icons/icon-192.png",
+      "src": "./static/icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/static/icons/icon-512.png",
+      "src": "./static/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/static/icons/icon-maskable-192.png",
+      "src": "./static/icons/icon-maskable-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/static/icons/icon-maskable-512.png",
+      "src": "./static/icons/icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

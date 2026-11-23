@@ -1,15 +1,17 @@
 /* @module: redroom.web.static.app
- * @purpose: Redroom v0.1.23-hf.1 Sister-App Web Dashboard & Remote PWA Client (:5180 REST + SSE)
- * @depends-on: index.html, styles.css, shell-parity.js, library-parity.js
+ * @purpose: Redroom v0.2.0 Sister-App Web Dashboard & Remote PWA Client (:5180 REST + SSE)
+ * @depends-on: index.html, styles.css, subpath-base.js, shell-parity.js, library-parity.js
  * @exports: window.RedroomAppBridge
  */
 (() => {
   "use strict";
 
   const MAX_RENDERED_LOGS = 600;
+  const BASE_PREFIX = (typeof window.rrBasePrefix === "function" ? window.rrBasePrefix() : "") || "";
+  const rrUrl = (p) => (typeof window.rrUrl === "function" ? window.rrUrl(p) : p);
 
   const state = {
-    version: "0.1.23-hf.1",
+    version: "0.2.0",
     auth: { authorized: false, is_localhost: false, pin_configured: false, mode: "checking" },
     config: {},
     queue: {
@@ -324,7 +326,7 @@
   // -------------------------------------------------------------------------
   function initPWA() {
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
+      navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
     }
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
@@ -348,6 +350,7 @@
   // Fetch Helper & Auth Gate
   // -------------------------------------------------------------------------
   async function apiFetch(path, options = {}) {
+    const targetUrl = rrUrl(path);
     const opts = {
       credentials: "same-origin",
       headers: {
@@ -356,14 +359,14 @@
       },
       ...options,
     };
-    const resp = await fetch(path, opts);
+    const resp = await fetch(targetUrl, opts);
     let data = {};
     try {
       data = await resp.json();
     } catch (_) {
       data = {};
     }
-    if (resp.status === 401 && path !== "/api/v1/auth/unlock") {
+    if (resp.status === 401 && path !== "/api/v1/auth/unlock" && targetUrl !== rrUrl("/api/v1/auth/unlock")) {
       state.auth = data.auth || { authorized: false, pin_configured: true };
       closeSSE();
       openPinUnlockModal();
@@ -492,7 +495,7 @@
     closeSSE();
     if (!window.EventSource || state.engineStopped) return;
 
-    const es = new EventSource("/api/v1/events");
+    const es = new EventSource(rrUrl("/api/v1/events"));
     state.sse = es;
 
     es.onopen = () => {
@@ -746,14 +749,17 @@
     const libsList = Array.isArray(cfg.media_libraries) ? cfg.media_libraries : [];
     setIfUnfocused("cfg-media-libraries", libsList.join("\n"));
 
+    const hints = cfg.maskedKeyHint || {};
     const tmdbInput = $("set-tmdb-key");
     if (tmdbInput && !tmdbInput.value) {
-      tmdbInput.placeholder = cfg.has_tmdb_key ? "Configured (hidden)" : "Enter TMDB API Key";
+      tmdbInput.placeholder = (cfg.hasTmdbApiKey ?? cfg.has_tmdb_key)
+        ? `Configured (${hints.tmdbApiKey || "hidden"})`
+        : "Enter TMDB API Key";
     }
     const gemInput = $("set-gemini-key");
     if (gemInput && !gemInput.value) {
-      gemInput.placeholder = cfg.has_gemini_key
-        ? "Configured (hidden — paste to replace)"
+      gemInput.placeholder = (cfg.hasGeminiApiKey ?? cfg.has_gemini_key)
+        ? `Configured (${hints.geminiApiKey || "hidden"} — paste to replace)`
         : "Paste Gemini API Key (or set GEMINI_API_KEY in .env)";
     }
 
@@ -2445,10 +2451,11 @@
         ? subs.find((s) => s.filename.toLowerCase() === activeName.toLowerCase()) || null
         : null;
 
-    const rawUrl = info.launch.raw_url || "#";
+    const rawUrl = rrUrl(info.launch.raw_url || "#");
     const subParam = matchedSub ? matchedSub.filename : "off";
-    const m3uUrl = `${info.launch.playlist_m3u_url}&sub=${encodeURIComponent(subParam)}`;
-    const srtUrl = matchedSub ? matchedSub.srt_url : "";
+    const m3uBase = rrUrl(info.launch.playlist_m3u_url || "");
+    const m3uUrl = `${m3uBase}${m3uBase.includes("?") ? "&" : "?"}sub=${encodeURIComponent(subParam)}`;
+    const srtUrl = matchedSub ? rrUrl(matchedSub.srt_url) : "";
 
     // Build dynamic iOS VLC x-callback URL with currently selected subtitle
     const iosParams = new URLSearchParams({ url: rawUrl });
@@ -2575,8 +2582,9 @@
       streamParams.set("transcode", "1");
     }
 
-    const sep = info.launch.stream_base_url.includes("?") ? "&" : "?";
-    const streamUrl = `${info.launch.stream_base_url}${sep}${streamParams.toString()}`;
+    const streamBase = rrUrl(info.launch.stream_base_url || "");
+    const sep = streamBase.includes("?") ? "&" : "?";
+    const streamUrl = `${streamBase}${sep}${streamParams.toString()}`;
 
     video.pause();
     video.replaceChildren();
@@ -2589,8 +2597,9 @@
       tr.label = s.label || s.filename;
       tr.srclang = s.srclang || "en";
       tr.dataset.subFile = s.filename;
-      const vttSep = s.vtt_base_url.includes("?") ? "&" : "?";
-      tr.src = `${s.vtt_base_url}${vttSep}start=${clampedStart.toFixed(2)}`;
+      const vttBase = rrUrl(s.vtt_base_url || "");
+      const vttSep = vttBase.includes("?") ? "&" : "?";
+      tr.src = `${vttBase}${vttSep}start=${clampedStart.toFixed(2)}`;
       if (state.viewer.activeSubFilename && s.filename === state.viewer.activeSubFilename) {
         tr.default = true;
       }
@@ -2791,53 +2800,32 @@
     const video = $("viewer-video");
     if (!info) return;
     const absSec = Math.max(0, Math.floor(state.viewer.startOffset + (video?.currentTime || 0)));
-    try {
-      video?.pause();
-    } catch (_) {}
+    try { video?.pause(); } catch (_) {}
 
     try {
       const { ok, data } = await apiFetch("/api/v1/media/launch-local", {
         method: "POST",
         body: JSON.stringify({
-          item_id: state.viewer.itemId,
-          variant: state.viewer.variant,
-          history_rel: state.viewer.historyRel,
-          sub: state.viewer.activeSubFilename || "",
-          start_seconds: absSec,
+          item_id: state.viewer.itemId, variant: state.viewer.variant,
+          history_rel: state.viewer.historyRel, sub: state.viewer.activeSubFilename || "", start_seconds: absSec,
         }),
       });
       if (ok) {
         const subCnt = (data.subtitles_loaded || []).length;
-        showToast(
-          `Launched in ${data.player}${subCnt ? ` with ${subCnt} auto-imported subtitle file(s)` : ""}`,
-          "ok",
-          3800
-        );
+        showToast(`Launched in ${data.player}${subCnt ? ` with ${subCnt} auto-imported subtitle file(s)` : ""}`, "ok", 3800);
       } else {
         showToast(data.error || "Could not launch local media player", "warn");
       }
-    } catch (err) {
-      showToast(err.message, "err");
-    }
+    } catch (err) { showToast(err.message, "err"); }
   }
 
   function launchOnCurrentDeviceFromViewer() {
     const video = $("viewer-video");
-    try {
-      video?.pause();
-    } catch (_) {}
+    try { video?.pause(); } catch (_) {}
     const plat = detectClientPlatform();
-    if (plat === "android" && state.viewer.activeAndroidUrl) {
-      window.location.href = state.viewer.activeAndroidUrl;
-      return;
-    }
-    if (plat === "ios" && state.viewer.activeIosUrl) {
-      window.location.href = state.viewer.activeIosUrl;
-      return;
-    }
-    if (state.viewer.activeM3uUrl) {
-      window.location.href = state.viewer.activeM3uUrl;
-    }
+    if (plat === "android" && state.viewer.activeAndroidUrl) { window.location.href = state.viewer.activeAndroidUrl; return; }
+    if (plat === "ios" && state.viewer.activeIosUrl) { window.location.href = state.viewer.activeIosUrl; return; }
+    if (state.viewer.activeM3uUrl) window.location.href = state.viewer.activeM3uUrl;
   }
 
   function wireMediaViewerControls() {
