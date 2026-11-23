@@ -1,6 +1,6 @@
 # Project Context: Redroom (`D:\Projects\Personal\Redroom\`)
 
-- **Role:** Media Curation, Enrichment & Streaming Platform (Tier A 5-Folder App, `v0.1.23-hf.1`, SemVer PATCH+1).
+- **Role:** Media Curation, Enrichment & Streaming Platform (Tier A 4-Folder App, `v0.1.23-hf.1`, SemVer PATCH+1).
 - **Dev & Test Workspace:** [`Dev\`](file:///D:/Projects/Personal/Redroom/Dev/) (`redroom/` Code + `tests/` via `APP_ISOLATED_TEST=1`)
 - **Canonical Prod & SDK (Read-Only):** [`D:\Programs\Redroom\`](file:///D:/Programs/Redroom/) | [`Foundation\`](file:///D:/Projects/Personal/Foundation/) (`Dev\lib\` sync only)
 
@@ -12,5 +12,5 @@
 - **Plans & Reports:** [`Dev\docs\plans\`](file:///D:/Projects/Personal/Redroom/Dev/docs/plans/) | [`Dev\docs\reports\`](file:///D:/Projects/Personal/Redroom/Dev/docs/reports/)
 
 ## 3. Governance & Notion ("The Me Hub")
-- **Dev Bible (`00`–`19`):** [`00_CORE_INVARIANTS_AND_GLOSSARY.md`](file:///D:/Projects/Personal/_DevBible/00_CORE_INVARIANTS_AND_GLOSSARY.md) | [`_DevBible\README.md`](file:///D:/Projects/Personal/_DevBible/README.md)
+- **Dev Bible:** [`00_GLOSSARY.md`](file:///D:/Projects/Personal/_DevBible/00_GLOSSARY.md) | [`_DevBible\README.md`](file:///D:/Projects/Personal/_DevBible/README.md)
 - **Notion (`🛠️ Projects`):** `40eb1b97-5a45-81c3-b4bd-c7918277ecd5` (`Project = "Redroom"` in `collection://fbbc2263-d731-43c8-bb99-fc8710db5856`)
