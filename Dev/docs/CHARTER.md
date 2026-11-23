@@ -87,4 +87,4 @@ Think of Redroom as a **photographic darkroom sitting between your disc drive an
 
 ## 7. Amendment Policy
 
-This charter guides all scoping (`/scope`), planning (`/plan`), implementation (`/dev`), and audits (`/audit`). Agents must flag conflicts between a requested feature and this charter rather than silently bypassing it. Updating core principles, non-goals, or hard boundaries requires explicit human approval.
+This charter guides all scoping, planning, implementation, and audits. Agents must flag conflicts between a requested feature and this charter rather than silently bypassing it. Updating core principles, non-goals, or hard boundaries requires explicit human approval.

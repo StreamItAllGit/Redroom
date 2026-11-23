@@ -1,0 +1,48 @@
+name: Bug Report
+description: Report a bug or regression in Redroom (Core Pipeline, Subtitles/OCR, Web UI/PWA, Launcher, Installer, or CLI)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component / Module
+      options:
+        - Container Probing & Matching (TMDB / TheTVDB)
+        - Subtitle Extraction, OCR (Lens / Tesseract) & Local ASR
+        - Compilation Splitting & Multi-Part Handling (ptX)
+        - Promotion, CRC32 Integrity & Sister-App Coexistence
+        - Web UI / PWA & Subpath Reverse Proxy
+        - Daemon Lifecycle, Scheduler & System Tray
+        - Settings (v2), DPAPI Secret Vault & CLI
+        - Launcher & Windows Installer / Release Bundle
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Redroom Version
+      description: Release version or Git commit SHA where you observed the issue.
+      placeholder: "e.g., v0.2.0 (Beta)"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the Bug
+      description: Clear explanation of expected vs. actual behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal steps, CLI flags, or configuration that trigger the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Environment & Error Output
+      description: Windows version, external tool versions (MKVToolNix/FFmpeg/Tesseract), System Doctor output, or redacted log excerpts (strip personal paths, API keys, and webhooks).
+      render: text
