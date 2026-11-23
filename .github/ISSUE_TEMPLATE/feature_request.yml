@@ -1,0 +1,32 @@
+name: Feature Request
+description: Propose a new capability, matching/subtitle enhancement, or operational improvement for Redroom
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: target_area
+    attributes:
+      label: Target Area
+      options:
+        - Probing, Matching & Episode Alignment
+        - Subtitle Extraction, OCR, ASR & MKV Injection
+        - Compilation Splitting & Multi-Part Handling
+        - Promotion, Integrity & Coexistence
+        - Web UI, Media Previewer & Mobile PWA
+        - Suite Integration, CLI, Settings & Installer
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What workflow gap or disc-ingestion friction should Redroom solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Behavior
+      description: Suggested UI controls, CLI flags, API endpoints, or configuration options.
+    validations:
+      required: true

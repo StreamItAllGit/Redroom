@@ -1,0 +1,206 @@
+{
+  "folders": [
+    {
+      "name": "1. Redroom — Dev",
+      "path": "."
+    },
+    {
+      "name": "2. Redroom — Project Root",
+      "path": ".."
+    }
+  ],
+  "settings": {
+    "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
+    "python.analysis.extraPaths": [
+      ".",
+      "./lib"
+    ],
+    "python.testing.unittestEnabled": true,
+    "python.testing.unittestArgs": [
+      "-s",
+      "tests",
+      "-p",
+      "test_*.py"
+    ],
+    "dotnet.defaultSolution": "installer/Redroom.Installer.csproj",
+    "powershell.codeFormatting.preset": "OTBS",
+    "files.eol": "\n",
+    "files.trimTrailingWhitespace": true,
+    "files.insertFinalNewline": true,
+    "files.exclude": {
+      "**/bin": true,
+      "**/obj": true,
+      "**/__pycache__": true,
+      "**/.pytest_cache": true,
+      "**/.mypy_cache": true,
+      "**/.ruff_cache": true,
+      "**/.build_cache": true,
+      "**/.venv": true,
+      "**/[Dd]esktop.ini": true,
+      "**/[Tt]humbs.db": true,
+      "**/ehthumbs.db": true,
+      "**/.DS_Store": true
+    },
+    "search.exclude": {
+      "**/.venv": true,
+      "**/.build_cache": true,
+      "**/bin": true,
+      "**/obj": true,
+      "**/__pycache__": true
+    },
+    "[python]": {
+      "editor.tabSize": 4,
+      "editor.insertSpaces": true
+    },
+    "[csharp]": {
+      "editor.tabSize": 4,
+      "editor.insertSpaces": true
+    },
+    "[json]": {
+      "editor.tabSize": 2,
+      "editor.insertSpaces": true
+    },
+    "[powershell]": {
+      "editor.tabSize": 4,
+      "editor.insertSpaces": true
+    },
+    "[javascript]": {
+      "editor.tabSize": 2,
+      "editor.insertSpaces": true
+    },
+    "[html]": {
+      "editor.tabSize": 2,
+      "editor.insertSpaces": true
+    },
+    "[css]": {
+      "editor.tabSize": 2,
+      "editor.insertSpaces": true
+    }
+  },
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "Test Redroom Python (unittest Isolated)",
+        "type": "shell",
+        "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+        "args": [
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          "tests",
+          "-p",
+          "test_*.py",
+          "-v"
+        ],
+        "options": {
+          "env": {
+            "APP_ISOLATED_TEST": "1",
+            "PYTHONPATH": "${workspaceFolder};${workspaceFolder}/lib"
+          }
+        },
+        "group": {
+          "kind": "test",
+          "isDefault": true
+        }
+      },
+      {
+        "label": "Lint Python (ruff)",
+        "type": "shell",
+        "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+        "args": [
+          "-m",
+          "ruff",
+          "check",
+          "redroom",
+          "tests"
+        ],
+        "group": {
+          "kind": "test",
+          "isDefault": false
+        }
+      },
+      {
+        "label": "Type-Check v0.2.0 Core Modules (mypy)",
+        "type": "shell",
+        "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+        "args": [
+          "-m",
+          "mypy",
+          "--config-file",
+          "pyproject.toml",
+          "redroom/core/hashing.py",
+          "redroom/core/secrets_dpapi.py",
+          "redroom/core/settings_v2.py",
+          "redroom/core/quarantine_store.py",
+          "redroom/web/subpath_proxy.py"
+        ],
+        "group": {
+          "kind": "test",
+          "isDefault": false
+        }
+      },
+      {
+        "label": "Build Redroom Launcher (.NET Release)",
+        "type": "shell",
+        "command": "dotnet",
+        "args": [
+          "build",
+          "launcher/Redroom.Launcher.csproj",
+          "-c",
+          "Release",
+          "-warnaserror"
+        ],
+        "group": {
+          "kind": "build",
+          "isDefault": false
+        },
+        "problemMatcher": "$msCompile"
+      },
+      {
+        "label": "Build Redroom Installer (.NET Release)",
+        "type": "shell",
+        "command": "dotnet",
+        "args": [
+          "build",
+          "installer/Redroom.Installer.csproj",
+          "-c",
+          "Release",
+          "-warnaserror"
+        ],
+        "group": {
+          "kind": "build",
+          "isDefault": true
+        },
+        "problemMatcher": "$msCompile"
+      },
+      {
+        "label": "Package Unsigned 8-File Release Bundle",
+        "type": "shell",
+        "command": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "scripts/build_installer.ps1",
+          "-SkipSigning"
+        ],
+        "group": {
+          "kind": "build",
+          "isDefault": false
+        }
+      }
+    ]
+  },
+  "extensions": {
+    "recommendations": [
+      "ms-python.python",
+      "charliermarsh.ruff",
+      "ms-python.mypy-type-checker",
+      "ms-dotnettools.csdevkit",
+      "ms-vscode.powershell"
+    ]
+  }
+}

@@ -1,0 +1,107 @@
+name: CI Build & Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    env:
+      APP_ISOLATED_TEST: "1"
+      FOUNDATION_SUPPRESS_MODALS: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12+
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Stage pinned Foundation v0.5.5 SDK into Dev/lib
+        shell: pwsh
+        run: |
+          $sdkVer = "0.5.5"
+          if (Test-Path -LiteralPath "Dev/suite.manifest.json") {
+            $manifest = Get-Content -LiteralPath "Dev/suite.manifest.json" -Raw | ConvertFrom-Json
+            if (-not [string]::IsNullOrWhiteSpace([string]$manifest.sdkVersion)) {
+              $sdkVer = ([string]$manifest.sdkVersion).Trim().TrimStart('v', 'V')
+            }
+          }
+
+          $hasDll = Test-Path -LiteralPath "Dev/lib/Foundation.Core.dll"
+          $hasPy = Test-Path -LiteralPath "Dev/lib/foundation_core/__init__.py"
+          if (-not ($hasDll -and $hasPy)) {
+            $zipName = "Foundation-v$sdkVer.zip"
+            $localZip = Join-Path "Dev/.build_cache" $zipName
+            $tmpZip = Join-Path $env:RUNNER_TEMP $zipName
+            $tmpSdk = Join-Path $env:RUNNER_TEMP "FoundationSdk"
+            if (Test-Path -LiteralPath $localZip) {
+              Copy-Item -LiteralPath $localZip -Destination $tmpZip -Force
+            } else {
+              $sdkUrl = "https://github.com/StreamItAllGit/Foundation/releases/download/v$sdkVer/$zipName"
+              Write-Host "Fetching Foundation SDK v$sdkVer from $sdkUrl..."
+              Invoke-WebRequest -Uri $sdkUrl -OutFile $tmpZip -UseBasicParsing
+            }
+
+            if (Test-Path -LiteralPath $tmpSdk) { Remove-Item -LiteralPath $tmpSdk -Recurse -Force }
+            Expand-Archive -Path $tmpZip -DestinationPath $tmpSdk -Force
+            New-Item -ItemType Directory -Path "Dev/lib" -Force | Out-Null
+            Copy-Item (Join-Path $tmpSdk "Foundation.*") "Dev/lib/" -Force
+            foreach ($subName in @("foundation_core", "WebAssets", "tools")) {
+              $subPath = Join-Path $tmpSdk $subName
+              if (Test-Path -LiteralPath $subPath) { Copy-Item $subPath "Dev/lib/" -Recurse -Force }
+            }
+            foreach ($metaName in @("sdk-manifest.json", "LICENSE")) {
+              $metaPath = Join-Path $tmpSdk $metaName
+              if (Test-Path -LiteralPath $metaPath) { Copy-Item $metaPath (Join-Path "Dev/lib" $metaName) -Force }
+            }
+          }
+
+      - name: Install Python dependencies (excluding torch) & linters
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pip install -r Dev/requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pip install ruff mypy
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hasTorch = Select-String -Path "Dev/requirements.txt","Dev/pyproject.toml" -Pattern '(?im)^\s*"?torch\b'
+          if ($hasTorch) {
+            throw "Unexpected torch dependency found in Dev/requirements.txt or Dev/pyproject.toml"
+          }
+
+      - name: Run ruff lint checks
+        run: python -m ruff check Dev/redroom Dev/tests
+
+      - name: Type-check extracted v0.2.0 modules with mypy
+        run: |
+          python -m mypy --config-file Dev/pyproject.toml `
+            Dev/redroom/core/hashing.py `
+            Dev/redroom/core/secrets_dpapi.py `
+            Dev/redroom/core/settings_v2.py `
+            Dev/redroom/core/quarantine_store.py `
+            Dev/redroom/web/subpath_proxy.py
+
+      - name: Run isolated Python unittest suite (APP_ISOLATED_TEST=1)
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = "$PWD\Dev;$PWD\Dev\lib"
+          python -m unittest discover -s Dev/tests -p "test_*.py" -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Launcher and Installer (Release, zero warnings)
+        run: |
+          dotnet build Dev/launcher/Redroom.Launcher.csproj -c Release -warnaserror
+          dotnet build Dev/installer/Redroom.Installer.csproj -c Release -warnaserror
