@@ -1,16 +1,17 @@
-# Project Context: Redroom (`D:\Projects\Personal\Redroom\`)
+# Project Context: Redroom
 
-- **Role:** Media Curation, Enrichment & Streaming Platform (Tier A 4-Folder App, `v0.1.23-hf.1`, SemVer PATCH+1).
-- **Dev & Test Workspace:** [`Dev\`](file:///D:/Projects/Personal/Redroom/Dev/) (`redroom/` Code + `tests/` via `APP_ISOLATED_TEST=1`)
-- **Canonical Prod & SDK (Read-Only):** [`D:\Programs\Redroom\`](file:///D:/Programs/Redroom/) | [`Foundation\`](file:///D:/Projects/Personal/Foundation/) (`Dev\lib\` sync only)
+- **Role:** Autonomous Physical-Media Disc-Rip Ingestion, Subtitle OCR/ASR, Matching & Promotion Appliance (Tier A 4-Folder, `v0.1.23-hf.1` -> `v0.2.0`, `MPL-2.0`).
+- **Dev & Test Workspace:** [Dev/](Dev/) (`redroom/` source + `tests/` via `APP_ISOLATED_TEST=1`)
+- **Production Target & SDK (Read-Only):** `%LOCALAPPDATA%\Programs\StreamItAll\Mother\Redroom\` (legacy `D:\Programs\Redroom\` read-only) | `Foundation` SDK (`Dev/lib/` sync only)
 
 ## 1. Root Documentation Quartet & Lifecycle State
-- **Quartet & State:** [`README.md`](file:///D:/Projects/Personal/Redroom/README.md) | [`FEATURES.md`](file:///D:/Projects/Personal/Redroom/FEATURES.md) | [`ROADMAP.md`](file:///D:/Projects/Personal/Redroom/ROADMAP.md) | [`CHANGELOG.md`](file:///D:/Projects/Personal/Redroom/CHANGELOG.md) | [`active.state`](file:///D:/Projects/Personal/Redroom/active.state)
+- **Quartet & State:** [README.md](README.md) | [FEATURES.md](FEATURES.md) | [ROADMAP.md](ROADMAP.md) | [CHANGELOG.md](CHANGELOG.md) | [active.state](active.state)
 
-## 2. Technical Manuals & Active Engineering (`Dev\docs\`)
-- **Manual Shelf:** [ARCHITECTURE.md](file:///D:/Projects/Personal/Redroom/Dev/docs/ARCHITECTURE.md) | [INTERFACES.md](file:///D:/Projects/Personal/Redroom/Dev/docs/INTERFACES.md) | [USER_GUIDE.md](file:///D:/Projects/Personal/Redroom/Dev/docs/USER_GUIDE.md) | [OPERATIONS.md](file:///D:/Projects/Personal/Redroom/Dev/docs/OPERATIONS.md)
-- **Plans & Reports:** [`Dev\docs\plans\`](file:///D:/Projects/Personal/Redroom/Dev/docs/plans/) | [`Dev\docs\reports\`](file:///D:/Projects/Personal/Redroom/Dev/docs/reports/)
+## 2. Technical Manuals & Active Engineering (`Dev/docs/`)
+- **Project Charter & Boundaries:** [CHARTER.md](Dev/docs/CHARTER.md)
+- **Manual Shelf:** [ARCHITECTURE.md](Dev/docs/ARCHITECTURE.md) | [INTERFACES.md](Dev/docs/INTERFACES.md) | [USER_GUIDE.md](Dev/docs/USER_GUIDE.md) | [OPERATIONS.md](Dev/docs/OPERATIONS.md)
+- **Local Working Docs (Gitignored):** `Dev/docs/plans/` | `Dev/docs/reports/`
 
-## 3. Governance & Notion ("The Me Hub")
-- **Dev Bible:** [`00_GLOSSARY.md`](file:///D:/Projects/Personal/_DevBible/00_GLOSSARY.md) | [`_DevBible\README.md`](file:///D:/Projects/Personal/_DevBible/README.md)
-- **Notion (`🛠️ Projects`):** `40eb1b97-5a45-81c3-b4bd-c7918277ecd5` (`Project = "Redroom"` in `collection://fbbc2263-d731-43c8-bb99-fc8710db5856`)
+## 3. Governance & Manual Sync Pointer
+- **License & Policy:** `MPL-2.0` ([LICENSE](LICENSE)) — clean-room, local-first, opt-in migration only.
+- **Local Hub Pointer:** `<NOTION_PROJECT_PAGE_ID>` (stored locally in gitignored `Dev/data/notion_hub.local.json`; manual master-chat sync only).

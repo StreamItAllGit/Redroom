@@ -4,28 +4,60 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "redroom"
-version = "0.1.23-hf.1"
-description = "Redroom: Local-first autonomous media processing, VobSub/PGS OCR, progressive dialogue matching, Tier 4 forensic sandbox, and CRC32-verified library promotion engine."
-readme = "README.md"
-requires-python = ">=3.11"
-dependencies = [
-    "google-antigravity>=0.1.23",
-    "typer>=0.9.0",
-    "rapidfuzz>=3.0.0",
-    "watchdog>=6.0.0",
-    "faster-whisper>=1.0.0",
-    "requests>=2.31.0",
-    "pydantic>=2.0.0",
-    "starlette>=0.37.0",
-    "uvicorn>=0.29.0",
-    "sse-starlette>=2.0.0",
-    "psutil>=5.9.0",
-    "Pillow>=10.0.0",
-    "torch",
+version = "0.2.0"
+description = "Redroom: Local-first autonomous media processing, VobSub/PGS OCR, progressive dialogue matching, Tier 4 forensic sandbox, and verified library promotion engine."
+license = { text = "MPL-2.0" }
+requires-python = ">=3.12"
+authors = [
+    { name = "StreamItAll" },
 ]
+dependencies = [
+    "typer>=0.12.0",
+    "rapidfuzz>=3.9.0",
+    "watchdog>=6.0.0",
+    "faster-whisper>=1.0.3",
+    "ctranslate2>=4.4.0",
+    "requests>=2.32.3",
+    "pydantic>=2.9.0",
+    "starlette>=0.38.0",
+    "uvicorn>=0.31.0",
+    "sse-starlette>=2.1.0",
+    "psutil>=6.0.0",
+    "Pillow>=10.4.0",
+]
+
+[project.optional-dependencies]
+ai = [
+    "google-antigravity>=0.1.23",
+]
+dev = [
+    "ruff>=0.6.0",
+    "mypy>=1.11.0",
+    "pytest>=8.0.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/StreamItAllGit/Redroom"
+Repository = "https://github.com/StreamItAllGit/Redroom"
+Issues = "https://github.com/StreamItAllGit/Redroom/issues"
 
 [project.scripts]
 redroom = "redroom.ui.cli:app"
 
 [tool.setuptools.packages.find]
 include = ["redroom*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true
+follow_imports = "silent"

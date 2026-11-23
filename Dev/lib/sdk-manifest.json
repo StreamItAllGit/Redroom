@@ -1,50 +1,65 @@
 {
   "schemaVersion": 1,
   "sdkId": "Foundation",
-  "version": "0.4.1-hf.1",
-  "uiVersion": "0.4.1-hf.1",
-  "publishedAtUtc": "2026-11-15T23:34:18Z",
-  "fileCount": 50,
+  "version": "0.5.5",
+  "uiVersion": "0.5.5",
+  "publishedAtUtc": "2026-11-22T11:25:05Z",
+  "fileCount": 60,
   "files": [
     {
+      "relativePath": "Foundation.Automation.deps.json",
+      "sizeBytes": 8651,
+      "sha256": "ca281b6876fd6db6a14e16787d699d2598fcd95c34dd83bce0a661cc35e8aa96"
+    },
+    {
+      "relativePath": "Foundation.Automation.dll",
+      "sizeBytes": 59904,
+      "sha256": "adc84cc16272c1f2c2a3f91d5a856c2b9a4628191ef57f837abc3245a0020e33"
+    },
+    {
+      "relativePath": "Foundation.Automation.xml",
+      "sizeBytes": 1903,
+      "sha256": "db6cc42681ac9128792ac7f8c41903413f6abed198470a1552e9f4049c523ca1"
+    },
+    {
       "relativePath": "Foundation.Core.deps.json",
-      "sizeBytes": 8533,
-      "sha256": "43b547adce3d29e762209da8edbc29f987a58ae27034b825678da3dda3548cac"
+      "sizeBytes": 8523,
+      "sha256": "10bc32e7e2bbaf6ffd4acf52bfd4aae228ca7e660a94040df6e84e03e66f3414"
     },
     {
       "relativePath": "Foundation.Core.dll",
-      "sizeBytes": 101888,
-      "sha256": "a11a1eda5f92a008674e3e534ff6e27d39966ba09bb88452ab667df6d33f422a"
+      "sizeBytes": 182784,
+      "sha256": "d482063c1b9cd127610c10e613e8ffdfc47cca018d0f9cf35efe316ab958e3bf"
     },
     {
       "relativePath": "Foundation.Core.xml",
-      "sizeBytes": 11483,
-      "sha256": "4354af68826e3f2df02bd8e480e806173156f3131b6da9c3abac80673c51a98c"
+      "sizeBytes": 15330,
+      "sha256": "74c7f613d729bdaad8938ee457ceea830db202bb4a58d875f585e437f8647043"
     },
     {
       "relativePath": "Foundation.Installer.deps.json",
-      "sizeBytes": 8243,
-      "sha256": "b1069daf35b1f874393517d48e17ead5c6b0c29e6a5f3101d6e3ed707a201c03"
+      "sizeBytes": 8218,
+      "sha256": "664ccb65131e022738438ee6df7ebbd58e538305a09c08b4fc989aa5a7f460d2"
     },
     {
       "relativePath": "Foundation.Installer.dll",
-      "sizeBytes": 142848,
-      "sha256": "5ce9482f02e57357d366c150ee97737a022ad249c580d1bdaadece2730a325a9"
+      "sizeBytes": 221696,
+      "sha256": "d8def7509b0373c76033ec4b425453993c6e86f13519d712a067e052ba654121"
     },
     {
       "relativePath": "Foundation.Installer.xml",
-      "sizeBytes": 8679,
-      "sha256": "5ce9c0b61ed3e2ca7f392e1e7a876d9ff3aefa3aa6d03ce07c8108a873ce05f7"
+      "sizeBytes": 10943,
+      "sha256": "70e5dc0edf69872a2e5c242776050c91d58b4f2960b59f9e3f07476ef1f97ae6"
     },
     {
       "relativePath": "Foundation.Launcher.deps.json",
-      "sizeBytes": 459,
-      "sha256": "348b2a1d3b82c5afd498ea864f2b2a919181e0873cd3ef445576fb28f3fb40dc"
+      "sizeBytes": 449,
+      "sha256": "e4c3543920fbad7373c8ce606b6e5e27672606ed66dee364e9f9370bb98c296b"
     },
     {
       "relativePath": "Foundation.Launcher.dll",
-      "sizeBytes": 9216,
-      "sha256": "1e559476edd5076416e8d82e05c0cc5fce1c46eddc73285c34f638b4fc155d7e"
+      "sizeBytes": 13824,
+      "sha256": "32ccc2c0af89563e2715d0df31e2e0022b46e3996e626d32085ad3a49e7c1fb1"
     },
     {
       "relativePath": "Foundation.Launcher.xml",
@@ -53,13 +68,13 @@
     },
     {
       "relativePath": "Foundation.Retro.deps.json",
-      "sizeBytes": 8950,
-      "sha256": "4bb53a3aae00adc67fe3771cdccd6face07810a39a76f4aa97603e62e8203503"
+      "sizeBytes": 8925,
+      "sha256": "becabff83885c5a652e7d95b8456ccb87190cb1063169ffdd5a28e263786e3d7"
     },
     {
       "relativePath": "Foundation.Retro.dll",
       "sizeBytes": 137216,
-      "sha256": "b11cd2e3c0f6b58a6a0122ea1393ae446e8e40741d7a037fecede9980b58082d"
+      "sha256": "d6b2d7c2a8081342db8eb00620bdb6d430d8f502a0fabaeac6b58ed2c34e9086"
     },
     {
       "relativePath": "Foundation.Retro.xml",
@@ -68,13 +83,13 @@
     },
     {
       "relativePath": "Foundation.Server.deps.json",
-      "sizeBytes": 8953,
-      "sha256": "f0e68694a3e7b8b03f06201b990702ed3fe85dccc1692ab0cca44f5bfa65cb06"
+      "sizeBytes": 8928,
+      "sha256": "ebdf355683b2a95250e4dada21f38c09049a1227bd7ba6d387789e767d2f0950"
     },
     {
       "relativePath": "Foundation.Server.dll",
       "sizeBytes": 21504,
-      "sha256": "972fe16f37f23ced98702f8ebb0c549e563137891913d1d4d242893026a375e7"
+      "sha256": "5a0d172a5d8fea73aad0fe6413528e122189ad34659e5825416b4ae77409a6ec"
     },
     {
       "relativePath": "Foundation.Server.xml",
@@ -83,13 +98,13 @@
     },
     {
       "relativePath": "Foundation.Sidecars.deps.json",
-      "sizeBytes": 9421,
-      "sha256": "acb91ada171e8e5b46d8cfdebbb93349d3b22fbe7145c30e7febc92b336d0707"
+      "sizeBytes": 9376,
+      "sha256": "a5385009383f3608833ba2725952e4722fd94a72234e00f7a03175e9427630bf"
     },
     {
       "relativePath": "Foundation.Sidecars.dll",
       "sizeBytes": 59392,
-      "sha256": "bcb88dd61bfd6565147d72ae958604fcf08f054686d8a88a3e8c0be4885997a7"
+      "sha256": "434f562824f29378e84a5deff774926f7c21b176baf2fc08cbb2a938b470880d"
     },
     {
       "relativePath": "Foundation.Sidecars.xml",
@@ -98,13 +113,13 @@
     },
     {
       "relativePath": "Foundation.UI.deps.json",
-      "sizeBytes": 8222,
-      "sha256": "a9c01e1e06d47dbd63b79eabd3f6c2ffdb27a9c700060ebd35a451e304422702"
+      "sizeBytes": 8197,
+      "sha256": "d2c2e81d95a1fee995c9259a033269691d3eeccf6a3535daf8980564c3e6c2bf"
     },
     {
       "relativePath": "Foundation.UI.dll",
       "sizeBytes": 17920,
-      "sha256": "d7e6b1f988cf88deca627889da0d73bbedd06d6a06177bc8c0593a56e7d7cb99"
+      "sha256": "3df154830a96f920d5138175f1fd1f0bc130287375b21d86d1555bccc58eb213"
     },
     {
       "relativePath": "Foundation.UI.xml",
@@ -113,43 +128,58 @@
     },
     {
       "relativePath": "foundation_core/__init__.py",
-      "sizeBytes": 1316,
-      "sha256": "e93206556d1754e846d7d7258f9c74617c1647bd1c47c63bdbcd1d90b545bfb7"
+      "sizeBytes": 4310,
+      "sha256": "0d5b94289f839509dc9b2a16dc5cbe1da69a5165725b1c99d6cebfb7d4f3bd23"
+    },
+    {
+      "relativePath": "foundation_core/automation.py",
+      "sizeBytes": 14383,
+      "sha256": "594cdd182d46261fef45247ff59ea1b3f2b0c5791f9220341468c2913b811538"
     },
     {
       "relativePath": "foundation_core/cli.py",
-      "sizeBytes": 2324,
-      "sha256": "3158a3288a9a0935611feff9bb07c047413d01ca09ef22471444b90ca0b670e4"
+      "sizeBytes": 3093,
+      "sha256": "ef87409a306ca5fb22271215c7acd48f89b4d47bb3d00374151e963b9467ef2b"
     },
     {
       "relativePath": "foundation_core/crash_dumper.py",
-      "sizeBytes": 2881,
-      "sha256": "753c5d2260592d147f24ee0aa08e2e19214173471a435f4491660e8b45f074e3"
+      "sizeBytes": 8413,
+      "sha256": "34ee4a982efeffb9de52ea301eb7a080825bce587166c7fa03d4f291a8d33962"
     },
     {
       "relativePath": "foundation_core/db.py",
-      "sizeBytes": 3251,
-      "sha256": "c75d2464a75b905f1fe0884db81a1752b4afb4cf07161b77291c8a75f31c3bea"
+      "sizeBytes": 8108,
+      "sha256": "bb8d9fa3bd3fda53b0182da043d1bc3a22b4c36d8d9ccf9d7dceb058c09ae321"
     },
     {
       "relativePath": "foundation_core/locks.py",
-      "sizeBytes": 2504,
-      "sha256": "a1df476dfdf8bef498002b62a9c21ea161ab4299f11947b9f8d730718483b7e3"
+      "sizeBytes": 10009,
+      "sha256": "4c1e81e0498140c837643b4962ee56c6661d2e15ba9b0a943188ca2b7c456441"
     },
     {
       "relativePath": "foundation_core/logging.py",
-      "sizeBytes": 2464,
-      "sha256": "c21e3b763ebd15942083bd9d4a488089045da1d49f257dddac90be8e46d39f58"
+      "sizeBytes": 4496,
+      "sha256": "3564b8d1878a4a507aa2a8f1356077eee7521ffd9e6fbcf8c564fc71d07eb7c3"
+    },
+    {
+      "relativePath": "foundation_core/pseudo_registry.py",
+      "sizeBytes": 16160,
+      "sha256": "f323932a502c5ea1f3ef3385cdd976d67503dab276c5d6ff0491fac7dce0338d"
     },
     {
       "relativePath": "foundation_core/pyproject.toml",
-      "sizeBytes": 370,
-      "sha256": "18606f5efc29612910e6faa35a9526876224bdcf1d0c6b48a6e6d0c5cac014f1"
+      "sizeBytes": 429,
+      "sha256": "b192de482b7ffadbdd2f973f60124c5a9455547e8fcf8cec040a8c87f3317b4c"
+    },
+    {
+      "relativePath": "foundation_core/sandbox_seam.py",
+      "sizeBytes": 20410,
+      "sha256": "a7ce7f99795e89531495191c48296ee23f9f4bb967949454022e215679a4c739"
     },
     {
       "relativePath": "foundation_core/settings.py",
-      "sizeBytes": 3028,
-      "sha256": "f5978813f0529e785777cd436cc10b11d48f6444eb5d4befd8d536075ca9d0de"
+      "sizeBytes": 12895,
+      "sha256": "554cb74f267c0062dcd5c5daa7c3caf9c41c281ee99924f0197cc4b69c0bfcfc"
     },
     {
       "relativePath": "LICENSE",
@@ -158,8 +188,18 @@
     },
     {
       "relativePath": "tools/build_release_universal.py",
-      "sizeBytes": 4665,
-      "sha256": "cc3f34d6cd41ecce48784bed782d0a11162f5b34a67ffc17675944acaa83bf6d"
+      "sizeBytes": 10887,
+      "sha256": "7a5b990b57d344782cda47a076204dd135ba7a287738b920a76a6fdcf95ab6ed"
+    },
+    {
+      "relativePath": "tools/exebox_stream.py",
+      "sizeBytes": 4298,
+      "sha256": "8721959ce532b9133b21678a807533ab31be1481faa3504d92fb0ddfe41e1db2"
+    },
+    {
+      "relativePath": "tools/ExeboxStreamHelpers.ps1",
+      "sizeBytes": 5447,
+      "sha256": "cd2ce6f23c5ca7ebe87015d9d4376da31e175c716ddc5e567855e64546d1f0b8"
     },
     {
       "relativePath": "tools/notion_task_helper.py",
@@ -167,9 +207,19 @@
       "sha256": "99826854236e944992a2c48107de771df3d2837e9913a7ed46aaaf8fd732febb"
     },
     {
+      "relativePath": "tools/run_sandbox_e2e.py",
+      "sizeBytes": 20927,
+      "sha256": "c2607bda270bb8cc6826c48362d11c47829706f258781eade9ed6f583870edca"
+    },
+    {
+      "relativePath": "tools/sandbox_ctl.py",
+      "sizeBytes": 21521,
+      "sha256": "09447f928b4cbc70ba78a4349be6a4cd17a4a476a81e4a302f5d5f4d804e9b4b"
+    },
+    {
       "relativePath": "tools/sync_foundation_sdk.py",
-      "sizeBytes": 10561,
-      "sha256": "47c0f650835fde0de4d611c5de9159959e4cd867a5eaa7efd0ae426ed657a28c"
+      "sizeBytes": 10151,
+      "sha256": "1c97a196acce78c916995a5bff8a00527c1be3906341bb4b76549e7ff31f8dd6"
     },
     {
       "relativePath": "WebAssets/components/CoexistenceWarningBanner.tsx",
@@ -253,8 +303,8 @@
     },
     {
       "relativePath": "WebAssets/package.json",
-      "sizeBytes": 461,
-      "sha256": "f590e700487e7bf2d17bb60fe9fa09e30e60185f088b43827919be6c4651685d"
+      "sizeBytes": 460,
+      "sha256": "a644760eac3e5e2796f4a0a6974536cdbbe6b2899e4a74d497aa25c78f7565cf"
     }
   ]
 }

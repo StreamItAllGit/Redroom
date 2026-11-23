@@ -1,11 +1,11 @@
 # ==============================================================================
-# 1. Tier A 5-Folder Outer Container Exclusions (Local / Packaged / Ephemeral)
+# 1. Tier A 4-Folder Outer Container Exclusions (Local / Packaged / Ephemeral)
 # ==============================================================================
 /Archive/
 /Builds/
-/Installers/
 /Releases/
 Dev/docs/*/
+/Dev/.build_cache/
 /Dev/lib/*.dll
 /Dev/lib/*.pdb
 /Dev/lib/*.xml
@@ -51,8 +51,8 @@ __pycache__/
 *.sln
 !Dev/src/**/*.csproj
 !Dev/tests/**/*.csproj
-!Dev/Launcher/**/*.csproj
-!Dev/Installer/**/*.csproj
+!Dev/[Ll]auncher/**/*.csproj
+!Dev/[Ii]nstaller/**/*.csproj
 !Dev/*.sln
 
 # ==============================================================================
