@@ -18,6 +18,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 
 from redroom.core.config import CREATE_NO_WINDOW, RedroomConfig
 from redroom.core.prober import MediaProbeResult, Prober
+from redroom.web.subpath_proxy import build_prefixed_api_url, resolve_proxy_origin_and_prefix
 
 _SRT_TIMECODE_RE = re.compile(
     r"^\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})(.*)$"
@@ -463,11 +464,8 @@ def build_media_info_payload(
     subs = discover_sidecar_subtitles(target_mkv)
     st_tok = create_media_stream_token(signing_secret, target_mkv.parent)
 
-    # Construct base origin matching whichever URL the current device used (localhost, LAN IP, or Tailscale HTTPS!)
-    fwd_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip()
-    scheme = fwd_proto or request.url.scheme or "http"
-    host_hdr = (request.headers.get("x-forwarded-host") or request.headers.get("host") or f"127.0.0.1:{config.web_port}").split(",")[0].strip()
-    origin = f"{scheme}://{host_hdr}"
+    # Construct base origin + sanitized reverse-proxy prefix (localhost, LAN IP, Tailscale HTTPS, or /app/redroom)
+    scheme, origin, proxy_prefix = resolve_proxy_origin_and_prefix(request, fallback_port=config.web_port)
 
     chosen_variant = next((v["key"] for v in variants if v["path"] == target_mkv), variant or "0")
     q_target: Dict[str, str] = {}
@@ -479,9 +477,9 @@ def build_media_info_payload(
 
     base_qs = urllib.parse.urlencode({**q_target, "st": st_tok})
     safe_fn = urllib.parse.quote(target_mkv.name)
-    raw_url = f"{origin}/api/v1/media/raw/{safe_fn}?{base_qs}"
-    stream_base_url = f"{origin}/api/v1/media/stream?{base_qs}"
-    playlist_m3u_url = f"{origin}/api/v1/media/playlist.m3u?{base_qs}"
+    raw_url = build_prefixed_api_url(origin, proxy_prefix, f"/api/v1/media/raw/{safe_fn}", base_qs)
+    stream_base_url = build_prefixed_api_url(origin, proxy_prefix, "/api/v1/media/stream", base_qs)
+    playlist_m3u_url = build_prefixed_api_url(origin, proxy_prefix, "/api/v1/media/playlist.m3u", base_qs)
 
     sub_entries: List[Dict[str, Any]] = []
     for s in subs:
@@ -493,8 +491,8 @@ def build_media_info_payload(
             "label": s["label"],
             "srclang": s["srclang"],
             "default": s["default"],
-            "vtt_base_url": f"{origin}/api/v1/media/subtitles?{sub_qs_vtt}",
-            "srt_url": f"{origin}/api/v1/media/subtitles?{sub_qs_srt}",
+            "vtt_base_url": build_prefixed_api_url(origin, proxy_prefix, "/api/v1/media/subtitles", sub_qs_vtt),
+            "srt_url": build_prefixed_api_url(origin, proxy_prefix, "/api/v1/media/subtitles", sub_qs_srt),
         })
 
     primary_srt_url = sub_entries[0]["srt_url"] if sub_entries else ""

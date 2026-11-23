@@ -1,12 +1,13 @@
 /* @module: redroom.web.static.library-parity
  * @purpose: Tab 3 Unified Library Explorer (Drive Root filter, Flat/Grouped view, Rung/Subtitle badges, @container cards) & Sister-App Coexistence Banner parity
- * @depends-on: app.js
+ * @depends-on: subpath-base.js, app.js
  * @exports: window.RedroomLibraryParity
  */
 (function () {
   "use strict";
 
   const $ = (id) => document.getElementById(id);
+  const rrUrl = (p) => (typeof window.rrUrl === "function" ? window.rrUrl(p) : p);
   const expandedGroups = new Set();
   const getBridge = () => window.RedroomAppBridge || {};
 
@@ -63,7 +64,7 @@
         sort: state.libSortCol || "date", dir: state.libSortAsc ? "asc" : "desc",
       });
       if (refresh) params.set("refresh", "1");
-      const { ok, data } = await apiFetch(`/api/v1/library?${params.toString()}`);
+      const { ok, data } = await apiFetch(rrUrl(`/api/v1/library?${params.toString()}`));
       if (ok && Array.isArray(data.items)) {
         state.history = data.items;
         state.libPage = Number(data.page || targetPage);
@@ -227,12 +228,12 @@
         actRow.appendChild(b);
       };
       mkAct("Normalize ptX", "rr-btn rr-btn-ghost rr-btn-sm", async () => {
-        const { ok } = await bridge.apiFetch("/api/v1/media/multipart/normalize", { method: "POST", body: JSON.stringify({ directory: it.folder }) });
+        const { ok } = await bridge.apiFetch(rrUrl("/api/v1/media/multipart/normalize"), { method: "POST", body: JSON.stringify({ directory: it.folder }) });
         if (ok) { bridge.showToast?.("Normalized multi-part filenames", "ok"); loadHistory(bridge.state?.libPage || 1, true); }
       });
       mkAct("Merge Parts", "rr-btn rr-btn-secondary rr-btn-sm", async () => {
         const siblings = (bridge.state?.history || []).filter((x) => x.folder === it.folder && (x.part_num || x.partNum)).map((x) => x.path);
-        const { ok } = await bridge.apiFetch("/api/v1/media/multipart/merge", { method: "POST", body: JSON.stringify({ part_paths: siblings.length ? siblings : [it.path] }) });
+        const { ok } = await bridge.apiFetch(rrUrl("/api/v1/media/multipart/merge"), { method: "POST", body: JSON.stringify({ part_paths: siblings.length ? siblings : [it.path] }) });
         if (ok) { bridge.showToast?.("Merged multi-part group", "ok"); loadHistory(bridge.state?.libPage || 1, true); }
       });
     }
@@ -322,7 +323,7 @@
     const msgEl = $("rr-coexistence-banner-msg");
     if (!banner || !apiFetch) return;
     try {
-      const { ok, data } = await apiFetch("/api/v1/coexistence/status");
+      const { ok, data } = await apiFetch(rrUrl("/api/v1/coexistence/status"));
       if (!ok || !data) return;
       banner.hidden = false;
 

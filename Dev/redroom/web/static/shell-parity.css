@@ -1,5 +1,5 @@
 /* @module: redroom.web.static.shell-parity.css
- * @purpose: ShadowLibrary (Standard 09 / Standard 17) locked 100dvh shell, docked terminal, mobile nav, tooltips, and library parity styles
+ * @purpose: Sister-app suite locked 100dvh shell, docked terminal, mobile nav, tooltips, and library parity styles
  * @depends-on: styles.css
  * @exports: .rr-content-column, .rr-bottom-nav, .rr-styled-tooltip, .rr-drives-header, .rr-coex-peers-row
  */
@@ -217,7 +217,7 @@ html, body {
 }
 .rr-term-body.is-nowrap .rr-log-line { white-space: pre; overflow-x: auto; }
 
-/* 5. Standard 09 §5.6 2-Line Styled Tooltip (GAP-06) */
+/* 5. 2-Line Styled Tooltip Surface (GAP-06) */
 .rr-styled-tooltip {
   position: fixed;
   z-index: 9999;

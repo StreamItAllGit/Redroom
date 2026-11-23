@@ -14,10 +14,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+import psutil
+
 from redroom import __version__
 from redroom.core.config import VALID_TASK_PRIORITIES, RedroomConfig
 from redroom.web.telemetry import get_system_metrics, get_tool_health
-import psutil
 
 
 class ParityServiceManager:
@@ -199,7 +200,10 @@ class ParityServiceManager:
 
     @staticmethod
     def export_config_bundle(config_dict: Dict[str, Any], fmt: str = "json") -> str:
-        excluded = {"forensic_tools", "ai_runtime", "pin_configured", "has_tmdb_key", "has_gemini_key"}
+        excluded = {
+            "forensic_tools", "ai_runtime", "pin_configured", "has_tmdb_key", "has_gemini_key",
+            "hasTmdbApiKey", "hasOpenSubtitlesApiKey", "hasGeminiApiKey", "hasAdminPin", "hasApiToken", "maskedKeyHint",
+        }
         exportable = {k: v for k, v in config_dict.items() if k not in excluded}
         if fmt.strip().lower() in ("yaml", "yml"):
             return "\n".join([f"# Redroom v{__version__} Configuration Export"] + [f"{k}: {json.dumps(v)}" for k, v in exportable.items()]) + "\n"
@@ -539,13 +543,9 @@ class ParityServiceManager:
         backups_dir = self._backups_dir()
         seven_zip = shutil.which("7z") or (r"C:\Program Files\7-Zip\7z.exe" if Path(r"C:\Program Files\7-Zip\7z.exe").exists() else None)
         candidates = [
-            Path(self.config.config_file),
-            Path(self.config.cache_dir) / "promoted_integrity.json",
-            Path(self.config.cache_dir) / "integrity_ledger.json",
-            Path(self.config.cache_dir) / "tmdb_cache.json",
-            self._notifications_file(),
-            self._snapshots_file(),
-            self._schedules_file(),
+            Path(self.config.config_file), Path(self.config.cache_dir) / "promoted_integrity.json",
+            Path(self.config.cache_dir) / "integrity_ledger.json", Path(self.config.cache_dir) / "tmdb_cache.json",
+            self._notifications_file(), self._snapshots_file(), self._schedules_file(),
         ]
         existing_files = [p for p in candidates if p.exists() and p.is_file()]
         if seven_zip:
@@ -571,16 +571,14 @@ class ParityServiceManager:
         out_zip = Path(self.config.scratch_dir) / f"redroom-diagnostics-v{__version__}-{ts}.zip"
         out_zip.parent.mkdir(parents=True, exist_ok=True)
         doctor = self.run_system_doctor()
-        sanitized_cfg = {k: ("***REDACTED***" if k in ("tmdb_api_key", "gemini_api_key", "api_token", "admin_pin_hash") else v) for k, v in config_serialized.items()}
+        secret_keys = {"tmdb_api_key", "open_subtitles_api_key", "gemini_api_key", "api_token", "admin_pin_hash"}
+        sanitized_cfg = {k: ("***REDACTED***" if k in secret_keys else v) for k, v in config_serialized.items()}
         log_lines = [f"[{e.get('ts', '')}] [{e.get('level', 'INFO')}] {e.get('text', '')}" for e in recent_logs]
         with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("config.sanitized.json", json.dumps(sanitized_cfg, indent=2))
             zf.writestr("system_doctor.json", json.dumps(doctor, indent=2))
             zf.writestr("recent_logs.txt", "\n".join(log_lines))
         return out_zip
-
-    # ── Rotatable Soft-Delete Quarantine (.staging metadata & SRT preservation) ──
-
     def snapshot_staging_to_quarantine(self, staging_dir: Path) -> Optional[Path]:
         if not staging_dir.exists() or not any(staging_dir.iterdir()):
             return None

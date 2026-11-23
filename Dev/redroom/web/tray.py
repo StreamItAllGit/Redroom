@@ -118,22 +118,31 @@ def _truncate_tip(text: str, limit: int = 127) -> str:
 
 
 def is_managed_by_mother() -> bool:
-    """Returns True when Redroom is managed by Mother Supervisor (env var or active Win32 named mutex)."""
-    env_val = (os.environ.get("REDROOM_MANAGED_BY_MOTHER") or os.environ.get("MANAGED_BY_MOTHER") or "").strip().lower()
-    if env_val in ("1", "true", "yes", "on"):
-        return True
+    """Returns True when Redroom is supervised by Mother Suite (env vars or active Win32 named mutex)."""
+    for env_key in (
+        "REDROOM_MANAGED_BY_MOTHER",
+        "MANAGED_BY_MOTHER",
+        "MANAGED_BY_SUITE",
+        "REDROOM_MANAGED_BY_SUITE",
+        "MOTHER_MANAGED",
+        "MOTHER_SUPERVISED",
+    ):
+        if (os.environ.get(env_key) or "").strip().lower() in ("1", "true", "yes", "on"):
+            return True
     if os.name == "nt":
         try:
             kernel32 = ctypes.windll.kernel32
-            SYNCHRONIZE = 0x00100000
             for mtx_name in MOTHER_SUPERVISOR_MUTEX_NAMES:
-                h = kernel32.OpenMutexW(SYNCHRONIZE, False, mtx_name)
+                h = kernel32.OpenMutexW(0x00100000, False, mtx_name)
                 if h:
                     kernel32.CloseHandle(h)
                     return True
         except Exception:
             pass
     return False
+
+
+is_managed_by_suite = is_managed_by_mother
 
 
 def _clamp_byte(val: float) -> int:
@@ -210,39 +219,22 @@ def _sample_redroom_icon_rgba(nx: float, ny: float, mode: str) -> Tuple[int, int
 
 def _build_ico_bytes(mode: str, sizes: Tuple[int, ...] = (16, 32)) -> bytes:
     frames = []
-    for size in sizes:
-        scale = 512.0 / float(size)
-        xor_buf = bytearray(size * size * 4)
-        and_stride = ((size + 31) // 32) * 4
-        and_buf = bytearray(and_stride * size)
-        for py in range(size):
-            dib_row = (size - 1) - py
-            row_offset = dib_row * size * 4
-            and_row_offset = dib_row * and_stride
-            for px in range(size):
-                sr, sg, sb, sa = _sample_redroom_icon_rgba((px + 0.5) * scale, (py + 0.5) * scale, mode)
+    for sz in sizes:
+        sc = 512.0 / float(sz)
+        xor_buf = bytearray(sz * sz * 4)
+        and_stride = ((sz + 31) // 32) * 4
+        and_buf = bytearray(and_stride * sz)
+        for py in range(sz):
+            dib_row = (sz - 1) - py
+            row_off, and_off = dib_row * sz * 4, dib_row * and_stride
+            for px in range(sz):
+                sr, sg, sb, sa = _sample_redroom_icon_rgba((px + 0.5) * sc, (py + 0.5) * sc, mode)
                 if sa == 0:
-                    and_buf[and_row_offset + (px >> 3)] |= 0x80 >> (px & 7)
-                idx = row_offset + px * 4
-                xor_buf[idx] = sb
-                xor_buf[idx + 1] = sg
-                xor_buf[idx + 2] = sr
-                xor_buf[idx + 3] = sa
-        bmi = struct.pack(
-            "<IIIHHIIIIII",
-            40,
-            size,
-            size * 2,
-            1,
-            32,
-            0,
-            len(xor_buf) + len(and_buf),
-            0,
-            0,
-            0,
-            0,
-        )
-        frames.append((size, bmi + bytes(xor_buf) + bytes(and_buf)))
+                    and_buf[and_off + (px >> 3)] |= 0x80 >> (px & 7)
+                idx = row_off + px * 4
+                xor_buf[idx : idx + 4] = bytes((sb, sg, sr, sa))
+        bmi = struct.pack("<IIIHHIIIIII", 40, sz, sz * 2, 1, 32, 0, len(xor_buf) + len(and_buf), 0, 0, 0, 0)
+        frames.append((sz, bmi + bytes(xor_buf) + bytes(and_buf)))
 
     header = struct.pack("<HHH", 0, 1, len(frames))
     dir_entries = []
@@ -296,12 +288,8 @@ class RedroomSystemTray:
     ) -> None:
         self.port = int(port)
         self.uid = int(uid if uid is not None else self.port)
-        self.on_open_app = on_open_app
-        self.is_watcher_active = is_watcher_active
-        self.on_toggle_watcher = on_toggle_watcher
-        self.on_clean_temp = on_clean_temp
-        self.get_log_dir = get_log_dir
-        self.on_shutdown = on_shutdown
+        self.on_open_app, self.is_watcher_active, self.on_toggle_watcher = on_open_app, is_watcher_active, on_toggle_watcher
+        self.on_clean_temp, self.get_log_dir, self.on_shutdown = on_clean_temp, get_log_dir, on_shutdown
         self.get_live_status = get_live_status
         self.poll_interval_seconds = max(0.5, float(poll_interval_seconds))
 
@@ -551,15 +539,10 @@ class RedroomSystemTray:
         hinst = kernel32.GetModuleHandleW(None)
         cls_name = f"RedroomTrayWnd_{os.getpid()}_{id(self)}"
 
-        wc = WNDCLASSW()
-        wc.lpfnWndProc = self._wndproc_ref
-        wc.hInstance = hinst
-        wc.lpszClassName = cls_name
+        wc = WNDCLASSW(lpfnWndProc=self._wndproc_ref, hInstance=hinst, lpszClassName=cls_name)
         user32.RegisterClassW(ctypes.byref(wc))
 
-        hwnd = user32.CreateWindowExW(
-            0, cls_name, "Redroom Engine Tray", 0, 0, 0, 0, 0, None, None, hinst, None
-        )
+        hwnd = user32.CreateWindowExW(0, cls_name, "Redroom Engine Tray", 0, 0, 0, 0, 0, None, None, hinst, None)
         if not hwnd:
             self._running = False
             self._ready_event.set()

@@ -3,18 +3,20 @@
  * @depends-on: index.html, manifest.webmanifest
  * @exports: ServiceWorkerGlobalScope
  */
-const CACHE_NAME = "redroom-shell-v0.1.23-hf.1";
+const CACHE_NAME = "redroom-shell-v0.2.0";
 const SHELL_ASSETS = [
-  "/",
-  "/static/styles.css",
-  "/static/shell-parity.css",
-  "/static/app.js",
-  "/static/shell-parity.js",
-  "/static/library-parity.js",
-  "/static/icons/logo-96.png",
-  "/static/icons/icon-192.png",
-  "/static/icons/icon-512.png",
-  "/manifest.webmanifest"
+  "./",
+  "./favicon.ico",
+  "./static/styles.css",
+  "./static/shell-parity.css",
+  "./static/subpath-base.js",
+  "./static/app.js",
+  "./static/shell-parity.js",
+  "./static/library-parity.js",
+  "./static/icons/logo-96.png",
+  "./static/icons/icon-192.png",
+  "./static/icons/icon-512.png",
+  "./manifest.webmanifest"
 ];
 
 self.addEventListener("install", (event) => {
@@ -37,7 +39,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/")) return;
+  if (/\/api\//.test(url.pathname)) return;
 
   event.respondWith(
     fetch(req)
@@ -48,6 +50,6 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match("/")))
+      .catch(() => caches.match(req).then((cached) => cached || caches.match("./")))
   );
 });

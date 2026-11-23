@@ -9,30 +9,21 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 from redroom import __version__
 from redroom.core.antigravity_bridge import AntigravityBridge, clean_ai_episode_title
-from redroom.core.config import CONFIG, RedroomConfig, safe_unlink, sanitize_filename
+from redroom.core.config import RedroomConfig, safe_unlink, sanitize_filename
 from redroom.core.integrity import IntegrityLedger, verify_mkv_ebml_header
 from redroom.core.matcher import ConfidenceBreakdown, MatchResult
 from redroom.core.pipeline import MediaPipeline, StagedItem
 from redroom.core.watcher import MediaWatcher
 from redroom.web.parity import ParityServiceManager
 
-_ROLE_DISPLAY_ORDER = (
-    "Master.srt",
-    "Regular.srt",
-    "Auto.srt",
-    "Translation.srt",
-    "Forced.srt",
-    "Commentary.srt",
-    "JPN.srt",
-    "Extra.srt",
-)
+_ROLE_DISPLAY_ORDER = ("Master.srt", "Regular.srt", "Auto.srt", "Translation.srt", "Forced.srt", "Commentary.srt", "JPN.srt", "Extra.srt")
 
 
 def format_subtitle_suite_badge(subtitles_generated: Optional[List[str]]) -> str:
@@ -624,7 +615,6 @@ class RedroomWebOrchestrator:
                 "folder_solver_running": self.folder_solver_running,
                 "watcher_active": self.watcher_active,
                 "active_activity": self._build_active_activity_locked(),
-                "tracks": {k: v.to_dict() for k, v in self._progress_tracks.items()},
             }
         self.sse.publish("progress", payload)
 
@@ -1016,8 +1006,11 @@ class RedroomWebOrchestrator:
         self.sse.publish("queue_update", self.serialize_queue())
 
     def serialize_config(self) -> Dict[str, Any]:
+        from redroom.web.auth import build_secret_status_payload
+
         c = self.config
         ai_rt = self.antigravity.get_runtime_status()
+        secret_meta = build_secret_status_payload(c, ai_rt)
         return {
             "source_dir": str(c.source_dir),
             "processed_dir": str(c.processed_dir),
@@ -1059,9 +1052,7 @@ class RedroomWebOrchestrator:
             "web_port": int(getattr(c, "web_port", 5180) or 5180),
             "trust_localhost": bool(getattr(c, "trust_localhost", True)),
             "trust_tailscale_headers": bool(getattr(c, "trust_tailscale_headers", True)),
-            "pin_configured": bool((getattr(c, "admin_pin_hash", "") or "").strip()),
-            "has_tmdb_key": bool((c.tmdb_api_key or "").strip()),
-            "has_gemini_key": bool(ai_rt.get("has_gemini_key")),
+            **secret_meta,
             "antigravity_cli_path": str(getattr(c, "antigravity_cli_path", "") or ""),
             "ai_local_openai_url": str(getattr(c, "ai_local_openai_url", "") or ""),
             "ai_local_model_name": str(getattr(c, "ai_local_model_name", "gemma3") or "gemma3"),
@@ -1193,15 +1184,19 @@ class RedroomWebOrchestrator:
                 d_val = str(patch_data["ui_density"]).strip().lower()
                 if d_val in ("compact", "comfortable", "touch"):
                     self.config.ui_density = d_val
-            if "tmdb_api_key" in patch_data and str(patch_data["tmdb_api_key"]).strip():
-                self.config.tmdb_api_key = str(patch_data["tmdb_api_key"]).strip()
+            tmdb_in = patch_data.get("tmdb_api_key") or patch_data.get("tmdbApiKey")
+            if tmdb_in and str(tmdb_in).strip():
+                self.config.tmdb_api_key = str(tmdb_in).strip()
                 self.pipeline.tmdb.api_key = self.config.tmdb_api_key
-            if patch_data.get("clear_gemini_api_key"):
+            osub_in = patch_data.get("open_subtitles_api_key") if "open_subtitles_api_key" in patch_data else patch_data.get("openSubtitlesApiKey")
+            if osub_in is not None and str(osub_in).strip():
+                self.config.open_subtitles_api_key = str(osub_in).strip()
+            if patch_data.get("clear_gemini_api_key") or patch_data.get("clearGeminiApiKey"):
                 self.config.clear_gemini_api_key(persist=False)
-            elif "gemini_api_key" in patch_data and patch_data["gemini_api_key"] is not None:
-                g_val = str(patch_data["gemini_api_key"]).strip()
-                if g_val:
-                    self.config.gemini_api_key = g_val
+            elif "gemini_api_key" in patch_data or "geminiApiKey" in patch_data:
+                gem_in = patch_data.get("gemini_api_key") if "gemini_api_key" in patch_data else patch_data.get("geminiApiKey")
+                if gem_in is not None and str(gem_in).strip():
+                    self.config.gemini_api_key = str(gem_in).strip()
             if "antigravity_cli_path" in patch_data and patch_data["antigravity_cli_path"] is not None:
                 self.config.antigravity_cli_path = str(patch_data["antigravity_cli_path"]).strip()
             if "ai_local_openai_url" in patch_data and patch_data["ai_local_openai_url"] is not None:
@@ -2841,7 +2836,6 @@ class RedroomWebOrchestrator:
         candidates: Sequence[Dict[str, Any]],
         tmdb_id: Optional[int] = None,
     ) -> Optional[str]:
-        from redroom.core.antigravity_bridge import clean_ai_episode_title
 
         cleaned = clean_ai_episode_title(str(raw_title or ""), str(show_title or ""))
         if not cleaned and season_num is not None and episode_num is not None:
@@ -4277,6 +4271,7 @@ class RedroomWebOrchestrator:
                 return cached[:limit]
 
         from concurrent.futures import ThreadPoolExecutor
+
         from redroom.core.integrity import IntegrityLedger
 
         skip_dirs = {
