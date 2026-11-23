@@ -1,0 +1,89 @@
+{
+  "$schema": "https://schemas.local/manifest.v2.json",
+  "schemaVersion": 2,
+  "manifestType": "installer-manifest",
+  "appId": "redroom",
+  "version": "0.2.0",
+  "updatedAtUtc": "2026-11-23T00:00:00Z",
+  "displayName": "Redroom",
+  "publisher": "StreamItAll",
+  "subtitle": "Autonomous Physical-Media Disc-Rip Ingestion, Subtitle OCR & Promotion Engine (MPL-2.0)",
+  "studioName": "StreamItAll",
+  "suiteId": "mother",
+  "suiteName": "Mother",
+  "umbrellaSubpath": "StreamItAll\\Mother\\Redroom",
+  "mainExecutableRelativePath": "Redroom.exe",
+  "logoPath": "Redroom.Installer.Assets.redroom_logo.png",
+  "iconPath": "Redroom.Installer.Assets.redroom.ico",
+  "layoutMode": "single-line",
+  "supportedProfiles": [
+    "lightweight",
+    "full",
+    "custom"
+  ],
+  "defaultProfile": "full",
+  "allowAutoStart": true,
+  "allowLegacyMigration": true,
+  "installerDeliveryKind": "onlineSetup",
+  "payloadDownloadUrl": "https://github.com/StreamItAllGit/Redroom/releases/download/v0.2.0",
+  "payloadAssets": [
+    {
+      "installProfile": "*",
+      "fileName": "Redroom-v0.2.0-win-x64-Portable.zip",
+      "expectedSizeBytes": 0,
+      "expectedSha256": "",
+      "relativeSubdir": ""
+    }
+  ],
+  "theme": {
+    "background": "#0E0E10",
+    "surface": "#18181B",
+    "accent": "#EF4444",
+    "text": "#ECEFF4",
+    "border": "#27272A"
+  },
+  "buttons": {
+    "installText": "Install Now",
+    "upgradeText": "Upgrade Now",
+    "uninstallText": "Uninstall",
+    "cancelText": "Cancel"
+  },
+  "tooltips": {
+    "installDir": {
+      "title": "Redroom Install Folder",
+      "description": "Destination for Redroom.exe and app\\, scripts\\, data\\, logs\\ Clean Release Root."
+    },
+    "secondaryDir": {
+      "title": "Mother Suite Directory (Optional)",
+      "description": "Root umbrella folder where Mother orchestrator resides (StreamItAll\\Mother)."
+    },
+    "profile": {
+      "title": "Installation Footprint Profile",
+      "description": "Select Full for bundled Python 3.13 runtime, Lightweight, or Custom."
+    },
+    "shortcuts": {
+      "title": "Desktop & Start Menu Shortcuts",
+      "description": "Creates Windows Desktop and Start Menu shortcuts pointing to Redroom.exe."
+    },
+    "autoStart": {
+      "title": "Launch at Windows Sign-In",
+      "description": "Adds Redroom to your Startup folder when standalone (skipped under Mother Suite)."
+    },
+    "launchAfter": {
+      "title": "Launch After Setup Completes",
+      "description": "Starts Redroom immediately once installation or upgrade verification finishes."
+    },
+    "migrateLegacy": {
+      "title": "Migrate Legacy Installation",
+      "description": "Opt-in copy of existing config, databases, and cache from legacy flat installs."
+    }
+  },
+  "secondaryPickers": [
+    {
+      "flagName": "--suite-dir",
+      "label": "Mother Suite Directory (Optional):",
+      "placeholder": "%LOCALAPPDATA%\\Programs\\StreamItAll\\Mother",
+      "tooltip": "Root umbrella directory containing Mother and installed sister applications."
+    }
+  ]
+}

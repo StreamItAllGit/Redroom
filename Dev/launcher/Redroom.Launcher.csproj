@@ -11,16 +11,19 @@
     <Product>Redroom Media Engine</Product>
     <Company>StreamItAll</Company>
     <Description>Redroom Media Engine Native Windows Launcher</Description>
-    <Version Condition="'$(LauncherVersion)' == ''">0.1.23-hf.1</Version>
+    <Version Condition="'$(LauncherVersion)' == ''">0.2.0</Version>
     <Version Condition="'$(LauncherVersion)' != ''">$(LauncherVersion)</Version>
     <InformationalVersion>$(Version)</InformationalVersion>
-    <AssemblyVersion>0.1.23.1</AssemblyVersion>
-    <FileVersion>0.1.23.1</FileVersion>
+    <AssemblyVersion Condition="'$(LauncherFileVersion)' == ''">0.2.0.0</AssemblyVersion>
+    <AssemblyVersion Condition="'$(LauncherFileVersion)' != ''">$(LauncherFileVersion)</AssemblyVersion>
+    <FileVersion Condition="'$(LauncherFileVersion)' == ''">0.2.0.0</FileVersion>
+    <FileVersion Condition="'$(LauncherFileVersion)' != ''">$(LauncherFileVersion)</FileVersion>
     <ApplicationIcon Condition="Exists('$(LauncherIconPath)')">$(LauncherIconPath)</ApplicationIcon>
     <ApplicationIcon Condition="'$(LauncherIconPath)' == '' and Exists('..\redroom\assets\redroom.ico')">..\redroom\assets\redroom.ico</ApplicationIcon>
     <Deterministic>true</Deterministic>
-    <PathMap>$(MSBuildThisFileDirectory)=/_/,$(USERPROFILE)=/user/</PathMap>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..'))=/_/,$(USERPROFILE)=/user/</PathMap>
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
     <PublishSingleFile>true</PublishSingleFile>
@@ -28,5 +31,37 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug' or '$(RedroomTestAutomation)' == 'true'">
+    <DefineConstants>$(DefineConstants);REDROOM_TEST_AUTOMATION</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="Exists('..\lib\Foundation.Core.dll')">
+    <Reference Include="Foundation.Core">
+      <HintPath>..\lib\Foundation.Core.dll</HintPath>
+      <Private>false</Private>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('..\lib\Foundation.Launcher.dll')">
+    <Reference Include="Foundation.Launcher">
+      <HintPath>..\lib\Foundation.Launcher.dll</HintPath>
+      <Private>false</Private>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="CompressFoundationAssemblies"
+          BeforeTargets="AssignTargetPaths;PrepareResourceNames;PrepareResources"
+          Condition="Exists('..\lib\Foundation.Core.dll') and Exists('..\lib\Foundation.Launcher.dll')">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;foreach ($n in @('Foundation.Core.dll','Foundation.Launcher.dll')) { $src = Join-Path '$(MSBuildProjectDirectory)\..\lib' $n; $dst = Join-Path ([System.IO.Path]::GetFullPath([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))) ($n + '.gz'); $inBytes = [System.IO.File]::ReadAllBytes($src); $fs = [System.IO.File]::Create($dst); try { $gz = New-Object System.IO.Compression.GZipStream($fs, [System.IO.Compression.CompressionLevel]::Optimal); try { $gz.Write($inBytes, 0, $inBytes.Length) } finally { $gz.Dispose() } } finally { $fs.Dispose() } }&quot;" />
+    <ItemGroup>
+      <EmbeddedResource Remove="$(IntermediateOutputPath)Foundation.Core.dll.gz;$(IntermediateOutputPath)Foundation.Launcher.dll.gz" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)Foundation.Core.dll.gz" LogicalName="Foundation.Core.dll.gz" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)Foundation.Launcher.dll.gz" LogicalName="Foundation.Launcher.dll.gz" />
+    </ItemGroup>
+  </Target>
 
 </Project>
