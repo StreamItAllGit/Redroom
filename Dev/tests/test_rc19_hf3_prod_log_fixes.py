@@ -22,7 +22,8 @@ from redroom.ui.cli import _cli_echo, _safe_echo
 
 class TestRC19HF3ProdLogFixes(unittest.TestCase):
     def test_version_lockstep_rc19_hf3(self) -> None:
-        self.assertTrue(__version__.startswith("0.1."))
+        active_ver = json.loads((Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig"))["version"]
+        self.assertEqual(__version__, active_ver)
 
     def test_headless_cli_echo_suppresses_oserror_errno22(self) -> None:
         """When spawned headlessly on Windows with detached stdout, OSError(22, 'Invalid argument') must not crash."""

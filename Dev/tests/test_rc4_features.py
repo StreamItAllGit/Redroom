@@ -6,24 +6,23 @@
 - Subtitle Mode ('full', 'primary', 'off'), ASR Fallback toggle, Auto-Split toggle, Keep Source on Promote
 - Custom Redroom logo/ico assets & Live Processing Queue GUI state transitions
 """
-import os
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from redroom.core.config import (
-    RedroomConfig,
-    NORMAL_PRIORITY_CLASS,
-    BELOW_NORMAL_PRIORITY_CLASS,
     ABOVE_NORMAL_PRIORITY_CLASS,
+    BELOW_NORMAL_PRIORITY_CLASS,
+    NORMAL_PRIORITY_CLASS,
+    RedroomConfig,
 )
-from redroom.core.prober import Prober, TrackInfo, MediaProbeResult
 from redroom.core.matcher import ProgressiveMatcher
-from redroom.core.subtitles import SubtitleManager
 from redroom.core.pipeline import MediaPipeline
-from redroom.core.shortcuts import get_logo_png_path, get_icon_ico_path
+from redroom.core.prober import MediaProbeResult, Prober, TrackInfo
+from redroom.core.shortcuts import get_icon_ico_path, get_logo_png_path
+from redroom.core.subtitles import SubtitleManager
 
 
 class TestRC4Features(unittest.TestCase):
@@ -299,9 +298,9 @@ class TestRC4Features(unittest.TestCase):
 
     def test_watcher_status_callback_emits_queued_processing_and_staged(self):
         """Verifies Auto Watcher emits status_callback events so the GUI Queue populates and updates live."""
-        from redroom.core.watcher import RipDebounceHandler
         from redroom.core.matcher import MatchResult
         from redroom.core.pipeline import StagedItem
+        from redroom.core.watcher import RipDebounceHandler
 
         self.config.file_stability_seconds = 0
         pipeline = MediaPipeline(config=self.config)

@@ -28,7 +28,6 @@ from starlette.testclient import TestClient
 
 import redroom
 from redroom.core.config import RedroomConfig
-from redroom.core.library_index import LibraryMasterIndex, normalize_edition_token, normalize_lookup_title
 from redroom.core.matcher import ConfidenceBreakdown, MatchResult
 from redroom.core.pipeline import MediaPipeline, StagedItem
 from redroom.web.orchestrator import RedroomWebOrchestrator
@@ -147,11 +146,12 @@ class TestRC14DeploymentLibraryAndControls(unittest.TestCase):
         expected_ver = json.loads((dev_root.parent / "active.state").read_text(encoding="utf-8-sig"))["version"]
         self.assertEqual(redroom.__version__, expected_ver)
 
-        launch_bat = dev_root / "Launch.bat"
-        self.assertTrue(launch_bat.exists(), "Dev/Launch.bat must exist")
-        launch_txt = launch_bat.read_text(encoding="utf-8")
-        self.assertIn("app\\redroom\\__init__.py", launch_txt)
-        self.assertIn("-m redroom.ui.cli open", launch_txt)
+        self.assertFalse((dev_root / "Launch.bat").exists(), "Legacy Dev/Launch.bat must remain retired.")
+        launcher_cs = (dev_root / "launcher" / "Program.cs").read_text(encoding="utf-8")
+        self.assertIn("RootLauncherHost", launcher_cs)
+        start_bat = (dev_root / "scripts" / "start-daemon.bat").read_text(encoding="utf-8")
+        self.assertIn("app\\redroom\\__init__.py", start_bat)
+        self.assertIn("-m redroom.ui.cli", start_bat)
 
         non_interactive_scripts = [
             dev_root / "scripts" / "start-daemon.bat",

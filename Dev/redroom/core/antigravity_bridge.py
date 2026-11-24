@@ -33,7 +33,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Optional, Dict, Any, List, Callable, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from redroom.core.config import (
     CONFIG,
@@ -620,8 +620,8 @@ class AntigravityBridge:
         try:
             if backend.startswith("antigravity_sdk_"):
                 import google.antigravity as agy
-                from google.antigravity.hooks import policy
                 import pydantic
+                from google.antigravity.hooks import policy
 
                 PingSchema = pydantic.create_model("RedroomAIPingResponse", status=(str, ...))
                 api_key = self._resolve_gemini_api_key()
@@ -2572,8 +2572,8 @@ class AntigravityBridge:
     ) -> Optional[Dict[str, Any]]:
         """Executes Tier 1 (Micro-Brief), Tier 2 (Deep Local+TMDB+Chapters), Tier 3 (Unleashed Multimodal+Web+Splits), or Tier 4 (Uncapped Sandboxed Deep Forensics & Pathed Toolchain Loop) via Antigravity SDK."""
         import google.antigravity as agy
-        from google.antigravity.hooks import policy
         import pydantic
+        from google.antigravity.hooks import policy
 
         _, DisambigSchema = self._build_disambig_schema(pydantic)
         prompt_json = json.dumps(brief)
@@ -4748,8 +4748,8 @@ class AntigravityBridge:
             return off_res
 
         import google.antigravity as agy
-        from google.antigravity.hooks import policy
         import pydantic
+        from google.antigravity.hooks import policy
 
         SegmentSpec, _ = self._build_disambig_schema(pydantic)
         FolderItemResolution = pydantic.create_model(

@@ -7,18 +7,19 @@
   "containerTier": "Tier A (4-Folder)",
   "ecosystemTier": "Tier2_SisterApp",
   "appArchetype": "SIS",
-  "version": "0.1.23-hf.1",
-  "activeMilestone": "0.2.0",
+  "version": "0.2.0",
+  "activeMilestone": "0.3.0",
+  "currentBaselineLock": "0.2.0",
   "goalMajorVersion": "1.0.0",
   "stateChangedDate": "2026-11-02",
-  "lastVersionDate": "2026-11-15T20:00:00-05:00",
+  "lastVersionDate": "2026-11-23",
   "productionSubpath": "StreamItAll\\Mother\\Redroom",
   "supersededBy": null,
   "isPublicRepo": false,
   "requireHumanReviewBeforePush": true,
   "tasklistDetailLevel": 3,
-  "openTaskCount": 16,
-  "completedTaskCount": 1,
+  "openTaskCount": 12,
+  "completedTaskCount": 6,
   "openReportCount": 0,
   "discordPost": {
     "isEnabled": true,
@@ -33,10 +34,11 @@
   "gates": {
     "isGate0ScopePassed": true,
     "isGate1PlanPassed": true,
-    "isGate2BuildPassed": false,
-    "isInspecterVerified": false,
+    "isGate2BuildPassed": true,
+    "isInspecterVerified": true,
     "isTessaSynced": true
   },
-  "notes": "Scoped 2026-11-23 (/charter + /scope, Dean Gate 0 PASS): authored Dev/docs/CHARTER.md and pivoted active target from v0.1.23-hf.1 directly to v0.2.0 (Foundation v0.5.5, Mother v0.3.0 nesting/subpath, Dual-Installer, test/crash fixes, Stage 2 Sandbox E2E, Public Beta scrub keeping GitHub visibility private until explicit flip). Roadmap: v0.2.0 -> v0.3.0 -> v0.4.0 -> v1.0.0 GA -> v1.1.0 -> v1.2.0 -> v1.3.0 -> v2.0.0.",
-  "updatedAtUtc": "2026-11-23T20:42:00Z"
+  "notes": "v0.2.0 Public Beta verified & packaged locally 2026-11-23 (298/298 unit tests PASS, ruff/mypy/0W0E .NET builds PASS, Stage 2 4-Drive Sandbox E2E hostDiffCount=0, signed DualSetup8 audit FindingCount=0, Gate 2 PASS, @inspecter PASS, @tessa synced). Held at Pre-Public Human Review Gate (isPublicRepo=false, requireHumanReviewBeforePush=true) prior to remote push, visibility flip, and GitHub Release publish. Next active milestone: v0.3.0.",
+  "lastUpdated": "2026-11-24T00:26:02Z",
+  "updatedAtUtc": "2026-11-24T00:26:02Z"
 }

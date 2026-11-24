@@ -9,7 +9,6 @@
 - Local VLC auto-subtitle launcher (`--sub-file` + `--input-slave` + `--start-time`) & live `ffmpeg` fMP4 streaming
 """
 import json
-import os
 import shutil
 import subprocess
 import tempfile

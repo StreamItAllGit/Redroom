@@ -1,8 +1,8 @@
 # Project Context: Redroom
 
-- **Role:** Autonomous Physical-Media Disc-Rip Ingestion, Subtitle OCR/ASR, Matching & Promotion Appliance (Tier A 4-Folder, `v0.1.23-hf.1` -> `v0.2.0`, `MPL-2.0`).
+- **Role:** Autonomous Physical-Media Disc-Rip Ingestion, Subtitle OCR/ASR, Matching & Promotion Appliance (Tier A 4-Folder, `v0.2.0`, `MPL-2.0`).
 - **Dev & Test Workspace:** [Dev/](Dev/) (`redroom/` source + `tests/` via `APP_ISOLATED_TEST=1`)
-- **Production Target & SDK (Read-Only):** `%LOCALAPPDATA%\Programs\StreamItAll\Mother\Redroom\` (legacy `D:\Programs\Redroom\` read-only) | `Foundation` SDK (`Dev/lib/` sync only)
+- **Production Target & SDK (Read-Only):** `%LOCALAPPDATA%\Programs\StreamItAll\Mother\Redroom\` (legacy custom install roots read-only) | `Foundation` SDK (`Dev/lib/` sync only)
 
 ## 1. Root Documentation Quartet & Lifecycle State
 - **Quartet & State:** [README.md](README.md) | [FEATURES.md](FEATURES.md) | [ROADMAP.md](ROADMAP.md) | [CHANGELOG.md](CHANGELOG.md) | [active.state](active.state)

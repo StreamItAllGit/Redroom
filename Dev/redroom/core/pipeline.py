@@ -3,41 +3,30 @@ import hashlib
 import json
 import os
 import re
-import time
 import shutil
+import statistics
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional, List, Dict, Any, Tuple, Callable
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from redroom.core.antigravity_bridge import AntigravityBridge
+from redroom.core.asr import LocalASREngine
 from redroom.core.config import (
     CONFIG,
     RedroomConfig,
-    sanitize_filename,
     format_console_log,
-    safe_unlink,
     register_active_scratch,
+    safe_unlink,
+    sanitize_filename,
     unregister_active_scratch,
 )
-from redroom.core.prober import Prober, MediaProbeResult
-from redroom.core.subtitles import SubtitleManager
-from redroom.core.asr import LocalASREngine
-from redroom.core.tmdb import TMDBClient
-from redroom.core.matcher import ProgressiveMatcher, MatchResult, ConfidenceBreakdown
+from redroom.core.matcher import ConfidenceBreakdown, MatchResult, ProgressiveMatcher
+from redroom.core.prober import MediaProbeResult, Prober
 from redroom.core.splitter import LosslessSplitter
-from redroom.core.antigravity_bridge import AntigravityBridge
-
-import statistics
-from typing import Sequence
-
-WORK_UID_PATTERN = re.compile(r"\s*\[work-[0-9a-fA-F]+(?:_s\d+)?\]")
-
-
-def strip_work_uid(text: str) -> str:
-    """Strips temporary [work-<uid>] staging tags from folder paths and filenames."""
-    return WORK_UID_PATTERN.sub("", text)
-
-
+from redroom.core.subtitles import SubtitleManager
+from redroom.core.tmdb import TMDBClient
 from redroom.core.tvdb_alignment import (
     SEASON_DIR_RE as _TVDB_SEASON_DIR_RE,
     SEASON_TOKEN_PATTERN as _SEASON_TOK_PAT,
@@ -49,6 +38,13 @@ from redroom.core.tvdb_alignment import (
     infer_multi_episode_end_num,
     split_multi_story_title_parts as _tvdb_split_multi_story,
 )
+
+WORK_UID_PATTERN = re.compile(r"\s*\[work-[0-9a-fA-F]+(?:_s\d+)?\]")
+
+
+def strip_work_uid(text: str) -> str:
+    """Strips temporary [work-<uid>] staging tags from folder paths and filenames."""
+    return WORK_UID_PATTERN.sub("", text)
 
 
 def _split_multi_story_title_parts(raw_title: str) -> List[str]:
@@ -298,6 +294,7 @@ class MediaPipeline:
     def log(self, msg: str):
         """Emits log messages to persistent log files, console stdout (cp1252-safe on Windows), and optional GUI callback."""
         import sys
+
         from redroom.core.terminal import TerminalStatus
         TerminalStatus.clear()
         level = "INFO"
@@ -1077,7 +1074,6 @@ class MediaPipeline:
         Enables self-healing during 'Consult AI' when an earlier scan had empty/poisoned candidates
         (e.g. due to a parent folder typo like 'Tales From The Crypts') without re-demuxing or re-OCR'ing.
         """
-        from redroom.core.prober import MediaProbeResult
 
         mkv_path = item.source_path
         title_candidates, inferred_year = self.extract_title_candidates_from_path(mkv_path)
@@ -1621,7 +1617,7 @@ class MediaPipeline:
 
                     _report("[2/5] ASR Dialogue extraction complete", 50.0)
                 elif not has_dialogue:
-                    self.log(f"  [ASR] Whisper ASR fallback is disabled; proceeding with metadata/runtime matching.")
+                    self.log("  [ASR] Whisper ASR fallback is disabled; proceeding with metadata/runtime matching.")
 
             if _check_cancelled():
                 return None

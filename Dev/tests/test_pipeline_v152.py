@@ -7,12 +7,12 @@ import os
 import shutil
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from redroom.core.config import RedroomConfig
 from redroom.core.matcher import MatchResult
+from redroom.core.pipeline import MediaPipeline
 from redroom.core.prober import MediaProbeResult, TrackInfo
-from redroom.core.pipeline import MediaPipeline, StagedItem
 
 
 class TestPipelineV152(unittest.TestCase):

@@ -30,7 +30,6 @@ from foundation_core.sandbox_seam import (
     assert_sandbox_path_if_active,
     is_containment_violation,
 )
-
 from redroom import __version__
 from redroom.core.config import (
     CONFIG,

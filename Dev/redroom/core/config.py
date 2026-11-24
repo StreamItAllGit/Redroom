@@ -965,20 +965,22 @@ class RedroomConfig:
             self._log_dir_explicit = True
 
     def validate_data_containment(self, extra_allowed_roots: Optional[List[Path]] = None) -> None:
-        """Fail-closed guard: aborts if sandbox containment is violated (ExitCode=3) or `data_dir` escapes containment."""
-        managed_paths: List[Tuple[str, Optional[Path]]] = [
-            ("source_dir", self.source_dir),
-            ("staging_dir", self.staging_dir),
-            ("processed_dir", self.processed_dir),
-            ("scratch_dir", self.scratch_dir),
+        """Fail-closed guard: aborts if sandbox containment is violated (ExitCode=3) or state escapes `data_dir`."""
+        state_paths: List[Tuple[str, Optional[Path]]] = [
             ("cache_dir", self.cache_dir),
             ("log_dir", self.log_dir),
             ("config_file", self.config_file),
             ("tmdb_cache_path", self.tmdb_cache_path),
             ("jobs_db_path", self.jobs_db_path),
         ]
-        for idx, lib_p in enumerate(self.media_libraries or []):
-            managed_paths.append((f"media_libraries[{idx}]", lib_p))
+        media_paths: List[Tuple[str, Optional[Path]]] = [
+            ("source_dir", self.source_dir),
+            ("staging_dir", self.staging_dir),
+            ("processed_dir", self.processed_dir),
+            ("scratch_dir", self.scratch_dir),
+            *((f"media_libraries[{idx}]", lib_p) for idx, lib_p in enumerate(self.media_libraries or [])),
+        ]
+        all_paths = state_paths + media_paths
 
         sandbox_res = resolve_sandbox_environment()
         if sandbox_res.is_sandbox_active:
@@ -987,12 +989,14 @@ class RedroomConfig:
             for extra in (extra_allowed_roots or []):
                 if extra is not None:
                     assert_sandbox_path_if_active(extra, sandbox_res)
-            for _, p_val in managed_paths:
+            for _, p_val in all_paths:
                 if p_val is not None:
                     assert_sandbox_path_if_active(p_val, sandbox_res)
 
         if self.data_dir is None:
             return
+        from redroom.core.config_self_heal import _is_test_runner_active
+
         raw_roots = [Path(self.data_dir)]
         for extra in (extra_allowed_roots or []):
             if extra is not None:
@@ -1003,7 +1007,11 @@ class RedroomConfig:
             if rn not in allowed_norm:
                 allowed_norm.append(rn)
 
-        for field_name, p_val in managed_paths:
+        strict_media = (not sandbox_res.is_sandbox_active) and (
+            bool(getattr(self, "isolated_test", False)) or _is_test_runner_active()
+        )
+        paths_to_check = all_paths if strict_media else state_paths
+        for field_name, p_val in paths_to_check:
             if p_val is None:
                 continue
             target_norm = os.path.normcase(os.path.normpath(str(Path(p_val).resolve())))

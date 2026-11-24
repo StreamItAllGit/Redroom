@@ -18,10 +18,14 @@ DEV_ROOT = Path(__file__).resolve().parents[1]
 if str(DEV_ROOT) not in sys.path:
     sys.path.insert(0, str(DEV_ROOT))
 
+from foundation_core import SDK_VERSION as foundation_py_version
+from foundation_core.locks import PidSentinelLock
+from foundation_core.settings import GranularSettingsStore
 from redroom import __version__
 from redroom.core.coexistence import acquire_directory_hklock, has_active_foreign_hklock
 from redroom.core.config import RedroomConfig
-from redroom.core.integrity import IntegrityLedger, transactional_promote_item
+from redroom.core.hashing import compute_crc32_hex, compute_sha256_hex
+from redroom.core.integrity import transactional_promote_item
 from redroom.core.library_index import LibraryMasterIndex
 from redroom.core.library_scanner import parse_mkv_master
 from redroom.core.matcher import MatchResult
@@ -44,10 +48,6 @@ from redroom.core.tvdb_alignment import (
     infer_multi_episode_end_num,
     resolve_tvdb_aired_override,
 )
-from redroom.foundation_core import __version__ as foundation_py_version
-from redroom.foundation_core.hashing import compute_crc32_hex, compute_sha256_hex
-from redroom.foundation_core.locks import PidSentinelLock
-from redroom.foundation_core.settings import ThreeFileSettingsStore
 
 
 class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
@@ -80,7 +80,7 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
             self.assertEqual(loaded.subtitle_delivery_mode, "inject_only")
             self.assertTrue(loaded.inject_srt_into_mkv)
             self.assertEqual(loaded.tv_episode_ordering_source, "tmdb")
-            self.assertTrue((tmp_dir / "settings.json").exists())
+            self.assertTrue((tmp_dir / "config" / "settings.json").exists())
 
     def test_t2_terminal_ptx_formatting_and_multipart_helpers(self) -> None:
         tv_match = MatchResult(
@@ -302,10 +302,9 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
             self.assertEqual((report.collision_type, report.recommended_resolution), ("none", "promote"))
 
     def test_t9_foundation_sdk_integration(self) -> None:
-        self.assertEqual(foundation_py_version, "0.1.0")
+        self.assertEqual(foundation_py_version, "0.5.5")
         lib_dir = Path(__file__).resolve().parents[1] / "lib"
-        for dll in ("Foundation.Core.dll", "Foundation.Installer.dll", "Foundation.Launcher.dll", "Foundation.Sidecars.dll"):
-            self.assertTrue((lib_dir / dll).exists(), f"Missing {dll} in Dev/lib/")
+        self.assertTrue((lib_dir / "sdk-manifest.json").exists(), "Missing sdk-manifest.json in Dev/lib/")
 
         with tempfile.TemporaryDirectory(prefix="redroom_unittest_v0122_fnd_") as td:
             root = Path(td)
@@ -317,18 +316,21 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
 
             lock = PidSentinelLock(root / "lock_dir", app_id="redroom")
             self.assertTrue(lock.acquire())
-            self.assertFalse(lock.is_held_by_foreign_live_process())
+            held, _ = PidSentinelLock.inspect_lock(lock.lock_path)
+            self.assertTrue(held)
             lock.release()
+            held_after, _ = PidSentinelLock.inspect_lock(lock.lock_path)
+            self.assertFalse(held_after)
 
             with acquire_directory_hklock(root, operation="promote") as hk_path:
                 self.assertTrue(hk_path.exists())
                 self.assertIsNone(has_active_foreign_hklock(root))
 
-            store = ThreeFileSettingsStore(root / "data")
-            saved_path = store.save_file_atomic("app.settings.json", {"port": 18180})
+            store = GranularSettingsStore(root / "data")
+            saved_path = store.save_atomic("app.settings.json", {"port": 18180, "schemaVersion": 2})
             self.assertTrue(saved_path.exists())
-            loaded = store.load_file_with_recovery("app.settings.json", {"port": 5180})
-            self.assertEqual(loaded["port"], 18180)
+            loaded_res = store.load_or_self_heal("app.settings.json", default_factory=lambda: {"port": 5180, "schemaVersion": 2})
+            self.assertEqual(loaded_res.value["port"], 18180)
 
 
 if __name__ == "__main__":

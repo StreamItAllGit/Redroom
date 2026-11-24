@@ -1,6 +1,6 @@
 # Redroom Media Engine — User Guide
 
-- **Application:** Redroom Media Engine (`v0.2.0` Public Beta)
+- **Application:** Redroom Media Engine (`v0.2.0` Public Beta — Pre-1.0)
 - **Default Web Dashboard URL:** `http://127.0.0.1:5180` (Suite Proxy: `http://127.0.0.1:5100/app/redroom/` | Tailscale HTTPS PWA: `https://<machine>.<tailnet>.ts.net:8580`)
 - **Default Install Directory:** `%LOCALAPPDATA%\Programs\StreamItAll\Mother\Redroom\` (opt-in `--migrate-legacy` from legacy installs)
 
@@ -8,132 +8,152 @@
 
 ## 1. What It Is & Who It's For
 
-**Redroom Media Engine** is your local-first, autonomous optical disc rip (`MKV`) processing, episode/movie matching, 8-role subtitle suite generator, and lossless compilation-splitting studio.
+**Redroom Media Engine** is a local-first, autonomous optical disc rip (`.mkv`) processing, episode/movie matching, 8-role subtitle suite generator, and lossless compilation-splitting studio for Windows.
 
-When you rip DVDs, Blu-rays, or 4K UHD discs, raw disc tracks often come out with generic names (`title_t00.mkv`, `DISC 1-B1.mkv`), scrambled episode orderings, combined multi-episode "Play All" playlists, or bitmap subtitles (`PGS` / `VobSub`) that require optical character recognition (OCR). Redroom automates the entire post-rip workflow without modifying or risking your raw source rips until you are ready to promote them:
+When you rip DVDs, Blu-rays, or 4K UHD discs, raw tracks often arrive with generic filenames (`title_t00.mkv`, `DISC 1-B1.mkv`), scrambled episode orderings, combined "Play All" playlists, or bitmap subtitles (`PGS` / `VobSub`) that require optical character recognition (OCR). Redroom automates the entire post-rip pipeline while keeping your raw source rips untouched until you promote verified results:
 
-- **Zero-Copy Staging:** Creates instant NTFS hardlinks inside `<SourceDir>\.staging\` so a 40 GB Blu-ray rip stages in milliseconds using `0 bytes` of extra disk space.
-- **8-Role Plex Subtitle Suite, Google Lens Circuit Breaker & Fail-Closed Dual Delivery:** Demuxes embedded subtitle tracks in a single pass, runs parallel Google Lens + Tesseract OCR on bitmap subtitles (automatically tripping a 10-minute circuit breaker to fall back in `<3s` to SubtitleEdit Tesseract OCR if Lens CLI crashes or fails consecutive initial sheets, or local `faster-whisper` over `ctranslate2` when subtitles are missing), generates clean `Master.srt` (SDH), `Regular.srt` (hearing-impaired cues stripped), `Forced.srt`, `Translation.srt`, `JPN.srt`, `Commentary.srt`, `Extra.srt`, and `Auto.srt` sidecars, and non-destructively injects UTF-8 `.srt` role tracks into `.mkv` containers (`sidecar_and_inject` | `sidecar_only` | `inject_mkv`) while preserving original optical `PGS`/`VobSub` streams, skipping duplicate remuxing when tracks are already up to date, and failing closed under `inject_mkv` by preserving external `.srt` sidecars if MKV track muxing cannot succeed.
-- **Multi-Signal Matching, Canonical TheTVDB (Aired) Alignment & Optional AI Escalation:** Combines filename tokens, container runtime, chapter structure, and spoken dialogue correlation against TMDB, aligns TV episode orderings to **TheTVDB (Aired)** (including inline holiday specials -> `Season 00`, 2/3-part combined episodes, and 4-digit Year-Seasons like `S1978E02`), and escalates ambiguous tracks through an optional tiered AI forensic engine (`[ai]` optional extra).
-- **CRC32-Verified Promotion, Configurable Multi-Part Handling (`merge` vs. `keep_ptx`), `<Edition>` Subfolder Hierarchy & Sister-App Coexistence:** Transfers verified items into your canonical `Movies` and `TV Shows` libraries inside dedicated `<Edition>` subfolders (`Movies\<Title> (<Year>)\<Edition>\` and `TV Shows\<Show> (<Year>)\Season XX\<Show> (<Year>) - SxxExx\<Edition>\`, plus a single unified `Extras\` subfolder), losslessly stitches multi-part `pt1 + pt2` episodes or preserves terminal `* - * ptX.mkv` files, deduplicates cross-slot re-promotions, verifies EBML headers and IEEE 802.3 CRC32 checksums, coordinates with sister apps (`Mother`, `Housekeeping`, `ShadowLibrary`, `Greenroom`) via `PidSentinelLock` `.hklock` sentinels and `<File>.mkv.hash` sidecars, and lets you **Keep Both (`{edition-DVD}` / `{edition-BR}`)** or **Replace** (automatically pruning empty superseded `<Edition>` subfolders).
+- **Zero-Copy Hardlink Staging:** Stages files via instant NTFS hardlinks inside `<SourceDir>\.staging\` so a 40 GB Blu-ray rip prepares in milliseconds with `0 bytes` of extra disk usage.
+- **8-Role Subtitle Suite, OCR Circuit Breaker & Fail-Closed Delivery:** Demuxes embedded text and bitmap subtitle streams in a single `mkvextract` pass, runs Google Lens + Tesseract OCR on bitmap tracks (tripping a 10-minute deterministic circuit breaker in `<3s` to SubtitleEdit Tesseract OCR if Lens CLI crashes or fails consecutive initial sheets, or falling back to local `faster-whisper` over `ctranslate2` with zero `torch` dependency when no subtitles exist), writes `Master.srt`, `Regular.srt`, `Forced.srt`, `Translation.srt`, `JPN.srt`, `Commentary.srt`, `Extra.srt`, and `Auto.srt`, and non-destructively injects UTF-8 `.srt` tracks into `.mkv` containers (`both` / `sidecar_and_inject` | `sidecar_only` | `inject_only` / `inject_mkv`) while keeping original `PGS`/`VobSub` tracks and failing closed by keeping `.srt` sidecars if MKV muxing cannot complete.
+- **Multi-Signal Matching & TheTVDB (Aired) Alignment:** Combines filenames, runtimes, chapters, and dialogue correlation against TMDB, aligns TV episode orderings to **TheTVDB (Aired)** (inline holiday specials -> `Season 00`, 2/3-part premieres, and 4-digit Year-Seasons such as `S1978E02`), and escalates uncertain rips to optional tiered AI inspection.
+- **CRC32-Verified Promotion, `<Edition>` Isolation & Sister-App Coexistence:** Promotes verified masters into `Movies\<Title> (<Year>)\<Edition>\`, `TV Shows\<Show> (<Year>)\Season XX\<Show> (<Year>) - SxxExx\<Edition>\`, and unified `Extras\`, losslessly merges or preserves multi-part `ptX` rips (`merge` vs. `keep_ptx`), checks EBML headers and IEEE 802.3 CRC32 checksums, and coordinates volume locks (`.hklock`) and `.mkv.hash` sidecars with `Mother`, `Housekeeping`, `ShadowLibrary`, and `Greenroom`.
 
 ---
 
 ## 2. Install, Upgrade & Uninstall
 
-Redroom distributes as signed **Online Setup** (`Redroom-Setup-v0.2.0-win-x64.exe`), **Offline Setup** (`Redroom-Offline-Setup-v0.2.0-win-x64.exe` with embedded relocatable Python 3.13 + wheelhouse requiring zero host Python), and **Portable ZIP** (`Redroom-v0.2.0-win-x64-Portable.zip`).
+Redroom distributes as a clean-room 8-file bundle (plus `SHA256SUMS.txt` verification):
+- **Online Setup:** `Redroom-Setup-v0.2.0-win-x64.exe`
+- **Offline Setup (Zero Host Python):** `Redroom-Offline-Setup-v0.2.0-win-x64.exe` (includes embedded relocatable Python 3.13 and offline `cp313` wheelhouse)
+- **Portable ZIP:** `Redroom-v0.2.0-win-x64-Portable.zip`
 
-### 2.1 Interactive Dark Setup Wizard (`StandardInstallerHost`)
-1. Download the desired setup executable from GitHub Releases and verify its SHA-256 checksum against `SHA256SUMS.txt`.
+### 2.1 Interactive Setup Wizard (`StandardInstallerHost`)
+1. Download the installer or Portable ZIP from GitHub Releases and verify its SHA-256 checksum against `SHA256SUMS.txt`.
 2. Double-click `Redroom-Setup-v0.2.0-win-x64.exe` (or `Redroom-Offline-Setup-v0.2.0-win-x64.exe`).
-3. The setup wizard detects whether the target directory (`%LOCALAPPDATA%\Programs\StreamItAll\Mother\Redroom\` by default) is a **Fresh Install** or **Existing Install**, and lets you pick a profile (`full`, `lightweight`, or `custom`), Start Menu shortcuts, optional login autostart (suppressed automatically when managed by `Mother`), and opt-in legacy migration (`--migrate-legacy`).
-4. Click **Install Now** (or **Upgrade Now**). On upgrades, Redroom stops active standalone and system-Python daemons, snapshots binaries into `backups\pre-upgrade-v<prev>-<timestamp>.zip`, preserves `data\` (`config\settings*.json`, `secrets.dpapi`, `cache\`) and `logs\`, verifies SHA-256 checksums, and registers the suite manifest under `<SuiteDir>\Mother\manifests\redroom.manifest.json` when suite-managed.
+3. The dark setup wizard automatically detects **Fresh Install** vs. **Existing Install** at `%LOCALAPPDATA%\Programs\StreamItAll\Mother\Redroom\`. Choose a footprint profile (**Full Suite App** `full` [default with embedded Python 3.13] or **Lightweight** `lightweight`), optional `Mother` Suite directory (`--suite-dir`), Desktop/Start Menu shortcuts, sign-in autostart (suppressed automatically when managed by `Mother`), and optional legacy import (`--migrate-legacy`).
+4. Click **Install Now** (or **Upgrade Now**). On upgrades, Redroom gracefully stops active Redroom and system-Python background daemons, backs up existing binaries into `backups\pre-upgrade-*.zip`, preserves `data\` (`config\settings*.json`, `secrets.dpapi`, `cache\`, `quarantine\`) and `logs\`, verifies payload SHA-256 hashes, and registers `redroom.manifest.json` when installed alongside `Mother`.
 
-### 2.2 Silent / Unattended CLI Setup, Verification & Uninstallation
+### 2.2 Portable ZIP, Silent CLI Setup & Uninstallation
+- **Portable Use:** Extract `Redroom-v0.2.0-win-x64-Portable.zip` into any writable directory and launch `Redroom.exe`. Embedded Python 3.13 runs self-contained with zero host Python installation required; runtime state stores inside `<PortableDir>\data\` and `<PortableDir>\logs\`.
+
 ```powershell
 # Verify installer payload SHA-256 integrity without writing to disk
 .\Redroom-Setup-v0.2.0-win-x64.exe --verify
 
-# Silent install into default or custom directory
-.\Redroom-Setup-v0.2.0-win-x64.exe --silent --install-dir "$env:LOCALAPPDATA\Programs\StreamItAll\Mother\Redroom"
-
-# Offline install using an offline bundle ZIP/directory
-.\Redroom-Offline-Setup-v0.2.0-win-x64.exe --silent --profile full --suite-dir "$env:LOCALAPPDATA\Programs\StreamItAll"
-
-# Dry-run preview (validates payload without mutating disk)
+# Dry-run preview (validates checksums without mutating disk)
 .\Redroom-Setup-v0.2.0-win-x64.exe --dry-run --install-dir "$env:LOCALAPPDATA\Programs\StreamItAll\Mother\Redroom"
+
+# Silent install into default Mother umbrella directory (aliases: --no-pause, /S)
+.\Redroom-Offline-Setup-v0.2.0-win-x64.exe --silent --profile full --suite-dir "$env:LOCALAPPDATA\Programs\StreamItAll" --no-launch
 
 # Uninstall binaries & shortcuts while preserving data\ and logs\
 & "$env:LOCALAPPDATA\Programs\StreamItAll\Mother\Redroom\app\Redroom-Uninstall.exe" --uninstall --silent
 
-# Full uninstall including all user configuration, DPAPI secrets, caches, logs, and backups
+# Full uninstall removing all user settings, DPAPI secrets, caches, logs, and backups
 & "$env:LOCALAPPDATA\Programs\StreamItAll\Mother\Redroom\app\Redroom-Uninstall.exe" --uninstall --purge-data --silent
 ```
+
+> **Release Safety Guards:** Standard Release executables fail closed with **`ExitCode = 2`** if internal test-automation or manifest/URL override flags (`--automation-port`, `--manifest`, `--payload-url`, `--payload-sha256`) are supplied, and **`ExitCode = 3`** if a contained sandbox boundary is violated.
 
 ---
 
 ## 3. First-Run Setup / Onboarding
 
-1. **Launch Redroom:** Run `Redroom.exe` from your install root or Windows Start Menu (or open `/app/redroom/` from `Mother`). Redroom binds `127.0.0.1:5180` in `<1.5s` and opens the chromeless desktop app window.
-2. **Set Your Three Core Pipeline Directories (`Dashboard & Queue` tab):**
-   - **Source (`sourceDir`):** Where your raw `.mkv` disc rips live (e.g., `<SourceDir>`).
-   - **Destination (`libraryDir`):** Your primary output media library (e.g., `<ProcessedDir>`).
-   - **Scratch / NVMe Working Dir (`stagingDir` / scratch):** A fast SSD/NVMe folder for temporary OCR sheets, WAV audio slices, and MKV split segments (e.g., `<ScratchDir>`).
-   - Click **Browse** (native Windows folder dialog on localhost) or the server directory picker next to any path field.
-3. **Configure API Keys & Multi-Drive Libraries (`Settings & Tools` tab -> `Alt+7`):**
-   - **TMDB API Key / OpenSubtitles / Gemini Keys:** Stored encrypted via Windows DPAPI in `data\secrets.dpapi` (never plaintext in `data\config\settings.json`).
-   - **Multi-Library Master Directories (`mediaLibraries`):** List additional NAS or external archive library roots (one path per line) so Redroom detects duplicate movies/episodes across your entire collection before promoting.
+1. **Launch Redroom:** Run `Redroom.exe` from the Start Menu or install folder (or open `/app/redroom/` inside `Mother`). Redroom binds `127.0.0.1:5180` in `<1.5s` and opens a chromeless desktop app window (with `--no-browser` starting headless). Fresh installs stay strictly contained under `<InstallRoot>\data` or `%LOCALAPPDATA%\Redroom\data\` and never read legacy `~/.mkv-episode-matcher` profiles unless `--migrate-legacy` is explicitly supplied.
+2. **Set Your Three Pipeline Directories (`Dashboard & Queue`, `Alt+1`):**
+   - **Source (Rips):** Folder receiving raw `.mkv` disc rips.
+   - **Destination (Processed):** Primary target library root for organized `Movies\` and `TV Shows\`.
+   - **Scratch / NVMe Working Dir:** Fast SSD/NVMe directory for temporary subtitle sheets, WAV audio slices, and split segments.
+   - Click **Browse** (Windows folder picker on localhost) or the **Browse Server Directory Tree** button next to any input.
+3. **Configure DPAPI-Encrypted Keys & Multi-Drive Libraries (`Settings & Tools`, `Alt+7`):**
+   - **TMDB API Key / Gemini API Key:** Saved encrypted with Windows DPAPI (`CurrentUser` scope) inside `data\secrets.dpapi`—never written in plaintext into `data\config\settings*.json`, snapshots, or diagnostic exports.
+   - **Multi-Library Master Directories (`mediaLibraries`):** Add NAS, RAID, or archive library paths (one per line) so Redroom detects duplicate editions across all drives before promotion.
    - Click **Save Engine Settings** (or press `Ctrl+S`).
 
 ---
 
 ## 4. Screen-by-Screen Tour
 
-Redroom's interface uses a locked **`100dvh` Application Shell** with a **Slim `56px` Top Command Bar**, a collapsible **Left Sidebar Navigation Rail (`Ctrl+B` / `Alt+1` through `Alt+7`)**, a **Mobile Responsive Bottom Navigation Bar (`.rr-bottom-nav` at `<= 820px` width or `<= 480px` height)**, **7 Workspace Tabs**, **Modal Dialogs**, and a **Single Docked Resizable Bottom Terminal (`#terminal-drawer`)**. All assets, `fetch` calls, SSE streams, and Service Worker scopes automatically adapt whether served at `/` or behind `Mother`'s `/app/redroom/` reverse proxy.
+Redroom renders in a locked **`100dvh` Application Shell** with a **Slim `56px` Top Command Bar**, collapsible **Left Sidebar Navigation Rail (`Ctrl+B` / `Alt+1`–`Alt+7`)**, **Mobile Bottom Navigation Bar (`<= 820px` width or `<= 480px` height)**, **7 Workspace Tabs**, and a **Docked Resizable Bottom Terminal (`Ctrl+\``)**. All page routes, API calls, SSE events, media streams, and PWA manifests adapt seamlessly between standalone `/` and `Mother` `/app/redroom/`.
 
-### 4.1 Top Command Bar, Left Sidebar Rail & Docked Bottom Terminal
-- **Breadcrumb & Status Pills (Top Left):** Displays `Redroom / <Active Tab>`, version badge, real-time SSE connection indicator (`LIVE`), and the clickable **AI Status Pill**, all with 2-line **Styled Tooltips** (`250ms` hover delay).
-- **Global Mode Toggles & Inline Appearance Selectors:**
-  - **Auto Watcher:** Monitors `sourceDir` for newly ripped `.mkv` files (starts **OFF** on launch for safety).
-  - **Auto-Promote:** Automatically promotes items whose confidence meets or exceeds `confidenceThresholdPercent`.
-  - **Dry Run:** Simulates scanning, matching, and promotion without writing to your library.
-  - **Inline Density & Theme Quick-Selectors:** Switch `Compact`, `Comfort`, and `Touch` density or `Auto`, `Dark`, and `Light` theme directly in the top bar.
-- **Global Action Buttons:** **Scan & Stage** / **Cancel**, **Pause Procs / Resume Procs** (`NtSuspendProcess` / `NtResumeProcess`), **Stop All (Confirmed)** (`POST /api/v1/jobs/stop-all`), **Promote Verified (N)**, Omni-Search (`Ctrl+K`), Shortcuts (`?`), PWA Install, and Docked Bottom Terminal (`Ctrl+\``).
-- **Vault Drives Footer & `DrivesTableModal`:** Displays per-drive visual capacity bars and opens `#drives-table-dialog` backed by `GET /api/v1/system/drives`.
-- **Docked Resizable Bottom Terminal (`#terminal-drawer`):** Height presets `S` (`25%`), `M` (`40%`), `L` (`60%`), `ResizeObserver` bottom auto-scroll latch, collapsible Filters toolbar, and split **Stop Current** / **Stop All** actions.
+### 4.1 Top Command Bar, Sidebar & Docked Bottom Terminal
+- **Breadcrumb & Live Status Pills:** Displays `Redroom / <Active Tab>`, version badge (`v0.2.0`), SSE `LIVE` indicator, and clickable **AI Status Pill** with 2-line **Styled Tooltips**.
+- **Global Mode Toggles & Appearance Quick-Selectors:** Toggle **Auto Watcher** (always starts **OFF** on launch for safety), **Auto-Promote**, and **Dry Run**; switch **Density** (`Compact`, `Comfort`, `Touch`) and **Theme** (`Auto`, `Dark`, `Light`) in sync with **Settings & Tools**.
+- **Global Action Buttons:** **Scan & Stage** / **Cancel**, **Pause Procs** / **Resume Procs** (`NtSuspendProcess` / `NtResumeProcess`), confirmed **Stop All** (`POST /api/v1/jobs/stop-all`), **Promote Verified (N)**, Omni-Search (`Ctrl+K`), Shortcuts (`?`), **App** (PWA install), and Terminal (`Ctrl+\``).
+- **Vault Drives Footer (`DrivesTableModal`):** Shows drive capacity bars in the sidebar footer and opens the full storage table (`GET /api/v1/system/drives`).
+- **Docked Bottom Terminal (`#terminal-drawer`):** Height presets `S` (`25%`), `M` (`40%`), `L` (`60%`), double-click resize handle reset to `M`, bottom auto-scroll latch, collapsible **Filters**, and **Stop Current** / **Stop All**.
 
 ### 4.2 Tab 1: Dashboard & Queue (`Alt+1`)
-- **4 KPI Summary Cards:** Queue & Staged, Verified Ready, Review Needed, and Host & Session metrics.
-- **Pipeline Paths & Options Bar:** Configure paths, Confidence Threshold Pills (`80%`–`98%`), Subtitles Mode (`Full Suite`, `Primary Only`, `Off`), Task Priority (`High` through `Low`), AI Mode (`Tiered AI`, `Tier 4 Uncapped`, `Micro-Brief`, `Manual Only`), and feature chips (`Deep Scan`, `Whisper ASR`, `Split Multi-Ep`, `Keep Raw Rips`, `Verify CRC32`).
-- **Dual Decoupled Progress Strips:** Separate **Pipeline** and **Promotion Transfer** progress strips so multi-GB file copies never obscure scan progress.
-- **Processing Queue & Staging Table:** Filter pills (`All`, `Verified`, `Review Needed`, `Active / Queued`), instant search, sortable columns, **Solve Folder with AI**, **Tier 4 Deep Scan**, **Stitch Parts Now**, CSV/JSON export, and **Clear & Reload Staging**.
+- **4 KPI Cards:** Queue & Staged, Verified Ready, Review Needed, and Host & Session metrics.
+- **Pipeline Paths & Options Bar:** Source/Destination/Scratch paths, Confidence Threshold Pills (`80%`–`98%`), Subtitles (`Full Suite`, `Primary Only`, `Off`), Task Priority (`High`–`Low / Idle`), AI Mode (`Tiered AI`, `Tier 4 Uncapped`, `Micro-Brief`, `Manual Only`), and toggle chips (`Auto Tier 4`, `Deep Scan`, `Whisper ASR`, `Split Multi-Ep`, `Keep Raw Rips`, `Verify CRC32`).
+- **Dual Decoupled Progress Strips:** Independent **Pipeline** and **Promotion Transfer** progress strips.
+- **Processing Queue & Staging:** Filter pills (`All`, `Verified`, `Review Needed`, `Active / Queued`), instant search, sortable columns, **Solve Folder with AI**, **Tier 4 Deep Scan**, CSV/JSON export, **Reload**, and **Clear & Reload Staging**.
 
 ### 4.3 Tab 2: Match Inspector & Manual Override (`Alt+2`)
-- **Top Inspector Action Bar:** **Preview & Subtitles**, **Consult Tiered AI**, **Tier 4 Uncapped**, **Promote Item**, and **Remove**.
-- **Library Collision Resolution Banner:** Appears when an item already exists in `mediaLibraries`, offering **Keep Both (`<Edition>` subfolder coexistence)**, **Replace Existing** (purging old master, `.mp4` transcode, stale sidecars, and empty edition folder), or **Skip**.
-- **Confidence Breakdown & Manual Override:** Inspect factor weights and extracted dialogue windows, pick from ranked TMDB/TheTVDB candidates, search live TMDB results (including `Season 0` Specials), or apply a custom metadata override (`EXTRA:<Title>` routes to `Extras\`).
+- **Inspector Action Bar:** **Preview & Subtitles**, **Consult Tiered AI**, **Tier 4 Uncapped**, **Promote Item**, and **Remove**.
+- **Library Collision Resolution Banner:** Appears when an item already exists across `mediaLibraries`, offering **Keep Both** (`<Edition>` subfolder isolation), **Replace Existing** (purges superseded `.mkv`, transcode rungs, stale sidecars, and empty edition subfolders), or **Skip**.
+- **Confidence Evidence & Manual Override:** Inspect factor scores and extracted dialogue windows, pick ranked TMDB/TheTVDB candidates, search live TMDB (`Season 0` Specials supported), or apply a custom override (`EXTRA:<Title>` routes to `Extras\`).
 
 ### 4.4 Tab 3: Library (`Alt+3`)
-- **Unified Media Library Browser & `os.scandir()` Scanner:** Scans local and network roots in `<2s`, groups resolution rungs (`(144p)`–`(2160p)`) under `(Original).mkv`, filters by Library Root / Category / Source, toggles `Flat Files` vs `Grouped by Title / Series`, exports CSV/JSON, and exposes **Preview**, **Re-Verify CRC32**, **Normalize ptX**, and **Merge Parts** actions.
+- Fast `os.scandir()` explorer across `libraryDir` and `mediaLibraries`, grouping Housekeeping transcode rungs (`(144p)`–`(2160p)`) under `(Original).mkv`, filtering by Category / Source / Library Root, toggling `Flat Files` vs `Grouped by Title`, exporting CSV/JSON, and triggering **Preview**, **Re-Verify CRC32**, **Normalize ptX**, and **Merge Parts**.
 
 ### 4.5 Tab 4: Schedules (`Alt+4`)
-- **Smart Load Guard & Manual Deferral:** Auto-defer scheduled jobs above CPU threshold (`65%`) or while a fullscreen D3D/game app is active; manually defer 1 hour or clear deferral.
-- **Scheduled Jobs & Coexistence Banner:** Configure `nightly_scan`, `weekly_scratch_clean`, and `daily_integrity_audit`; monitor live peer status pills (`Housekeeping :5178`, `ShadowLibrary :5179`, `Greenroom :8420`), active `.hklock` counts, and **Apply Recommended Coexistence Preset**.
+- Configure `nightly_scan`, `weekly_scratch_clean`, and `daily_integrity_audit` cadences with per-job Task Priority, **Defer 1 Hour** / **Clear Deferral**, **Smart Load Guard** (`Auto-Defer on Heavy System Load`, `CPU Threshold %` default `65%`, `Fullscreen / D3D Game Guard`), live sister-app peer status pills (`Housekeeping :5178`, `ShadowLibrary :5179`, `Greenroom :8420`), active `.hklock` counter, and **Apply Recommended Parity Settings**.
 
 ### 4.6 Tab 5: Remote & PWA (`Alt+5`)
-- **Network Endpoints, Offline SVG QR & Tailscale Serve HTTPS:** Lists Localhost, LAN, and Tailscale URLs with scannable SVG QR pairing, 1-click Tailscale Serve HTTPS (`:8580`), Admin PIN lock (`PBKDF2-HMAC-SHA256`), and `X-Redroom-Token` rotation.
+- Lists Localhost, LAN, and Tailscale endpoints, renders offline SVG QR pairing codes, enables/disables **Tailscale Serve HTTPS (`:8580`)**, configures Admin PIN lock (`PBKDF2-HMAC-SHA256`), and displays/rotates `X-Redroom-Token` API credentials.
 
 ### 4.7 Tab 6: System Doctor (`Alt+6`)
-- **Run System Doctor (`POST /api/v1/system/doctor/run`):** Executes a 12-point diagnostic check across Python, `MKVToolNix`, `FFmpeg`/`FFprobe`, `SubtitleEdit`, `chrome-lens-cli`, `Tesseract`, directory permissions, API key presence (via DPAPI flags), and `sister_coexistence`.
-- **Backup State (.7z) & Sanitized Diagnostic Bundle (.zip):** Creates compressed state backups and downloads redacted support bundles with zero plaintext secrets or personal home paths.
+- Runs **System Doctor** (`POST /api/v1/system/doctor/run`) verifying Python dependencies (without `torch`), `MKVToolNix`, `FFmpeg`/`FFprobe`, `SubtitleEdit`, `chrome-lens-cli`, `Tesseract`, directory permissions, DPAPI key status, and `sister_coexistence`. Exports `.7z` state backups (`Backup State`) and secret-scrubbed `.zip` diagnostic bundles (`Diagnostic Bundle`).
 
 ### 4.8 Tab 7: Settings & Tools (`Alt+7`)
-- Manage toolchain paths, Tier 4 sandboxed media binaries, UI density/theme (`compact`/`comfortable`/`touch`), watchdog/stability tolerances, multi-part handling (`merge` vs `keep_ptx`), subtitle delivery mode (`sidecar_and_inject` | `sidecar_only` | `inject_mkv`), TheTVDB/TMDB episode ordering, `.mkv.hash` sidecars, DPAPI-protected API keys, notification webhooks, 20-snapshot Config History rollback, and JSON/YAML import/export.
+- Inspects toolchain health and Tier 4 sandboxed pathed binaries (including custom tool key validation), switches UI density/theme, tunes watchdog timeouts and runtime tolerances, selects Multi-Part handling (`merge` vs `keep_ptx`), Subtitle Delivery (`both` / `sidecar_only` / `inject_only` persisted cleanly to `sidecar_and_inject` / `sidecar_only` / `inject_mkv`), TV Episode Ordering (`tvdb_aired` vs `tmdb`), `.mkv.hash` sidecar emission, DPAPI-encrypted API keys, notification webhooks, 20-snapshot **Config History** rollback, JSON/YAML config export, and daemon maintenance controls.
 
-### 4.9 Built-In Media & Auto-Subtitle Viewer Modal & Global Hotkeys
-- Streams MKV video via HTTP `206` Byte-Range requests (auto-remuxing AC3/DTS/TrueHD to AAC via FFmpeg when needed), loads companion `.srt` sidecars as live WebVTT `<track>` pills, provides Quick Verify chapter jumps, and exports `.m3u` playlists for external players.
-- **Hotkeys:** `Ctrl+K` (Omni-Search), `Ctrl+S` (Save Settings), `Ctrl+\`` (Toggle Terminal), `?` (Shortcuts), `Alt+1..Alt+7` (Switch Tabs), `Esc` (Close Modal).
+### 4.9 Built-In Media & Subtitle Viewer Modal & Global Hotkeys
+- Streams MKV files via HTTP `206` Byte-Range requests (auto-remuxing AC3/DTS/TrueHD surround audio to stereo AAC on the fly), loads `.srt` sidecars as selectable WebVTT `<track>` subtitles, offers Quick Verify chapter jumps, and exports `.m3u` playlists—working identically over `/` and `/app/redroom/`.
+- **Hotkeys:** `Ctrl+K` (Omni-Search), `Ctrl+S` (Save Settings), `Ctrl+\`` (Toggle Terminal), `?` (Shortcuts), `Alt+1`–`Alt+7` (Switch Tabs), `Esc` (Close Modal).
 
 ---
 
 ## 5. Everyday Workflows
 
-1. **Batch Scan, Review & Promotion:** Drop `.mkv` disc rips into `<SourceDir>`, click **Scan & Stage**, verify matches (`>= 98%` default), and click **Promote Verified (N)** to write CRC32-checked masters and `.mkv.hash` sidecars to `<ProcessedDir>`.
-2. **Holistic Folder Solving & Tier 4 Inspection:** For discs with scrambled playlists or missing subtitles, click **Solve Folder with AI** or **Tier 4 Deep Scan** to analyze sibling tracks, title cards, and MakeMKV `.mpls` tags.
-3. **Hands-Free Ripping with Auto Watcher:** Toggle **Auto Watcher** ON before ripping; Redroom holds writing files in `Stabilizing` until file locks and byte deltas settle for `fileStabilitySeconds` (`30s`).
-4. **Multi-Edition Upgrades (`DVD` vs. `Blu-ray`):** Choose **Keep Both** to isolate editions inside `<Edition>` subfolders or **Replace Existing** to atomically upgrade an older release and prune superseded sidecars/transcodes.
+1. **Batch Scan, Review & Promote:** Drop `.mkv` rips into Source, click **Scan & Stage**, review any `< threshold` matches in **Match Inspector**, then click **Promote Verified (N)** to write CRC32-verified masters and `.mkv.hash` sidecars to Destination.
+2. **Holistic Folder Solving & Tier 4 Forensics:** On discs with scrambled playlists or missing dialogue tracks, run **Solve Folder with AI** or **Tier 4 Deep Scan** to examine sibling files, title cards, and MakeMKV metadata inside an isolated scratch sandbox.
+3. **Hands-Free Ripping with Auto Watcher:** Enable **Auto Watcher** before starting disc rips; Redroom keeps writing files in `Stabilizing` until file write locks clear and byte sizes stabilize for `fileStabilitySeconds` (`30s`).
+4. **Multi-Edition Upgrades (`DVD` vs. `Blu-ray`):** Choose **Keep Both** to isolate editions inside dedicated `<Edition>` subfolders or **Replace Existing** to atomically replace older releases and clean empty folders.
+5. **Multi-Part Episodes (`merge` vs. `keep_ptx`):** Stitch `pt1 + pt2` losslessly with rebased subtitles via `mkvmerge`, or enforce Plex terminal `* - * ptX.mkv` naming across `keep_ptx` libraries.
 
 ---
 
-## 6. Troubleshooting & FAQ
+## 6. Notifications, Tray & Scheduling
 
-- **Why did a portable install warn about DPAPI secret recovery on a different PC/user?**
-  `data/secrets.dpapi` is encrypted with Windows DPAPI `CurrentUser` scope. Moving a portable folder to a new Windows account quarantines the unreadable vault (`data/quarantine/secrets.corrupt_*.dpapi`) so Redroom boots cleanly; re-enter your API keys in **Settings & Tools (`Alt+7`)**.
-- **Why does an item stay on `Stabilizing` during Auto Watcher?**
-  Your ripping or authoring tool still holds an exclusive write lock or the file size changed within the `fileStabilitySeconds` (`30s`) debounce window.
-- **How do I pause heavy FFmpeg/OCR work without losing progress?**
-  Click **Pause Procs** in the top bar to suspend active child processes (`NtSuspendProcess`), then **Resume Procs** when ready.
-- **How do I reset `.staging` without deleting raw disc rips?**
-  Click **Clear & Reload Staging** in the Queue toolbar; raw files in `<SourceDir>` remain untouched.
-- **Why is video playback missing sound in the browser?**
-  Surround codecs (AC3/DTS/TrueHD) trigger on-the-fly FFmpeg stereo AAC remuxing (`remux=1`) while keeping video streams lossless.
+- **Standalone Tray vs. `Mother` Suite Supervision:** When launched standalone, Redroom places a Win32 system tray icon next to the Windows clock for quick dashboard open, watcher status, and clean shutdown. When launched under `Mother` (`--managed-by-suite`), Redroom yields tray ownership to `Mother`'s unified tray and suppresses duplicate Windows Startup entries.
+- **Notifications:** In **Settings & Tools (`Alt+7`)**, enable **Windows Tray Balloon Toasts** and/or set an optional **Discord Webhook URL** (encrypted in `data\secrets.dpapi`) for batch start, completion, and error/rollback alerts.
+- **Smart Load Guard:** Scheduled jobs (`nightly_scan`, `weekly_scratch_clean`, `daily_integrity_audit`) pause automatically while host CPU exceeds `autoDeferCpuThresholdPercent` (`65%`), RAM pressure is critical, or a fullscreen D3D game/presentation is active, resuming automatically once the system goes idle.
+
+---
+
+## 7. Troubleshooting & FAQ
+
+- **Portable move warned about DPAPI secret recovery (`secrets.corrupt_*.dpapi`):**
+  `data\secrets.dpapi` is encrypted under Windows DPAPI `CurrentUser` scope. Moving a portable install to another Windows account or machine safely quarantines the unreadable vault into `data\quarantine\secrets.corrupt_*.dpapi` (tracked in `quarantine.manifest.json`) so Redroom starts cleanly; re-enter API keys in **Settings & Tools (`Alt+7`)**.
+- **Items remain on `Stabilizing` during Auto Watcher:**
+  Your ripping tool still holds an exclusive file handle, or the file size changed within the `fileStabilitySeconds` (`30s`) debounce window.
+- **Need CPU/disk back mid-rip without losing staging progress:**
+  Click **Pause Procs** in the top bar (`NtSuspendProcess`) and **Resume Procs** later, or click **Stop All** for an immediate clean cancellation.
+- **Promotion reports a master collision (`keep_both` or `replace`):**
+  The target title/episode already exists in Destination or one of your `mediaLibraries` roots. Select **Keep Both** to place the new rip in its own `<Edition>` folder, or **Replace Existing** in Match Inspector.
+- **No audio during in-browser preview playback:**
+  Browser `<video>` elements cannot decode AC3/DTS/TrueHD natively; Redroom automatically engages live FFmpeg AAC remuxing (`remux=1`) while keeping video playback lossless.
+- **Subpath `/app/redroom/` proxy shows stale cached assets:**
+  Hard-refresh once (`Ctrl+F5`) so the `v0.2.0` service worker (`redroom-shell-v0.2.0`) registers scoped to `/app/redroom/` and bypasses `/api/` calls.
+
+---
+
+## 8. Glossary
+
+- **Zero-Copy Staging (`.staging\`):** Temporary NTFS hardlink workspace inside Source where matching, OCR/ASR, and compilation splits run without modifying raw rips.
+- **Promotion:** Atomic, serialized copy/move + EBML header check + IEEE 802.3 CRC32 verification moving verified staged items into canonical library folders.
+- **`<Edition>` Isolation:** Placing each cut or format (`DVD`, `BR`, `UHD`) in its own folder under the movie or episode so 8-role `.srt` sidecars never collide.
+- **`PidSentinelLock` (`.hklock`):** Process-start-time-verified lockfile preventing Redroom and sister apps from mutating the same directory simultaneously.
+- **`SettingsStoreV2` (`data/config/settings*.json`):** Split JSON configuration store separating core paths/UI (`settings.json`), pipeline behavior (`settings.pipeline.json`), and external tools (`settings.tools.json`) with a 20-snapshot rollback buffer.
+- **DPAPI Vault (`data/secrets.dpapi`):** Windows user-scoped encrypted store isolating API keys, Admin PIN hashes, API tokens, and Discord webhook URLs from plaintext configs and logs.

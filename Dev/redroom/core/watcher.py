@@ -1,13 +1,13 @@
 """Dual-Check Automated Background Watcher with 30s File Stability, Feedback Loop Guard & Startup Backlog Scan."""
 import os
-import time
 import threading
+import time
 from pathlib import Path
-from typing import Any, Iterable, List, Optional, Dict, Tuple, Callable, Set
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 try:
-    from watchdog.observers import Observer
     from watchdog.events import FileSystemEventHandler
+    from watchdog.observers import Observer
 except ImportError:
     class FileSystemEventHandler:
         pass
@@ -27,8 +27,8 @@ except ImportError:
 
 from redroom.core.coexistence import is_sister_temp_or_meta_file
 from redroom.core.config import CONFIG, RedroomConfig
-from redroom.core.prober import Prober
 from redroom.core.pipeline import MediaPipeline, StagedItem
+from redroom.core.prober import Prober
 from redroom.core.terminal import TerminalStatus
 
 
@@ -54,7 +54,7 @@ class RipDebounceHandler(FileSystemEventHandler):
         self.progress_callback = progress_callback
         self.status_callback = status_callback
         self.promote_callback = promote_callback
-        
+
         # Track: path -> (last_size_bytes, first_stable_timestamp)
         self._candidates: Dict[Path, Tuple[int, float]] = {}
         self._locked_log_ts: Dict[Path, float] = {}

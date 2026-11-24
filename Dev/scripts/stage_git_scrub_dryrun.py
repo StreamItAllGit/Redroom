@@ -86,9 +86,9 @@ def build_default_redaction_rules() -> list[RedactionRule]:
         ),
         RedactionRule(
             rule_id="user_profile_path",
-            filter_expr=r"""regex:(?i)[A-Za-z]:\\Users\\[^\\/:*?"<>|\r\n]+==><USER_PROFILE>""",
-            scan_regex=r"""(?i)[A-Za-z]:\\Users\\[^\\/:*?"<>|\r\n]+""",
-            description="Redact OS user profile paths.",
+            filter_expr=r"""regex:(?i)[A-Za-z]:[\\/]+Users[\\/]+(?!Public|Default|demo|<)[^\\/:*?"<>|\r\n]+==><USER_PROFILE>""",
+            scan_regex=r"""(?i)[A-Za-z]:[\\/]+Users[\\/]+(?!Public|Default|demo|<)[^\\/:*?"<>|\r\n]+""",
+            description="Redact OS user profile paths (backslash and forward-slash forms).",
         ),
         RedactionRule(
             rule_id="python_install_path",

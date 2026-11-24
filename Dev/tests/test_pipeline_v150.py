@@ -7,18 +7,17 @@
 6. Unified telemetry & progress callbacks across pipeline, subtitles, ASR, and splitter
 """
 import os
-import stat
-import time
 import shutil
+import stat
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from redroom.core.config import RedroomConfig
 from redroom.core.matcher import MatchResult
-from redroom.core.prober import Prober, MediaProbeResult, TrackInfo
-from redroom.core.pipeline import MediaPipeline, strip_work_uid
-from redroom.core.watcher import RipDebounceHandler, MediaWatcher
+from redroom.core.pipeline import MediaPipeline
+from redroom.core.prober import MediaProbeResult, Prober, TrackInfo
+from redroom.core.watcher import MediaWatcher, RipDebounceHandler
 
 
 class TestPipelineV150(unittest.TestCase):

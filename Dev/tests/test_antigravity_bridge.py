@@ -1,6 +1,6 @@
 """Unit tests for the Antigravity micro-prompt builder and response parser."""
 import unittest
-from pathlib import Path
+
 from redroom.core.antigravity_bridge import AntigravityBridge
 
 

@@ -81,10 +81,10 @@ Redroom pairs two `.NET 8` C# executables (`Redroom.Launcher` and `Redroom.Insta
 flowchart TD
     subgraph DotNet ["Native .NET 8 Binaries & Packaging (win-x64)"]
         CsLauncher["Dev/launcher/Program.cs - Redroom.exe (RootLauncherHost)"]
-        CsRunner["Dev/installer/RedroomInstallerRunner.cs - StandardInstallerHost Wrapper"]
-        CsHooks["Dev/installer/RedroomInstallerHooks.cs - Legacy Stop, Suite Manifest & Migration"]
+        CsRunner["Dev/installer/RedroomInstallerRunner.cs + ArgParser.cs - Async StandardInstallerHost"]
+        CsHooks["Dev/installer/RedroomInstallerHooks.cs + ProcessHooks.cs + SignalHooks.cs + MotherHooks.cs"]
         InstManifest["Dev/installer/installer.manifest.json (schemaVersion: 2)"]
-        PyEmbed["Relocatable Embedded Python 3.13 + cp313 Wheelhouse"]
+        PyEmbed["Relocatable Embedded Python 3.13 + cp313 Wheelhouse (pkg_python_embed.py)"]
         CsRunner --> CsHooks
         CsRunner --> InstManifest
         CsRunner -.->|"Bundles payload"| CsLauncher
@@ -94,9 +94,10 @@ flowchart TD
     subgraph PyWeb ["Python Web & Suite Layer (redroom.web / redroom.ui)"]
         PyCLI["redroom/ui/cli.py - Typer CLI (_safe_echo, ExitCode 2/3)"]
         WebDaemon["redroom/web/daemon.py - Lifecycle & --managed-by-suite"]
-        WebProxy["redroom/web/subpath_proxy.py - X-Forwarded-Prefix Validation"]
+        WebProxy["redroom/web/subpath_proxy.py - Prefix & MOTHER_GATEWAY_URL Fallback"]
         WebServer["redroom/web/server.py - Starlette Routes & GZip-Safe SSE"]
         WebAuth["redroom/web/auth.py - Pure-ASGI 6-Tier AuthMiddleware"]
+        WebNet["redroom/web/network.py - CIDR, Loopback & Tailscale Helpers"]
         WebMedia["redroom/web/media.py - HTTP 206 Stream & WebVTT"]
         WebOrch["redroom/web/orchestrator.py - Queue, SSE & DPAPI Indicators"]
         WebStatic["redroom/web/static/ - subpath-base.js (rrUrl), sw.js v0.2.0"]
@@ -117,6 +118,7 @@ flowchart TD
     CsLauncher --> PyCLI --> WebDaemon --> WebServer
     WebServer --> WebProxy
     WebServer --> WebAuth
+    WebAuth --> WebNet
     WebServer --> WebOrch
     WebServer --> WebMedia
     WebServer --> WebStatic
@@ -135,17 +137,19 @@ flowchart TD
 | File Path | Role & Key Symbols |
 | :--- | :--- |
 | [`Dev/redroom/__init__.py`](../redroom/__init__.py) | Package version (`0.2.0`) and `ensure_foundation_sdk_path()` `sys.path` bootstrap (`Dev/lib` / `app/lib`). |
-| [`Dev/redroom/core/settings_v2.py`](../redroom/core/settings_v2.py) | `SettingsStoreV2` wrapping `foundation_core.settings.GranularSettingsStore` (`data/config/settings.json`, `settings.pipeline.json`, `settings.tools.json`, `_extra`, `v1 -> v2` migration). |
+| [`Dev/redroom/core/settings_v2.py`](../redroom/core/settings_v2.py) | `SettingsStoreV2` wrapping `foundation_core.settings.GranularSettingsStore` (`data/config/settings.json`, `settings.pipeline.json`, `settings.tools.json`, `_extra`, `v1 -> v2` migration; envelope keys excluded from `_extra`). |
 | [`Dev/redroom/core/secrets_dpapi.py`](../redroom/core/secrets_dpapi.py) | `DpapiSecretsStore` (`ctypes.windll.crypt32` `CurrentUser` DPAPI using `"Foundation.Core.DpapiSecretStore.v1"` entropy, wrong-user `.corrupt_<ts>` quarantine recovery, `scrub_plaintext_secrets()`, `has*` indicators). |
 | [`Dev/redroom/core/quarantine_store.py`](../redroom/core/quarantine_store.py) | `QuarantineStoreV2` managing `data/quarantine/quarantine.manifest.json` (`schemaVersion: 2`). |
 | [`Dev/redroom/core/hashing.py`](../redroom/core/hashing.py) | `StreamHashDigest`, `compute_stream_hashes`, and sidecar `.hash` helpers (decoupled from removed vendored `foundation_core`). |
 | [`Dev/redroom/core/coexistence.py`](../redroom/core/coexistence.py) | `.hklock` & work-dir locking via `foundation_core.locks.{PidSentinelLock, get_process_state, utc_iso_ms}` (`±2s` PID-reuse safe). |
-| [`Dev/redroom/core/config.py`](../redroom/core/config.py) | `RedroomConfig`, `_default_data_home()` containment (no `~/.mkv-episode-matcher` fallback outside `--migrate-legacy`), `sandbox_seam` enforcement (`ExitCode = 3`), and Job Object subprocess watchdog. |
+| [`Dev/redroom/core/config.py`](../redroom/core/config.py) | `RedroomConfig`, `_default_data_home()` containment, `validate_data_containment()` (separating state paths vs sandbox media drives), `sandbox_seam` (`ExitCode = 3`), and Job Object subprocess watchdog. |
 | [`Dev/redroom/core/asr.py`](../redroom/core/asr.py) | `LocalASREngine` over `faster-whisper` and `ctranslate2` (zero `torch` dependency). |
-| [`Dev/redroom/web/subpath_proxy.py`](../redroom/web/subpath_proxy.py) | `X-Forwarded-Prefix` validation/normalization and subpath URL construction for `/app/redroom/` reverse proxy routing. |
+| [`Dev/redroom/web/network.py`](../redroom/web/network.py) | CIDR/loopback IP classification, `Tailscale-User` header validation, and proxy-header trust checks consumed by `auth.py`. |
+| [`Dev/redroom/web/subpath_proxy.py`](../redroom/web/subpath_proxy.py) | `X-Forwarded-Prefix` validation, `MOTHER_GATEWAY_URL` origin fallback (when `X-Forwarded-Host` is absent), and subpath URL construction for `/app/redroom/` routing. |
 | [`Dev/redroom/web/static/subpath-base.js`](../redroom/web/static/subpath-base.js) | `rrBasePrefix()` and `rrUrl(path)` client-side subpath prefix helpers used across `app.js`, `shell-parity.js`, `library-parity.js`, and `sw.js`. |
 | [`Dev/suite.manifest.json`](../suite.manifest.json) | Strict `camelCase` `v2` `Mother` suite descriptor (`sdkVersion: "0.5.5"`, `minSuiteVersion: "0.3.0"`, `gatewayBasePath: "/app/redroom"`, `residency`, `workerArgs`). |
-| [`Dev/installer/RedroomInstallerRunner.cs`](../installer/RedroomInstallerRunner.cs) | Wraps `Foundation.Installer.StandardInstallerHost` / `InstallerEngineCore` with pre/post hooks (`RedroomInstallerHooks.cs`) and Release `ExitCode = 2` / Sandbox `ExitCode = 3` guards. |
+| [`Dev/installer/RedroomInstallerRunner.cs`](../installer/RedroomInstallerRunner.cs) | Async `StandardInstallerHost` wrapper (`ArgParser.cs`, `Hooks.cs`, `ProcessHooks.cs`, `SignalHooks.cs`, `MotherHooks.cs`) with dedicated STA UI thread and Release `ExitCode = 2` / Sandbox `ExitCode = 3` guards. |
+| [`Dev/scripts/pkg_stage.py`](../scripts/pkg_stage.py) | Stages clean `Builds/v<Version>/` alongside [`pkg_python_embed.py`](../scripts/pkg_python_embed.py), [`pkg_release_bundle.py`](../scripts/pkg_release_bundle.py), and [`pkg_release_archives.py`](../scripts/pkg_release_archives.py). |
 
 ---
 

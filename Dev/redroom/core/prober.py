@@ -1,13 +1,13 @@
 """Media inspection and container probing via mkvmerge and ffprobe."""
+import ctypes
+import json
 import os
 import re
-import time
-import json
-import ctypes
 import subprocess
-from pathlib import Path
+import time
 from dataclasses import dataclass, field
-from typing import Optional, List, Dict, Any
+from pathlib import Path
+from typing import List, Optional
 
 from redroom.core.config import CONFIG, RedroomConfig
 
@@ -130,11 +130,11 @@ class Prober:
         """Extracts edition tags, disc track identifiers, and source hints from filename."""
         edition_match = re.search(r"\{edition-([^}]+)\}", filename, re.IGNORECASE)
         edition_tag = edition_match.group(1) if edition_match else None
-        
+
         # Check for disc track pattern (e.g., DVD-B1, B1, C2, c9, t01)
         disc_match = re.search(r"(\b(?:DVD-|BR-|UHD-)?[BCbc]\d+\b|\bt\d+\b)", filename)
         disc_tag = disc_match.group(1).upper() if disc_match else None
-        
+
         # Source hint
         source_hint = "DVD"
         if "UHD" in filename.upper() or "4K" in filename.upper() or "2160" in filename:

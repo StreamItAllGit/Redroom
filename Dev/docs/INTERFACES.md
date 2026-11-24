@@ -11,11 +11,11 @@
 
 ## 1. Authentication, Pure-ASGI Middleware & Subpath Reverse-Proxy Contract
 
-All routes mounted by `create_web_app()` pass through pure-ASGI `RedroomAuthMiddleware` (`async def __call__(self, scope, receive, send)` in [`Dev/redroom/web/auth.py`](../redroom/web/auth.py)), storing the authorization verdict on `scope["state"]["auth"]` without buffering response bodies so client disconnects terminate active `ffmpeg` preview streams immediately.
+All routes mounted by `create_web_app()` pass through pure-ASGI `RedroomAuthMiddleware` (`async def __call__(self, scope, receive, send)` in [`Dev/redroom/web/auth.py`](../redroom/web/auth.py), backed by CIDR/loopback/Tailscale checks in [`Dev/redroom/web/network.py`](../redroom/web/network.py)), storing the authorization verdict on `scope["state"]["auth"]` without buffering response bodies so client disconnects terminate active `ffmpeg` preview streams immediately.
 
 ### 1.1 Subpath Proxy Contract (`/app/redroom/`)
 When `Mother` (or another reverse proxy) mounts Redroom at `/app/redroom/` and passes **`X-Forwarded-Prefix: /app/redroom`**:
-- [`Dev/redroom/web/subpath_proxy.py`](../redroom/web/subpath_proxy.py) validates and normalizes `X-Forwarded-Prefix` (rejecting unsafe/external schemes or traversal segments).
+- [`Dev/redroom/web/subpath_proxy.py`](../redroom/web/subpath_proxy.py) validates and normalizes `X-Forwarded-Prefix` (rejecting unsafe/external schemes or traversal segments) and falls back to the validated `MOTHER_GATEWAY_URL` origin when `X-Forwarded-Host` is absent and `Host` is loopback.
 - [`Dev/redroom/web/media.py`](../redroom/web/media.py) prepends the validated prefix to synthesized `/api/v1/media/*` stream, raw, WebVTT, and `.m3u` URLs while preserving HTTP `206 Partial Content` byte-range streaming.
 - [`Dev/redroom/web/server.py`](../redroom/web/server.py) `_MediaSafeGZipMiddleware` skips GZip compression on `/api/v1/events` SSE and `/api/v1/media/*`, emitting `10s` keepalives with `Cache-Control: no-cache` and `X-Accel-Buffering: no`.
 - Frontend assets (`index.html`, [`Dev/redroom/web/static/subpath-base.js`](../redroom/web/static/subpath-base.js) exposing `rrBasePrefix()` and `rrUrl(path)`, `sw.js` `redroom-shell-v0.2.0` bypassing `/\/api\//`, and scoped `manifest.webmanifest`) resolve `./` relative URLs cleanly at both `/` and `/app/redroom/`.
@@ -110,7 +110,7 @@ Strict `camelCase` (`schemaVersion: 2`, `manifestType: "suite-app"`, duplicate `
 
 ### 4.2 Declarative Installer Manifest ([`Dev/installer/installer.manifest.json`](../installer/installer.manifest.json))
 - `schemaVersion: 2`, `manifestType: "installer-manifest"`, `appId: "redroom"`, `umbrellaSubpath: "StreamItAll\\Mother\\Redroom"`, `supportedProfiles: ["lightweight", "full", "custom"]`.
-- `RedroomInstallerRunner.cs` + `RedroomInstallerHooks.cs` wrap `Foundation.Installer.StandardInstallerHost` / `InstallerEngineCore`: stop legacy installs and external system-Python `pythonw.exe` daemons before upgrade, omit competing Startup shortcuts when `--suite-dir` is passed, copy `suite.manifest.json` -> `<SuiteDir>\Mother\manifests\redroom.manifest.json`, support opt-in `--migrate-legacy`, enforce Release `ExitCode = 2` on `--automation-port`/`--manifest`/`--payload-url`/`--payload-sha256`, and enforce `ExitCode = 3` on `SandboxEnvironmentSeam`.
+- `RedroomInstallerRunner.cs` (+ `RedroomInstallerArgParser.cs`, `RedroomInstallerHooks.cs`, `RedroomInstallerProcessHooks.cs`, `RedroomInstallerSignalHooks.cs`, `RedroomInstallerMotherHooks.cs`) asynchronously wrap `Foundation.Installer.StandardInstallerHost` / `InstallerEngineCore` with a dedicated STA WinForms UI thread: stop legacy installs and external system-Python `pythonw.exe` daemons before upgrade, omit competing Startup shortcuts when `--suite-dir` is passed, copy `suite.manifest.json` -> `<SuiteDir>\Mother\manifests\redroom.manifest.json`, support opt-in `--migrate-legacy`, enforce Release `ExitCode = 2` on `--automation-port`/`--manifest`/`--payload-url`/`--payload-sha256`, and enforce `ExitCode = 3` on `SandboxEnvironmentSeam`.
 
 ---
 

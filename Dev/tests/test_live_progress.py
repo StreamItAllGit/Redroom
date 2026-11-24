@@ -4,14 +4,14 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
-from redroom.core.config import RedroomConfig
-from redroom.core.prober import TrackInfo, MediaProbeResult
-from redroom.core.subtitles import SubtitleManager
 from redroom.core.asr import LocalASREngine
-from redroom.core.splitter import LosslessSplitter
+from redroom.core.config import RedroomConfig
 from redroom.core.pipeline import MediaPipeline
+from redroom.core.prober import MediaProbeResult, TrackInfo
+from redroom.core.splitter import LosslessSplitter
+from redroom.core.subtitles import SubtitleManager
 
 
 class TestLiveProgressAndSubtitles(unittest.TestCase):

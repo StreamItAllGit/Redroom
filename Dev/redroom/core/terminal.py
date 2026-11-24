@@ -5,7 +5,7 @@ import threading
 
 class TerminalStatus:
     """Manages single-line in-place progress updates on interactive terminals (TTY).
-    
+
     Provides thread-safe carriage-return updates, safe clearing before permanent log emissions,
     and clean finish newline transitions.
     """

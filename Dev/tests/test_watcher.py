@@ -2,9 +2,10 @@
 import tempfile
 import unittest
 from pathlib import Path
+
 from redroom.core.config import RedroomConfig
-from redroom.core.watcher import RipDebounceHandler
 from redroom.core.pipeline import MediaPipeline
+from redroom.core.watcher import RipDebounceHandler
 
 
 class TestWatcher(unittest.TestCase):

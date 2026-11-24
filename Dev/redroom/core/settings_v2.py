@@ -350,7 +350,7 @@ class SettingsStoreV2:
             elif k in _V1_SNAKE_TO_V2:
                 mk = _V1_SNAKE_TO_V2[k]
                 (seeded_pipe if mk in PIPELINE_SETTINGS_KEYS else (seeded_tools if mk in TOOLS_SETTINGS_KEYS else core_doc))[mk] = v
-            else:
+            elif k not in _ENVELOPE_KEYS:
                 combined_extra[k] = v
         res_pipe = self.store.load_or_self_heal(
             PIPELINE_SETTINGS_FILE, lambda: {**self._split_dict(default_v2_settings(self.data_dir))[1], **seeded_pipe},
@@ -364,7 +364,7 @@ class SettingsStoreV2:
             for ek, ev in dict(sub_res.extra).items():
                 if ek == "_extra" and isinstance(ev, Mapping):
                     combined_extra.update(dict(ev))
-                elif not extract_secrets_from_mapping({ek: ev}):
+                elif ek not in _ENVELOPE_KEYS and not extract_secrets_from_mapping({ek: ev}):
                     combined_extra[ek] = ev
         merged = {**default_v2_settings(self.data_dir), **core_doc}
         merged.update(res_pipe.value if (had_pipe or not seeded_pipe) else seeded_pipe)

@@ -55,8 +55,18 @@ target-version = "py312"
 select = ["E", "F", "W", "I"]
 ignore = ["E501"]
 
+[tool.ruff.lint.isort]
+combine-as-imports = true
+known-first-party = ["redroom", "foundation_core"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**/*.py" = ["E402", "E741", "F841"]
+"**/tests/*.py" = ["E402", "E741", "F841"]
+"tests/*.py" = ["E402", "E741", "F841"]
+
 [tool.mypy]
 python_version = "3.12"
+mypy_path = ["Dev/lib", "Dev", "lib", "."]
 warn_return_any = true
 warn_unused_configs = true
 ignore_missing_imports = true

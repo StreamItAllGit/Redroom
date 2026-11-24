@@ -1,7 +1,8 @@
 """Unit tests for container probing and tag extraction."""
 import unittest
 from pathlib import Path
-from redroom.core.prober import Prober, TrackInfo
+
+from redroom.core.prober import Prober
 
 
 class TestProber(unittest.TestCase):

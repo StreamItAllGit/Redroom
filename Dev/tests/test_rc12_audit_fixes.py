@@ -4,11 +4,10 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
 
-from redroom.core.antigravity_bridge import AntigravityBridge, clean_ai_episode_title
+from redroom.core.antigravity_bridge import clean_ai_episode_title
 from redroom.core.config import RedroomConfig
-from redroom.core.logger import RedroomLogger, sanitize_crash_text
+from redroom.core.logger import RedroomLogger
 from redroom.core.matcher import ConfidenceBreakdown, MatchResult
 from redroom.core.pipeline import MediaPipeline, StagedItem
 from redroom.core.watcher import MediaWatcher

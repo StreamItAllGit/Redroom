@@ -7,7 +7,6 @@
 - Explicit [Step 2/5 • ID Dialogue] vs [Step 4/5 • Sidecar <Role>] telemetry & live match preview
 - Size-aware responsive GUI layout calculators & real CustomTkinter multi-resolution resize smoke test
 """
-import ctypes
 import json
 import os
 import sys
@@ -23,13 +22,12 @@ from typer.testing import CliRunner
 
 import redroom
 from redroom.core.config import (
-    RedroomConfig,
     ABOVE_NORMAL_PRIORITY_CLASS,
     BELOW_NORMAL_PRIORITY_CLASS,
-    is_pid_alive,
+    RedroomConfig,
     register_active_scratch,
-    unregister_active_scratch,
     safe_unlink,
+    unregister_active_scratch,
 )
 from redroom.core.matcher import ConfidenceBreakdown, MatchResult
 from redroom.core.pipeline import MediaPipeline, StagedItem
@@ -37,7 +35,6 @@ from redroom.core.prober import MediaProbeResult, TrackInfo
 from redroom.core.subtitles import SubtitleManager
 from redroom.ui.cli import app as cli_app
 from redroom.ui.gui import (
-    QueueEntry,
     RedroomApp,
     compute_options_grid_columns,
     compute_table_columns,
@@ -970,8 +967,9 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
 
     def test_tier2_investigative_tools_and_offline_specials_full_srt_discovery(self):
         """Verifies Tier 2 custom investigative tools and dynamic Season 0 Specials + full-SRT candidate discovery."""
-        from redroom.core.antigravity_bridge import AntigravityBridge
         from unittest.mock import MagicMock
+
+        from redroom.core.antigravity_bridge import AntigravityBridge
 
         self.config.confidence_threshold = 0.98
         self.config.gemini_api_key = ""

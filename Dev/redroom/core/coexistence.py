@@ -149,7 +149,8 @@ def _probe_sister_status(url: str, timeout_s: float = 0.25) -> Optional[Dict[str
         req = urllib.request.Request(url, headers={"Accept": "application/json"})
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             if resp.status == 200:
-                return json.loads(resp.read().decode("utf-8", errors="replace"))
+                parsed = json.loads(resp.read().decode("utf-8", errors="replace"))
+                return dict(parsed) if isinstance(parsed, dict) else None
     except Exception:
         return None
     return None

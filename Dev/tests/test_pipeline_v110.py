@@ -9,9 +9,8 @@ import unittest
 from pathlib import Path
 
 from redroom.core.config import RedroomConfig
-from redroom.core.pipeline import MediaPipeline, StagedItem
 from redroom.core.matcher import MatchResult
-from redroom.core.prober import MediaProbeResult, ChapterInfo, TrackInfo
+from redroom.core.pipeline import MediaPipeline, StagedItem
 
 
 class TestPipelineV110(unittest.TestCase):

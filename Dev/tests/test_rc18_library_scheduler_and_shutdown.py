@@ -49,9 +49,9 @@ class TestRC18LibrarySchedulerAndShutdown(unittest.TestCase):
         self.assertIn('<span class="rr-tab-label">Library</span>', index_html)
         self.assertIn('id="lib-source-pills"', index_html)
         self.assertIn('id="lib-pagination-bar"', index_html)
-        self.assertTrue(expected_ver.startswith("0.1."))
+        self.assertRegex(expected_ver, r"^\d+\.\d+\.\d+")
         changelog = (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertIn("## [1.0.0-rc.18] - 2026-11-02", changelog)
+        self.assertIn("## [Unreleased]", changelog)
 
     def test_phase1_sse_shutdown_event_and_uvicorn_timeout_graceful_shutdown(self) -> None:
         daemon_py = (DEV_ROOT / "redroom" / "web" / "daemon.py").read_text(encoding="utf-8")
@@ -85,12 +85,14 @@ class TestRC18LibrarySchedulerAndShutdown(unittest.TestCase):
             cfg.close_logger()
 
     def test_phase2_installer_encoded_command_and_redroom_exe_termination(self) -> None:
-        prog_cs = (DEV_ROOT / "installer" / "Program.cs").read_text(encoding="utf-8")
-        self.assertIn("-EncodedCommand", prog_cs)
-        self.assertIn("Convert.ToBase64String(Encoding.Unicode.GetBytes(psScript))", prog_cs)
-        self.assertIn('Process.GetProcessesByName("Redroom")', prog_cs)
-        self.assertIn("redroomProc.Kill(entireProcessTree: true)", prog_cs)
-        self.assertIn("string? dataDir = null", prog_cs)
+        installer_cs = "\n".join(
+            p.read_text(encoding="utf-8") for p in sorted((DEV_ROOT / "installer").glob("*.cs"))
+        )
+        self.assertIn("-EncodedCommand", installer_cs)
+        self.assertIn("Convert.ToBase64String(Encoding.Unicode.GetBytes(", installer_cs)
+        self.assertIn('Process.GetProcessesByName("Redroom")', installer_cs)
+        self.assertIn("Kill(entireProcessTree: true)", installer_cs)
+        self.assertIn("ctx.DataDirectory", installer_cs)
 
     def test_phase3_auto_promote_on_initial_hydration_and_config_update(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

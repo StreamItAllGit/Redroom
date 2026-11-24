@@ -1,6 +1,6 @@
 // @module: Redroom.Installer.Program
-// @purpose: Single-EXE setup/uninstaller entrypoint loading GZip Foundation assemblies via AssemblyLoadContext.Default and delegating to RedroomInstallerRunner.
-// @depends-on: System, System.Collections.Concurrent, System.IO, System.IO.Compression, System.Linq, System.Reflection, System.Runtime.CompilerServices, System.Runtime.InteropServices, System.Runtime.Loader, System.Text
+// @purpose: Async single-EXE setup/uninstaller entrypoint loading GZip Foundation assemblies via AssemblyLoadContext.Default and delegating to RedroomInstallerRunner.
+// @depends-on: System, System.Collections.Concurrent, System.Diagnostics, System.IO, System.IO.Compression, System.Linq, System.Reflection, System.Runtime.CompilerServices, System.Runtime.InteropServices, System.Runtime.Loader, System.Text, System.Threading.Tasks
 // @exports: Program
 
 using System.Collections.Concurrent;
@@ -68,8 +68,7 @@ public static class Program
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool AttachConsole(int dwProcessId);
 
-    [STAThread]
-    public static int Main(string[] args)
+    public static async Task<int> Main(string[] args)
     {
         string[] rawArgs = args ?? Array.Empty<string>();
         if ((rawArgs.Length > 0 || TruthyEnv("APP_ISOLATED_TEST")) && OperatingSystem.IsWindows())
@@ -103,12 +102,12 @@ public static class Program
 #endif
 
         string version = ResolveProductVersion();
-        return RunHost(rawArgs, version);
+        return await RunHostAsync(rawArgs, version).ConfigureAwait(false);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static int RunHost(string[] args, string version) =>
-        RedroomInstallerRunner.Run(args, version, typeof(Program).Assembly);
+    private static Task<int> RunHostAsync(string[] args, string version) =>
+        RedroomInstallerRunner.RunAsync(args, version, typeof(Program).Assembly);
 
     private static string ResolveProductVersion()
     {

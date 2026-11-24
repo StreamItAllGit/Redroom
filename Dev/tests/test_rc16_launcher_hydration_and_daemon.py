@@ -235,11 +235,13 @@ class TestRC16LauncherHydrationAndDaemon(unittest.TestCase):
         self.assertIn("os._exit(0)", daemon_src)
 
     def test_phase4_installer_daemon_stop_and_legacy_cleanup_patterns(self) -> None:
-        installer_cs = (DEV_ROOT / "installer" / "Program.cs").read_text(encoding="utf-8")
+        installer_cs = "\n".join(
+            p.read_text(encoding="utf-8") for p in sorted((DEV_ROOT / "installer").glob("*.cs"))
+        )
         self.assertIn("redroom_web*.pid", installer_cs)
         self.assertIn(".mkv-episode-matcher", installer_cs)
         self.assertIn("/api/v1/system/shutdown", installer_cs)
-        self.assertIn("-m redroom.ui.cli stop", installer_cs)
+        self.assertIn('psi.ArgumentList.Add("redroom.ui.cli")', installer_cs)
         self.assertIn("entireProcessTree: true", installer_cs)
         self.assertIn('"Launch.bat"', installer_cs)
         self.assertIn('"Redroom.exe"', installer_cs)

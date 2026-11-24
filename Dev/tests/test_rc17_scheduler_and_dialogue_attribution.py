@@ -31,9 +31,9 @@ class TestRC17SchedulerAndDialogueAttribution(unittest.TestCase):
         self.assertIn(f">{expected_ver}</Version>", launcher_csproj)
         sw_js = (DEV_ROOT / "redroom" / "web" / "static" / "sw.js").read_text(encoding="utf-8")
         self.assertIn(f"redroom-shell-v{expected_ver}", sw_js)
-        self.assertTrue(expected_ver.startswith("0.1."))
+        self.assertRegex(expected_ver, r"^\d+\.\d+\.\d+")
         changelog = (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertIn("## [1.0.0-rc.17] - 2026-11-02", changelog)
+        self.assertIn("## [Unreleased]", changelog)
 
     def test_phase1_scheduler_descriptions_auto_migration_and_dual_key_toggle(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

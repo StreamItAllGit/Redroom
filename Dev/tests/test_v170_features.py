@@ -20,6 +20,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
+from redroom.core.asr import LocalASREngine
 from redroom.core.config import (
     RedroomConfig,
     clean_scratch_and_orphans,
@@ -27,9 +28,6 @@ from redroom.core.config import (
     format_console_timestamp,
     get_process_io_bytes,
 )
-from redroom.core.subtitles import SubtitleManager
-from redroom.core.prober import MediaProbeResult, TrackInfo
-from redroom.core.asr import LocalASREngine
 from redroom.core.matcher import (
     ConfidenceBreakdown,
     ConfidenceFactor,
@@ -37,6 +35,8 @@ from redroom.core.matcher import (
     ProgressiveMatcher,
 )
 from redroom.core.pipeline import MediaPipeline, StagedItem
+from redroom.core.prober import MediaProbeResult, TrackInfo
+from redroom.core.subtitles import SubtitleManager
 from redroom.core.types import (
     ConfidenceBreakdown as ExportedBreakdown,
     ConfidenceFactor as ExportedFactor,
@@ -314,8 +314,9 @@ class TestV170Features(unittest.TestCase):
 
     def test_terminal_status_tracker(self):
         """Verifies TerminalStatus updates in-place via carriage return and clears safely."""
-        from redroom.core.terminal import TerminalStatus
         import io
+
+        from redroom.core.terminal import TerminalStatus
 
         fake_stdout = io.StringIO()
         fake_stdout.isatty = lambda: True
@@ -699,8 +700,8 @@ class TestV170Features(unittest.TestCase):
 
     def test_gui_subtitle_badge_and_watcher_progress_wiring(self):
         """Verifies GUI Subtitle Suite column badge formatting for non-Master suites and MediaWatcher progress_callback wiring."""
-        from redroom.ui.gui import format_subtitle_suite_badge
         from redroom.core.watcher import MediaWatcher
+        from redroom.ui.gui import format_subtitle_suite_badge
 
         self.assertEqual(format_subtitle_suite_badge([]), "None")
         self.assertEqual(format_subtitle_suite_badge(["Regular.srt"]), "Regular")

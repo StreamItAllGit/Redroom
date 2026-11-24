@@ -28,7 +28,6 @@ from unittest.mock import MagicMock, patch
 from starlette.testclient import TestClient
 
 import redroom
-import redroom.core.antigravity_bridge as bridge_mod
 from redroom.core.antigravity_bridge import AntigravityBridge
 from redroom.core.config import RedroomConfig
 from redroom.core.matcher import ConfidenceBreakdown, MatchResult

@@ -72,10 +72,21 @@ if ($LASTEXITCODE -ne 0) {
 if (-not $SkipAudit -and -not $TestAutomation -and -not $OutputDir) {
     $auditScript = Join-Path $env:USERPROFILE ".gemini\config\skills\dev\scripts\audit_installer.ps1"
     if (Test-Path -LiteralPath $auditScript) {
-        Write-Host "[REDROOM-BUILD] Running global audit_installer.ps1 gate..."
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $auditScript -ProjectRoot $projectRoot
-        if ($LASTEXITCODE -ne 0) {
-            throw "audit_installer.ps1 failed with exit code $LASTEXITCODE"
+        $stagingDir = Join-Path $projectRoot "Builds\v$Version"
+        foreach ($relTarget in @(
+            (Join-Path $projectRoot "Releases\v$Version"),
+            (Join-Path $projectRoot "Releases\Latest")
+        )) {
+            Write-Host "[REDROOM-BUILD] Running global audit_installer.ps1 gate on $relTarget..."
+            & powershell -NoProfile -ExecutionPolicy Bypass -File $auditScript `
+                -InstallerPath $relTarget `
+                -StagingDir $stagingDir `
+                -ExpectedVersion $Version `
+                -RequireDualInstaller `
+                -VerifyChecksums
+            if ($LASTEXITCODE -ne 0) {
+                throw "audit_installer.ps1 failed on '$relTarget' with exit code $LASTEXITCODE"
+            }
         }
     }
 }

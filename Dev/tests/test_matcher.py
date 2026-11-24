@@ -1,6 +1,7 @@
 """Unit tests for the progressive multi-window dialogue-to-synopsis matcher."""
 import unittest
 from pathlib import Path
+
 from redroom.core.matcher import ProgressiveMatcher
 from redroom.core.prober import MediaProbeResult
 

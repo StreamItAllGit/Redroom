@@ -294,6 +294,8 @@
     } catch (_) {}
     const sel = $("ui-density-select");
     if (sel && sel.value !== valid) sel.value = valid;
+    const topSel = $("topbar-density-select");
+    if (topSel && topSel.value !== valid) topSel.value = valid;
     if (persistServer && state.auth.authorized) {
       updateServerConfig({ ui_density: valid });
     }

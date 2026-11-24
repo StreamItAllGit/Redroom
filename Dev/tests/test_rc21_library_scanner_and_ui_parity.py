@@ -33,13 +33,16 @@ class TestRC21LibraryScannerAndUiParity(unittest.TestCase):
         dev_root = Path(__file__).resolve().parent.parent
         expected_ver = json.loads((dev_root.parent / "active.state").read_text(encoding="utf-8-sig"))["version"]
         self.assertEqual(__version__, expected_ver)
-        for name in ("suite.manifest.json", "mother.manifest.json"):
-            manifest = json.loads((dev_root / name).read_text(encoding="utf-8"))
-            self.assertEqual(manifest.get("schemaVersion"), 2)
-            self.assertEqual(manifest.get("version"), expected_ver)
-            self.assertEqual(manifest.get("residency"), "always_resident")
-            self.assertIn("suite-tab", manifest.get("displayModes", []))
-            self.assertIn("mobile-pwa", manifest.get("presentationModes", []))
+        self.assertFalse((dev_root / "mother.manifest.json").exists(), "Legacy mother.manifest.json must remain retired.")
+        manifest = json.loads((dev_root / "suite.manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("schemaVersion"), 2)
+        self.assertEqual(manifest.get("version"), expected_ver)
+        self.assertEqual(manifest.get("sdkVersion"), "0.5.5")
+        self.assertEqual(manifest.get("gatewayBasePath"), "/app/redroom")
+        self.assertIsInstance(manifest.get("residency"), dict)
+        self.assertEqual(manifest["residency"].get("defaultMode"), "warm")
+        self.assertIn("suite-tab", manifest.get("displayModes", []))
+        self.assertIn("mobile-pwa", manifest.get("presentationModes", []))
 
     def test_fast_scandir_walker_skips_non_video_folders_and_prioritizes_video_roots(self) -> None:
         with tempfile.TemporaryDirectory(prefix="rr_rc21_walk_") as tmp:

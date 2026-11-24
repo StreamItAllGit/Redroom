@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import requests
+
 from foundation_core.automation import (
     AUTOMATION_DISABLED_EXIT_CODE,
     AutomationDisabledError,
@@ -26,7 +27,6 @@ from foundation_core.sandbox_seam import (
     assert_sandbox_path_if_active,
     resolve_sandbox_environment,
 )
-
 from redroom import __version__
 from redroom.core.config import (
     CREATE_NO_WINDOW,

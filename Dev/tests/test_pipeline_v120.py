@@ -6,18 +6,16 @@
 - ASR duration limit: duration_seconds=None extracts full rip without '-t 300.0'.
 - Batch micro-prompt building and consultation via AntigravityBridge.
 """
-import json
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from redroom.core.config import RedroomConfig
-from redroom.core.pipeline import MediaPipeline, StagedItem
-from redroom.core.matcher import MatchResult
-from redroom.core.prober import MediaProbeResult, ChapterInfo, TrackInfo
-from redroom.core.subtitles import SubtitleManager
-from redroom.core.asr import LocalASREngine
 from redroom.core.antigravity_bridge import AntigravityBridge
+from redroom.core.asr import LocalASREngine
+from redroom.core.config import RedroomConfig
+from redroom.core.pipeline import MediaPipeline
+from redroom.core.prober import ChapterInfo, MediaProbeResult, TrackInfo
+from redroom.core.subtitles import SubtitleManager
 
 
 class TestPipelineV120(unittest.TestCase):

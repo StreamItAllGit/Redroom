@@ -14,11 +14,11 @@ Autonomous physical-media disc-rip ingestion, 8-role subtitle OCR/ASR, episode/m
 
 </div>
 
-> **Status:** `Beta (Pre-1.0)` — Shipped Baseline `v0.1.23-hf.1` | Active `v0.2.0` Public Beta Target | Major Goal `v1.0.0` GA
+> **Status:** `Beta (Pre-1.0)` — Current Release `v0.2.0` (Public Beta Ready; Held Locally Pending Maintainer Review) | Next Target `v0.3.0` | Major Goal `v1.0.0` GA
 
 | Key | Value |
 | :--- | :--- |
-| **Version** | `v0.1.23-hf.1` (`v0.2.0` Public Beta target) |
+| **Version** | `v0.2.0` (Next Milestone: `v0.3.0`) |
 | **Lifecycle State** | [`active.state`](active.state) |
 | **Project Charter** | [`Dev/docs/CHARTER.md`](Dev/docs/CHARTER.md) |
 | **License** | `MPL-2.0` ([`LICENSE`](LICENSE)) |
@@ -107,8 +107,8 @@ python -m redroom scan --source "<path-to-rips>" --scratch "<path-to-scratch>"
 python -m redroom stage --subtitles full --ai-mode tiered --priority normal --threshold 98
 python -m redroom promote --all --keep-source
 python -m redroom split "compilation.mkv" --chapters "7" --scratch "<path-to-scratch>"
-python -m redroom multipart-normalize --target "<path-to-show-folder>"
-python -m redroom multipart-merge --target "<path-to-show-folder>"
+python -m redroom multipart-normalize "<path-to-show-folder>" --dry-run
+python -m redroom multipart-merge "<path-to-part1.mkv>" "<path-to-part2.mkv>" --output "<merged.mkv>"
 ```
 
 </details>
@@ -119,7 +119,7 @@ python -m redroom multipart-merge --target "<path-to-show-folder>"
 
 - **Hybrid Appliance:** Thin signed `Redroom.exe` root launcher (`Foundation.Launcher.RootLauncherHost`) + relocatable embedded Python 3.13 offline runtime + background Python daemon (`<1.5s` socket bind, two-phase async hydration) + Win32 system tray + chromeless desktop window / mobile PWA (`:5180` and `/app/redroom/` subpath reverse proxy) + Typer CLI.
 - **Core Pipeline (`Dev/redroom/core/`):** Container/chapter probing (`prober.py`), progressive multi-signal matching (`matcher.py`), TheTVDB (aired) alignment & multi-story unrolling (`tvdb_alignment.py`), lossless compilation splitting (`splitter.py`), multi-part normalization & stitching (`multipart.py`), 8-role subtitle demuxing/OCR/ASR (`subtitles.py`, `subtitle_ocr.py`, `asr.py` via `ctranslate2`), non-destructive `.srt` MKV track injection (`subtitle_injector.py`), fast `os.scandir()` library scanner & rung grouping (`library_scanner.py`, `library_index.py`), CRC32 promotion ledger (`integrity.py`, `hashing.py`), granular `v2` settings (`settings_v2.py` -> `data/config/settings*.json`), Windows DPAPI secret vault (`secrets_dpapi.py` -> `data/secrets.dpapi`), quarantine ledger (`quarantine_store.py`), and `PidSentinelLock` coexistence (`coexistence.py`).
-- **Web & Sister-App Layer (`Dev/redroom/web/`):** Starlette ASGI server with subpath reverse-proxy normalization (`subpath_proxy.py`, `static/subpath-base.js`, `X-Forwarded-Prefix`), pure-ASGI `RedroomAuthMiddleware`, GZip-bypassed SSE `/api/v1/events` (`10s` keepalive), multi-track isolated progress (`pipeline`, `promotion`, `solver`), Smart Heavy-Load Auto-Deferral scheduler, 5-tier Win32 task priorities, locked `100dvh` Obsidian/Crimson shell with docked bottom terminal, and built-in HTTP `206` match/subtitle QA previewer.
+- **Web & Sister-App Layer (`Dev/redroom/web/`):** Starlette ASGI server with subpath reverse-proxy normalization (`subpath_proxy.py`, `network.py`, `static/subpath-base.js`, `X-Forwarded-Prefix` + `MOTHER_GATEWAY_URL` origin fallback), pure-ASGI `RedroomAuthMiddleware`, GZip-bypassed SSE `/api/v1/events` (`10s` keepalive), multi-track isolated progress (`pipeline`, `promotion`, `solver`), Smart Heavy-Load Auto-Deferral scheduler, 5-tier Win32 task priorities, locked `100dvh` Obsidian/Crimson shell with docked bottom terminal, and built-in HTTP `206` match/subtitle QA previewer.
 - **Sister-App Coexistence:** Coordinates cleanly with `Mother` (`:5100`, `/app/redroom/`), `Housekeeping` (`:5178`), `ShadowLibrary` (`:5179`), and `Greenroom` (`:8420`) via `PidSentinelLock` `.hklock` volume locks, `.mkv.hash` CRC32 sidecars, `.coexistence.json`, and `Dev/suite.manifest.json` (`schemaVersion: 2`).
 
 ---

@@ -10,7 +10,7 @@ from redroom.core.antigravity_bridge import AntigravityBridge
 from redroom.core.config import RedroomConfig, sanitize_filename
 from redroom.core.matcher import MatchResult, ProgressiveMatcher
 from redroom.core.pipeline import MediaPipeline, StagedItem
-from redroom.core.prober import ChapterInfo, MediaProbeResult, Prober, TrackInfo
+from redroom.core.prober import MediaProbeResult, Prober, TrackInfo
 from redroom.core.splitter import LosslessSplitter
 from redroom.core.subtitles import SubtitleManager
 

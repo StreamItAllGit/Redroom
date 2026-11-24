@@ -8,7 +8,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from redroom.core.antigravity_bridge import AntigravityBridge
 from redroom.core.config import RedroomConfig

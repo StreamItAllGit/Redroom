@@ -18,7 +18,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -27,7 +26,6 @@ from starlette.testclient import TestClient
 from redroom import __version__
 from redroom.core.coexistence import (
     acquire_directory_hklock,
-    get_coexistence_status,
     has_active_foreign_hklock,
     is_sister_temp_or_meta_file,
     try_read_mkv_hash_sidecar,

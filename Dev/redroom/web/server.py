@@ -296,7 +296,7 @@ def create_web_app(
         body = await _parse_json_body(request)
         try:
             updated = await asyncio.to_thread(orch.update_config, body)
-        except (ValueError, PermissionError) as exc:
+        except (ValueError, PermissionError, RuntimeError) as exc:
             return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
         return JSONResponse({"ok": True, "config": updated})
 
@@ -831,8 +831,7 @@ def create_web_app(
         )
 
     async def api_system_dependencies(_request: Request):
-        from foundation_core import MODULE_VERSION as fc_ver
-        from foundation_core import SDK_VERSION
+        from foundation_core import MODULE_VERSION as fc_ver, SDK_VERSION
         return JSONResponse({
             "ok": True, "app": "Redroom", "version": __version__,
             "foundationSdk": {"version": SDK_VERSION, "moduleVersion": fc_ver},

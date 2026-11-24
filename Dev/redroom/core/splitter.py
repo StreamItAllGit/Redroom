@@ -2,20 +2,20 @@
 import os
 import re
 import shutil
-import threading
 import subprocess
+import threading
 from pathlib import Path
-from typing import Optional, List, Dict, Tuple, Any, Callable
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from redroom.core.config import (
     CONFIG,
     RedroomConfig,
-    sanitize_filename,
     register_active_scratch,
+    sanitize_filename,
     unregister_active_scratch,
 )
-from redroom.core.prober import MediaProbeResult, ChapterInfo, Prober
-from redroom.core.subtitles import SubtitleManager, timestamp_to_ms, ms_to_timestamp
+from redroom.core.prober import MediaProbeResult, Prober
+from redroom.core.subtitles import SubtitleManager, ms_to_timestamp, timestamp_to_ms
 
 
 def ms_to_mkvmerge_timestamp(ms: int) -> str:
@@ -112,7 +112,7 @@ class LosslessSplitter:
         current_pct: float = 88.0
     ) -> List[Tuple[Path, int, int]]:
         """Splits an MKV losslessly using mkvmerge --split parts:HH:MM:SS.mmm-HH:MM:SS.mmm,...
-        
+
         Returns a list of (output_file_path, actual_start_ms, actual_end_ms) where the timestamps
         are parsed from mkvmerge's actual keyframe split points to prevent subtitle desync.
         """
@@ -234,7 +234,7 @@ class LosslessSplitter:
         max_pct: float = 96.0
     ) -> List[Path]:
         """Executes a full split run on a compilation file:
-        
+
         1. Splits MKV via chapters or timestamp ranges to NVMe scratch.
         2. Slices all extracted role SRTs (Master.srt, Auto.srt, Forced.srt, etc.) across
            each episode segment's (start_ms, end_ms) window into each split folder.

@@ -5,13 +5,13 @@
 """High-speed `os.scandir()` media library scanner and `.mkv` master parser for Redroom."""
 from __future__ import annotations
 
-from collections import deque
-from dataclasses import asdict, dataclass, field
 import os
-from pathlib import Path
 import re
 import time
-from typing import Any, Callable, Deque, Dict, List, Optional, Set, Tuple
+from collections import deque
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 from redroom.core.coexistence import is_sister_temp_or_meta_file
 

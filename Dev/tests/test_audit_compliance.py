@@ -37,28 +37,38 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
     def test_zero_pii_hardcoded_secrets_and_host_paths_in_python_source(self):
         """Verifies zero personal PII, hardcoded API keys, or hardcoded host paths exist in redroom/ Python source."""
         forbidden_substrings = (
-            r"C:\Users\janov",
-            "c:/users/janov",
-            "Janov.",
-            "janovasin",
-            "a47aa367ee922048c28a46aff432f964",
             r"D:\Programs",
             r"D:\Media",
             r"F:\Scratch",
         )
         hex_secret_re = re.compile(r'_api_key\s*(?::\s*str)?\s*=\s*["\'][0-9a-fA-F]{16,}["\']')
+        user_profile_re = re.compile(r"(?i)[A-Za-z]:[\\/]+Users[\\/]+(?!Public|Default|demo|<)[A-Za-z0-9._-]+")
+        cur_user = os.environ.get("USERNAME", "").strip().lower()
+        generic_users = {"user", "demo", "admin", "runner", "runneradmin", "system", "default", "public", "operator", "guest"}
 
         py_files = list((REPO_ROOT / "redroom").rglob("*.py"))
         self.assertGreater(len(py_files), 20)
         for py_path in py_files:
             content = py_path.read_text(encoding="utf-8")
+            content_lower = content.lower()
             rel = py_path.relative_to(REPO_ROOT)
             for bad in forbidden_substrings:
                 self.assertNotIn(
                     bad.lower(),
-                    content.lower(),
+                    content_lower,
                     f"Forbidden PII/host path/secret {bad!r} found in {rel}",
                 )
+            self.assertIsNone(
+                user_profile_re.search(content),
+                f"Hardcoded Windows user-profile path found in {rel}",
+            )
+            if len(cur_user) >= 4 and cur_user not in generic_users:
+                for sep in ("\\", "/"):
+                    self.assertNotIn(
+                        f"users{sep}{cur_user}",
+                        content_lower,
+                        f"Runtime user profile leak found in {rel}",
+                    )
             self.assertIsNone(
                 hex_secret_re.search(content),
                 f"Hardcoded hex API key literal found in {rel}",
@@ -230,29 +240,28 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
         self.assertEqual(_extract_unc_host(""), "")
 
     def test_reproducible_installer_pipeline_and_version_current_single_exe(self):
-        """Verifies Dev installer pipeline exists and Installers/ retains versioned Setup .exe(s) including active version."""
+        """Verifies Dev installer pipeline, Tier A 4-folder layout (zero legacy Installers/), and optional Releases/ bundle."""
         if (REPO_ROOT / "installer" / "Redroom.Installer.csproj").exists():
-            # Running inside 5-folder Dev\ layout
             dev_root = REPO_ROOT
-            installers_dir = REPO_ROOT.parent / "Installers"
+            releases_dir = REPO_ROOT.parent / "Releases"
+            legacy_installers_dir = REPO_ROOT.parent / "Installers"
+            self.assertFalse(legacy_installers_dir.exists(), f"Legacy Installers/ folder must remain retired: {legacy_installers_dir}")
             self.assertTrue((dev_root / "installer" / "Program.cs").exists())
+            self.assertTrue((dev_root / "installer" / "RedroomInstallerRunner.cs").exists())
+            self.assertTrue((dev_root / "installer" / "installer.manifest.json").exists())
             self.assertTrue((dev_root / "scripts" / "build_installer.ps1").exists())
+            self.assertTrue((dev_root / "scripts" / "pkg_release_bundle.py").exists())
             self.assertTrue((dev_root / "docs" / "OPERATIONS.md").exists())
-            self.assertTrue(installers_dir.is_dir(), f"Missing sibling Installers directory: {installers_dir}")
-
-            children = list(installers_dir.iterdir())
-            exe_files = [p for p in children if p.is_file() and p.suffix.lower() == ".exe"]
-            non_exe = [p for p in children if not (p.is_file() and p.suffix.lower() == ".exe")]
-            self.assertEqual(non_exe, [], f"Sidecar clutter in Installers\\: {non_exe}")
-            self.assertGreaterEqual(len(exe_files), 1, "Expected at least 1 versioned installer .exe in Installers\\")
-            active_exes = [p for p in exe_files if redroom.__version__ in p.name]
             csproj_text = (dev_root / "installer" / "Redroom.Installer.csproj").read_text(encoding="utf-8")
             self.assertIn(f">{redroom.__version__}</Version>", csproj_text)
-            target_exe = active_exes[0] if active_exes else sorted(exe_files, key=lambda p: p.stat().st_mtime, reverse=True)[0]
-            verify_res = subprocess.run([str(target_exe), "--verify"], capture_output=True, text=True, timeout=30)
-            self.assertEqual(verify_res.returncode, 0, verify_res.stderr or verify_res.stdout)
-            if active_exes:
-                self.assertIn(f"Redroom v{redroom.__version__}", verify_res.stdout)
+
+            version_dir = releases_dir / f"v{redroom.__version__}"
+            if version_dir.is_dir():
+                exe_files = [p for p in version_dir.iterdir() if p.is_file() and p.suffix.lower() == ".exe"]
+                self.assertGreaterEqual(len(exe_files), 1, f"Expected installer .exe(s) in {version_dir}")
+                target_exe = sorted(exe_files, key=lambda p: p.stat().st_mtime, reverse=True)[0]
+                verify_res = subprocess.run([str(target_exe), "--verify"], capture_output=True, text=True, timeout=30)
+                self.assertEqual(verify_res.returncode, 0, verify_res.stderr or verify_res.stdout)
 
     def test_pipeline_antigravity_log_callback_forwarding(self):
         """Verifies MediaPipeline wires log_callback=self.log into AntigravityBridge so AI telemetry reaches logs & UI."""

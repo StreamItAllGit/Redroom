@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import psutil
-from foundation_core.sandbox_seam import is_path_within_sandbox, resolve_sandbox_environment
 
+from foundation_core.sandbox_seam import is_path_within_sandbox, resolve_sandbox_environment
 from redroom.core.config import CREATE_NO_WINDOW, RedroomConfig
 
 SISTER_APPS: List[Dict[str, Any]] = [

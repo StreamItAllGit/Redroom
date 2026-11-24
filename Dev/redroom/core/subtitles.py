@@ -1,29 +1,28 @@
 """Full Subtitle Suite Extraction, OCR Demuxing, Retiming, and Projection."""
+import json
 import os
 import re
-import json
 import shutil
-import threading
 import subprocess
+import threading
 from pathlib import Path
-from typing import Optional, List, Dict, Tuple, Callable, Any, Set
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from redroom.core.config import (
     CONFIG,
     RedroomConfig,
-    sanitize_filename,
     format_console_log,
-    safe_unlink,
     register_active_scratch,
+    safe_unlink,
+    sanitize_filename,
     unregister_active_scratch,
 )
-from redroom.core.prober import TrackInfo, MediaProbeResult
+from redroom.core.prober import MediaProbeResult, TrackInfo
 
 
 def ms_to_timestamp(ms: int) -> str:
     """Converts milliseconds to SRT timestamp HH:MM:SS,mmm."""
-    if ms < 0:
-        ms = 0
+    ms = max(0, ms)
     total_seconds = ms // 1000
     millis = ms % 1000
     seconds = total_seconds % 60
@@ -85,6 +84,7 @@ class SubtitleManager:
             self.log_callback(msg)
         else:
             import sys
+
             from redroom.core.terminal import TerminalStatus
             TerminalStatus.clear()
             level = "WARNING" if ("⚠️" in msg or "[Warning]" in msg or "[Subtitle Warning]" in msg) else "INFO"
@@ -117,7 +117,7 @@ class SubtitleManager:
         primary_audio_lang: Optional[str] = None
     ) -> Dict[str, TrackInfo]:
         """Maps detected subtitle tracks to target roles per Redroom v1.7.0 Subtitle Suite specifications:
-        
+
         Roles:
         - Master.srt: Verified good SDH-compliant on-disc bitmap track (.pgs / .sub).
         - Regular.srt: Standard non-SDH dialogue-only on-disc subtitles (or stripped from Master.srt).
@@ -230,7 +230,7 @@ class SubtitleManager:
     @classmethod
     def verify_sdh_compliance(cls, srt_path: Path, duration_seconds: float = 0.0) -> bool:
         """Verifies whether an SRT file contains valid, complete SDH-compliant subtitles matching the video.
-        
+
         Criteria:
         - Valid SRT structure with sane event count (>=100 events for full-length media >=20 min, scaled for shorter clips).
         - Valid timecodes aligned with video duration_seconds (non-inverted, within container runtime bounds, non-truncated).
@@ -416,10 +416,10 @@ class SubtitleManager:
         elif "-->" in content:
             idx = 1
             for block in re.split(r"\r?\n\s*\r?\n", content.strip()):
-                lines = [l.strip() for l in block.splitlines() if l.strip()]
+                lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
                 if not lines or lines[0].upper().startswith("WEBVTT"):
                     continue
-                t_idx = next((i for i, l in enumerate(lines) if "-->" in l), -1)
+                t_idx = next((i for i, ln in enumerate(lines) if "-->" in ln), -1)
                 if t_idx == -1:
                     continue
                 tm = re.search(r"(?:(\d+):)?(\d+:\d+[\.,]\d+)\s*-->\s*(?:(\d+):)?(\d+:\d+[\.,]\d+)", lines[t_idx])
@@ -1187,7 +1187,7 @@ for ($b = 0; $b -lt $items.Count; $b += $batchSize) {{
         preextracted_tracks: Optional[Dict[int, Path]] = None
     ) -> List[str]:
         """Extracts and writes all classified roles directly into the destination folder per v1.7.0 specs.
-        
+
         Outputs: Master.srt (verified SDH on-disc only), Regular.srt (dialogue-only),
                  Auto.srt (non-disc formats), Translation.srt, Forced.srt, Commentary.srt, JPN.srt, Extra.srt.
         Reuses preextracted_tracks (track_id -> srt_path) from Step 2 dialogue extraction to prevent double OCR.
@@ -1421,10 +1421,10 @@ for ($b = 0; $b -lt $items.Count; $b += $batchSize) {{
         new_index = 1
 
         for block in blocks:
-            lines = [l.strip() for l in block.split("\n") if l.strip()]
+            lines = [ln.strip() for ln in block.split("\n") if ln.strip()]
             if len(lines) < 2:
                 continue
-            
+
             # Find timestamp line
             time_line_idx = -1
             for idx, line in enumerate(lines):
@@ -1448,7 +1448,7 @@ for ($b = 0; $b -lt $items.Count; $b += $batchSize) {{
             # Offset timestamps relative to split start
             rel_start = max(0, sub_start_ms - start_ms)
             rel_end = max(0, sub_end_ms - start_ms)
-            
+
             text_lines = lines[time_line_idx + 1:]
             new_block = f"{new_index}\n{ms_to_timestamp(rel_start)} --> {ms_to_timestamp(rel_end)}\n" + "\n".join(text_lines)
             new_blocks.append(new_block)
@@ -1461,7 +1461,7 @@ for ($b = 0; $b -lt $items.Count; $b += $batchSize) {{
 
     def extract_dialogue_samples(self, srt_path: Path) -> Dict[str, str]:
         """Extracts cleaned dialogue samples partitioned across start, middle, and end segments.
-        
+
         Used by the progressive multi-window matcher to expand dialogue windows until >=90% confidence.
         """
         if not srt_path.exists():
@@ -1478,7 +1478,7 @@ for ($b = 0; $b -lt $items.Count; $b += $batchSize) {{
         max_time_ms = 0
 
         for block in blocks:
-            lines = [l.strip() for l in block.split("\n") if l.strip()]
+            lines = [ln.strip() for ln in block.split("\n") if ln.strip()]
             if len(lines) < 2:
                 continue
             time_match = re.search(r"(\d+:\d+:\d+[,\.]\d+)\s*-->\s*(\d+:\d+:\d+[,\.]\d+)", block)
@@ -1487,7 +1487,7 @@ for ($b = 0; $b -lt $items.Count; $b += $batchSize) {{
             start_ms = timestamp_to_ms(time_match.group(1))
             if start_ms > max_time_ms:
                 max_time_ms = start_ms
-            
+
             # Clean dialogue text (strip tags like <i>, [music], etc.)
             text = " ".join(lines[2:] if lines[0].isdigit() else lines[1:])
             text = re.sub(r"<[^>]+>", " ", text)

@@ -178,17 +178,17 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
         # GUI desktop/IDE binaries must strictly be excluded from CLI probing
         self.assertTrue(
             AntigravityBridge._is_gui_antigravity_binary(
-                Path(r"C:\Users\janov\AppData\Local\Programs\antigravity\Antigravity.exe")
+                Path(r"C:\Users\demo\AppData\Local\Programs\antigravity\Antigravity.exe")
             )
         )
         self.assertTrue(
             AntigravityBridge._is_gui_antigravity_binary(
-                Path(r"C:\Users\janov\AppData\Local\Programs\Antigravity IDE\bin\antigravity-ide.cmd")
+                Path(r"C:\Users\demo\AppData\Local\Programs\Antigravity IDE\bin\antigravity-ide.cmd")
             )
         )
         self.assertTrue(
             AntigravityBridge._is_gui_antigravity_binary(
-                Path(r"C:\Users\janov\AppData\Local\Programs\antigravity\resources\bin\language_server.exe")
+                Path(r"C:\Users\demo\AppData\Local\Programs\antigravity\resources\bin\language_server.exe")
             )
         )
         self.assertFalse(AntigravityBridge._is_gui_antigravity_binary(Path(r"C:\Tools\agy\agy.exe")))

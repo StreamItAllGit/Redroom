@@ -6,9 +6,11 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, Optional, Tuple
+from urllib.parse import urlsplit
 
 from starlette.requests import Request
 
@@ -54,6 +56,17 @@ def resolve_proxy_origin_and_prefix(
 
     raw_prefix = request.headers.get("x-forwarded-prefix") or str(request.scope.get("root_path") or "")
     prefix = normalize_forwarded_prefix(raw_prefix)
+
+    has_fwd_host = bool((request.headers.get("x-forwarded-host") or "").strip())
+    host_only = host_hdr.split(":", 1)[0].strip().lower()
+    if prefix and not has_fwd_host and host_only in ("127.0.0.1", "localhost", "::1", "[::1]", ""):
+        gw_raw = (os.environ.get("MOTHER_GATEWAY_URL") or "").strip()
+        if gw_raw and not _CONTROL_OR_SPACE_RE.search(gw_raw):
+            parsed = urlsplit(gw_raw)
+            if parsed.scheme.lower() in ("http", "https") and parsed.netloc and not _CONTROL_OR_SPACE_RE.search(parsed.netloc):
+                scheme = parsed.scheme.lower()
+                host_hdr = parsed.netloc
+
     return scheme, f"{scheme}://{host_hdr}", prefix
 
 

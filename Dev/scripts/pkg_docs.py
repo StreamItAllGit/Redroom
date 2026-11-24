@@ -4,8 +4,8 @@
 # @outputs Sanitized release documentation text and PII scan rules (@exports SENSITIVE_PATTERNS, FORBIDDEN_EXTENSIONS, sanitize_doc_text, compile_user_guide_markdown, compile_release_docs)
 from __future__ import annotations
 
-from pathlib import Path
 import re
+from pathlib import Path
 
 DEV_ROOT = Path(__file__).resolve().parent.parent
 PROJECT_CONTAINER = DEV_ROOT.parent

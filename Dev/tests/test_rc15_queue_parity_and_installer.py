@@ -313,9 +313,10 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
         expected_ver = json.loads((dev_root.parent / "active.state").read_text(encoding="utf-8-sig"))["version"]
         self.assertEqual(redroom.__version__, expected_ver)
 
-        manifest = json.loads((dev_root / "mother.manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["app_id"], "redroom")
-        self.assertEqual(manifest["port"], 5180)
+        manifest = json.loads((dev_root / "suite.manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["appId"], "redroom")
+        self.assertEqual(manifest["internalPort"], 5180)
+        self.assertFalse((dev_root / "mother.manifest.json").exists(), "Legacy mother.manifest.json must remain retired.")
         with patch.dict("os.environ", {"REDROOM_MANAGED_BY_MOTHER": "1"}):
             self.assertTrue(is_managed_by_mother())
         for state_name in ("idle", "busy", "error"):
@@ -347,10 +348,13 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
         self.assertIn("<UseWindowsForms>true</UseWindowsForms>", csproj_txt)
         self.assertIn(expected_ver, csproj_txt)
 
-        wizard_cs = (dev_root / "installer" / "InstallerWizardForm.cs").read_text(encoding="utf-8")
+        runner_cs = (dev_root / "installer" / "RedroomInstallerRunner.cs").read_text(encoding="utf-8")
+        hooks_cs = (dev_root / "installer" / "RedroomInstallerHooks.cs").read_text(encoding="utf-8")
         prog_cs = (dev_root / "installer" / "Program.cs").read_text(encoding="utf-8")
-        self.assertIn("class InstallerWizardForm : Form", wizard_cs)
-        self.assertIsNone(re.search(r"\bcatch\s*\{", wizard_cs))
+        self.assertIn("StandardInstallerHost", runner_cs)
+        self.assertFalse((dev_root / "installer" / "InstallerWizardForm.cs").exists())
+        self.assertIsNone(re.search(r"\bcatch\s*\{", runner_cs))
+        self.assertIsNone(re.search(r"\bcatch\s*\{", hooks_cs))
         self.assertIsNone(re.search(r"\bcatch\s*\{", prog_cs))
 
 

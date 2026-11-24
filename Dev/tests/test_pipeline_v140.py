@@ -9,10 +9,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from redroom.core.antigravity_bridge import AntigravityBridge
 from redroom.core.config import RedroomConfig
 from redroom.core.prober import MediaProbeResult, TrackInfo
 from redroom.core.splitter import LosslessSplitter, timestamp_to_ms
-from redroom.core.antigravity_bridge import AntigravityBridge
 
 
 class TestPipelineV140(unittest.TestCase):

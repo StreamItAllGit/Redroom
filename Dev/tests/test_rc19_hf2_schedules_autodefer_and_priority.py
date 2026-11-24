@@ -191,8 +191,8 @@ class TestRc19Hf2SchedulesAutoDeferAndPriority(unittest.TestCase):
         base_ver, _, suffix = expected_ver.partition("-")
         hf_rev = suffix.split(".")[-1] if suffix.startswith("hf.") else "0"
         expected_file_ver = f"{base_ver}.{hf_rev}"
-        self.assertIn(f"<FileVersion>{expected_file_ver}</FileVersion>", inst_csproj)
-        self.assertIn(f"<FileVersion>{expected_file_ver}</FileVersion>", launch_csproj)
+        self.assertIn(f">{expected_file_ver}</FileVersion>", inst_csproj)
+        self.assertIn(f">{expected_file_ver}</FileVersion>", launch_csproj)
         self.assertIn(f">{expected_ver}</Version>", inst_csproj)
 
 

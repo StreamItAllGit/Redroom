@@ -312,7 +312,7 @@ class TestRedroomWebDashboardV100RC3(unittest.TestCase):
             # Tailscale Serve loopback reverse-proxy header -> authorized
             r_ts = client.get(
                 "/api/v1/state",
-                headers={"X-Forwarded-For": "100.88.12.5", "Tailscale-User-Login": "janov@github"},
+                headers={"X-Forwarded-For": "100.88.12.5", "Tailscale-User-Login": "operator@tailnet"},
             )
             self.assertEqual(r_ts.status_code, 200)
             self.assertEqual(r_ts.json()["auth"]["mode"], "tailscale_identity")
@@ -454,7 +454,9 @@ class TestRedroomWebDashboardV100RC3(unittest.TestCase):
     def test_windowless_pythonw_null_stdout_stderr_uvicorn_config_safety(self):
         """Verifies pythonw.exe windowless execution (sys.stdout=None, sys.stderr=None) never crashes Uvicorn."""
         import sys
+
         import uvicorn
+
         from redroom.web.daemon import ensure_windowless_stdio
 
         orch = RedroomWebOrchestrator(config=self.config)

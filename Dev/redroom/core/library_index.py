@@ -5,18 +5,17 @@
 """Multi-library master index and duplicate/edition collision detector for Redroom."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
 import json
 import os
-from pathlib import Path
 import sys
 import tempfile
 import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from redroom.core.config import RedroomConfig
 from redroom.core.library_scanner import (
-    _EXTRA_FOLDER_NAMES,
     _PART_NUM_RE,
     _PRIORITY_VIDEO_CATEGORIES,
     ExistingMasterEntry,

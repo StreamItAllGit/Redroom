@@ -89,7 +89,7 @@ class TMDBClient:
         req_params = dict(params)
         req_params["api_key"] = self.api_key
         url = f"{self.BASE_URL}/{endpoint.lstrip('/')}"
-        
+
         try:
             resp = requests.get(url, params=req_params, timeout=10)
             if resp.status_code == 200:

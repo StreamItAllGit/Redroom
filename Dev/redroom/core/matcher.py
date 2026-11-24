@@ -7,7 +7,7 @@ or all checks are exhausted.
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional, List, Dict, Any, Tuple
+from typing import Any, Dict, List, Optional
 
 try:
     from rapidfuzz import fuzz
@@ -542,7 +542,7 @@ class ProgressiveMatcher:
                 # Composite score
                 base_composite = (0.50 * s_dialogue) + (0.30 * s_runtime) + (0.20 * s_seq)
                 composite = base_composite
-                
+
                 # Consensus boost: when sequence, runtime, and synopsis dialogue all corroborate the same candidate
                 consensus_boost = False
                 if (
@@ -553,7 +553,7 @@ class ProgressiveMatcher:
                 ):
                     composite = min(1.0, composite * 1.15)
                     consensus_boost = True
-                
+
                 # Check for multi-char phrase title match (guarded against empty or <5-char common words)
                 clean_ep = ep_title.strip().lower()
                 title_phrase_hit = (ep_num in verbatim_title_ep_nums) or (
@@ -767,7 +767,7 @@ class ProgressiveMatcher:
             s_runtime = self.score_runtime(probe.duration_seconds, runtime)
             d_info = self.score_dialogue_detailed(dialogue_text, overview, title)
             s_dialogue = d_info["score"]
-            
+
             # Filename and folder-hint fuzzy match
             clean_filename = re.sub(r"[\._\-]", " ", probe.filename)
             s_name = fuzz.token_set_ratio(title, clean_filename) / 100.0
@@ -871,7 +871,7 @@ class ProgressiveMatcher:
     @staticmethod
     def extract_explicit_episode_number(filename: str, season_num: Optional[int] = None) -> Optional[int]:
         """Extracts an explicit episode number from a filename (e.g. S07E01, 7x01, Episode 01, E01).
-        
+
         Intentionally ignores raw disc/MakeMKV track tags like C1, B2, or _t00.
         """
         stem = Path(filename).stem

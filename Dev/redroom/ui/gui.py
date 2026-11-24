@@ -12,10 +12,10 @@ from redroom.core.pipeline import StagedItem
 from redroom.core.shortcuts import ensure_windows_shortcuts
 from redroom.web.daemon import open_desktop_window
 from redroom.web.orchestrator import (
-    QueueEntry,
-    RedroomWebOrchestrator,
-    concise_stage_badge,
-    format_subtitle_suite_badge,
+    QueueEntry as QueueEntry,
+    RedroomWebOrchestrator as RedroomWebOrchestrator,
+    concise_stage_badge as concise_stage_badge,
+    format_subtitle_suite_badge as format_subtitle_suite_badge,
 )
 
 

@@ -5,11 +5,11 @@
 4. Thread-safe GUI _refresh_table at the end of _run_scan_worker()
 """
 import os
-import time
 import shutil
+import time
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from redroom.core.config import RedroomConfig
 from redroom.core.pipeline import MediaPipeline

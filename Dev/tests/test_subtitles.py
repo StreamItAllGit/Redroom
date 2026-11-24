@@ -1,8 +1,9 @@
 """Unit tests for subtitle classification, slicing, and root role naming."""
 import unittest
 from pathlib import Path
-from redroom.core.subtitles import SubtitleManager, ms_to_timestamp, timestamp_to_ms
+
 from redroom.core.prober import TrackInfo
+from redroom.core.subtitles import SubtitleManager, ms_to_timestamp, timestamp_to_ms
 
 
 class TestSubtitles(unittest.TestCase):

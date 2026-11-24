@@ -1,18 +1,18 @@
 """Unit tests for Redroom v1.5.3 Code Audit Hardening & Remediation."""
-import unittest
-from unittest.mock import MagicMock, patch
 import json
-import subprocess
-from pathlib import Path
-import tempfile
 import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
+from redroom.core.antigravity_bridge import extract_json_object
 from redroom.core.config import RedroomConfig
-from redroom.core.antigravity_bridge import extract_json_object, AntigravityBridge
-from redroom.core.tmdb import TMDBClient
+from redroom.core.pipeline import MatchResult, StagedItem
+from redroom.core.prober import TrackInfo
 from redroom.core.subtitles import SubtitleManager
-from redroom.core.prober import TrackInfo, MediaProbeResult
-from redroom.core.pipeline import MediaPipeline, MatchResult, StagedItem
+from redroom.core.tmdb import TMDBClient
 
 
 class TestAuditHardening(unittest.TestCase):
