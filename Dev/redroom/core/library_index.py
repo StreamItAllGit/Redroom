@@ -257,11 +257,21 @@ class LibraryMasterIndex:
         return self._entries
 
     def _save_cache(self, folders_map: Dict[str, Dict[str, Any]]) -> None:
+        tmp_path: Optional[Path] = None
         try:
             self.config.cache_dir.mkdir(parents=True, exist_ok=True)
-            self.cache_path.write_text(json.dumps({"version": 2, "folders": folders_map}, indent=2), encoding="utf-8")
+            payload = json.dumps({"version": 2, "folders": folders_map}, separators=(",", ":"))
+            fd, tmp_name = tempfile.mkstemp(prefix=".lib_cache_", suffix=".tmp", dir=str(self.config.cache_dir))
+            tmp_path = Path(tmp_name)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(payload)
+            os.replace(tmp_path, self.cache_path)
         except Exception:
-            pass
+            if tmp_path is not None and tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
 
     def _iter_media_leaf_WriteFolders(self, lib_root: Path, staging_resolved: Optional[Path], deadline: Optional[float] = None) -> Tuple[List[Path], bool]:
         return iter_media_leaf_folders_fast(lib_root, staging_resolved, deadline=deadline)

@@ -1,11 +1,11 @@
 # Redroom Media Engine — Interfaces, API & Schema Reference
 
 - **Document:** `INTERFACES.md` (Technical Manual 4 of 4)
-- **Active Build Version:** `v0.2.0` (Public Beta)
+- **Active Build Version:** `v0.2.1` (Public Beta)
 - **Base HTTP URLs:** `http://127.0.0.1:5180` | Suite Proxy: `http://127.0.0.1:5100/app/redroom/` | Tailscale Serve HTTPS: `https://<machine>.<tailnet>.ts.net:8580`
 - **ASGI Framework:** Starlette + Uvicorn + `sse-starlette` ([`Dev/redroom/web/server.py`](../redroom/web/server.py))
 - **CLI Framework:** Typer ([`Dev/redroom/ui/cli.py`](../redroom/ui/cli.py)) wrapped by `.NET 8` `RootLauncherHost` ([`Dev/launcher/Program.cs`](../launcher/Program.cs))
-- **Last Updated:** `2026-11-23`
+- **Last Updated:** `2026-11-30`
 
 ---
 
@@ -18,7 +18,7 @@ When `Mother` (or another reverse proxy) mounts Redroom at `/app/redroom/` and p
 - [`Dev/redroom/web/subpath_proxy.py`](../redroom/web/subpath_proxy.py) validates and normalizes `X-Forwarded-Prefix` (rejecting unsafe/external schemes or traversal segments) and falls back to the validated `MOTHER_GATEWAY_URL` origin when `X-Forwarded-Host` is absent and `Host` is loopback.
 - [`Dev/redroom/web/media.py`](../redroom/web/media.py) prepends the validated prefix to synthesized `/api/v1/media/*` stream, raw, WebVTT, and `.m3u` URLs while preserving HTTP `206 Partial Content` byte-range streaming.
 - [`Dev/redroom/web/server.py`](../redroom/web/server.py) `_MediaSafeGZipMiddleware` skips GZip compression on `/api/v1/events` SSE and `/api/v1/media/*`, emitting `10s` keepalives with `Cache-Control: no-cache` and `X-Accel-Buffering: no`.
-- Frontend assets (`index.html`, [`Dev/redroom/web/static/subpath-base.js`](../redroom/web/static/subpath-base.js) exposing `rrBasePrefix()` and `rrUrl(path)`, `sw.js` `redroom-shell-v0.2.0` bypassing `/\/api\//`, and scoped `manifest.webmanifest`) resolve `./` relative URLs cleanly at both `/` and `/app/redroom/`.
+- Frontend assets (`index.html`, [`Dev/redroom/web/static/subpath-base.js`](../redroom/web/static/subpath-base.js) exposing `rrBasePrefix()` and `rrUrl(path)`, `sw.js` `redroom-shell-v0.2.1` bypassing `/\/api\//`, and scoped `manifest.webmanifest`) resolve `./` relative URLs cleanly at both `/` and `/app/redroom/`.
 
 ### 1.2 Public Pre-Auth Endpoints & 6-Tier Authorization Order
 - **Public Bypass:** `GET /`, `GET /index.html`, `GET /manifest.webmanifest`, `GET /sw.js`, `GET /favicon.ico`, `GET /static/*`, `GET /api/v1/health`, `GET /api/health`, `GET /api/v1/auth/status`, `POST /api/v1/auth/unlock`, `POST /api/v1/auth/logout`.
@@ -40,7 +40,7 @@ All endpoints expose canonical `/api/v1/*` paths (with legacy `/api/*` aliases w
 
 | Method | Canonical Endpoint | Request Body / Params | Response Payload Summary |
 | :---: | :--- | :--- | :--- |
-| `GET` | `/api/v1/health` | — | `{"ok": true, "app": "redroom", "version": "0.2.0", "port": 5180, "watcher_running": bool, "scan_running": bool, "queue_count": int}` |
+| `GET` | `/api/v1/health` | — | `{"ok": true, "app": "redroom", "version": "0.2.1", "port": 5180, "watcher_running": bool, "scan_running": bool, "queue_count": int}` |
 | `GET` | `/api/v1/status` (`/api/v1/state`) | — | Full snapshot (`version`, `config` w/ DPAPI presence booleans, `queue`, `summary`, `activity`, `progress_tracks`, `logs`, `scheduler`, `notifications`, `telemetry`, `tools`). |
 | `GET` | `/api/v1/telemetry` | — | Suite telemetry contract (`status`, `version`, `pid`, `uptimeSeconds`, `cpuPercent`, `memoryMb`, `drives`, `queueSummary`, `activeSubprocesses`, `recentCrashes`). |
 | `GET` | `/api/v1/system/drives` | — | Drive telemetry array (`driveRoot`, `label`, `freeBytes`, `totalBytes`, `freePercent`, `status`, `libraryRole`), sandbox-contained when `FOUNDATION_SANDBOX_ROOT` is active. |
@@ -103,7 +103,7 @@ All endpoints expose canonical `/api/v1/*` paths (with legacy `/api/*` aliases w
 
 ### 4.1 Suite Manifest ([`Dev/suite.manifest.json`](../suite.manifest.json))
 Strict `camelCase` (`schemaVersion: 2`, `manifestType: "suite-app"`, duplicate `Dev/mother.manifest.json` retired):
-- **Identity & Versioning:** `"appId": "redroom"`, `"version": "0.2.0"`, `"sdkVersion": "0.5.5"`, `"minSuiteVersion": "0.3.0"`, `"spdxLicense": "MPL-2.0"`, `"brandAccent": "#ef4444"`.
+- **Identity & Versioning:** `"appId": "redroom"`, `"version": "0.2.1"`, `"sdkVersion": "0.5.5"`, `"minSuiteVersion": "0.3.0"`, `"spdxLicense": "MPL-2.0"`, `"brandAccent": "#ef4444"`.
 - **Network & Proxy:** `"internalPort": 5180`, `"controlDeckPort": 5180`, `"gatewayBasePath": "/app/redroom"`, `"secretVaultPath": "data/secrets.dpapi"`.
 - **Supervision, Commands & Residency:** `"executable": "Redroom.exe"`, `"launcherExecutable": "Redroom.exe"`, `"workerArgs": ["--managed-by-suite", "--bind", "127.0.0.1", "--port", "{port}"]`, `"commands"` (`startDaemon`, `start`, `stopDaemon`, `statusCheck`, `open`), `"residency": { "defaultMode": "warm", "allowedModes": ["warm", "cold", "disabled"], "idleTimeoutMinutes": 15, "wakeOnApiRequest": true, "wakeOnUiNavigation": true, "wakeOnSchedule": true }`.
 - **Endpoints (Relative Paths):** `health` (`/api/v1/health`), `status` (`/api/v1/status`), `telemetry` (`/api/v1/telemetry`), `schedulerStatus` (`/api/v1/scheduler/status`), `schedulerDefer` (`/api/v1/scheduler/defer`), `coexistenceStatus` (`/api/v1/coexistence/status`), `stopAll` (`POST /api/v1/jobs/stop-all`), `drives` (`GET /api/v1/system/drives`), `doctorRun` (`POST /api/v1/system/doctor/run`), `shutdown` (`POST /api/v1/shutdown`).

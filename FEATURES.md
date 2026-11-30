@@ -1,6 +1,6 @@
 # Features — Redroom
 
-> **Current Version:** `v0.2.0` (Public Beta Ready; Local Hold) | **Next Target:** `v0.3.0` | **Project Charter:** [`Dev/docs/CHARTER.md`](Dev/docs/CHARTER.md)
+> **Current Version:** `v0.2.1` (Public Beta Ready; Local Hold) | **Next Target:** `v0.3.0` | **Project Charter:** [`Dev/docs/CHARTER.md`](Dev/docs/CHARTER.md)
 
 Overview of what **Redroom** supports today and what is planned across upcoming milestones. For versioned release plans and verification gates, see [`ROADMAP.md`](ROADMAP.md).
 

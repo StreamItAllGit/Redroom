@@ -1,6 +1,6 @@
 # Redroom Media Engine — User Guide
 
-- **Application:** Redroom Media Engine (`v0.2.0` Public Beta — Pre-1.0)
+- **Application:** Redroom Media Engine (`v0.2.1` Public Beta — Pre-1.0)
 - **Default Web Dashboard URL:** `http://127.0.0.1:5180` (Suite Proxy: `http://127.0.0.1:5100/app/redroom/` | Tailscale HTTPS PWA: `https://<machine>.<tailnet>.ts.net:8580`)
 - **Default Install Directory:** `%LOCALAPPDATA%\Programs\StreamItAll\Mother\Redroom\` (opt-in `--migrate-legacy` from legacy installs)
 
@@ -22,28 +22,28 @@ When you rip DVDs, Blu-rays, or 4K UHD discs, raw tracks often arrive with gener
 ## 2. Install, Upgrade & Uninstall
 
 Redroom distributes as a clean-room 8-file bundle (plus `SHA256SUMS.txt` verification):
-- **Online Setup:** `Redroom-Setup-v0.2.0-win-x64.exe`
-- **Offline Setup (Zero Host Python):** `Redroom-Offline-Setup-v0.2.0-win-x64.exe` (includes embedded relocatable Python 3.13 and offline `cp313` wheelhouse)
-- **Portable ZIP:** `Redroom-v0.2.0-win-x64-Portable.zip`
+- **Online Setup:** `Redroom-Setup-v0.2.1-win-x64.exe`
+- **Offline Setup (Zero Host Python):** `Redroom-Offline-Setup-v0.2.1-win-x64.exe` (includes embedded relocatable Python 3.13 and offline `cp313` wheelhouse)
+- **Portable ZIP:** `Redroom-v0.2.1-win-x64-Portable.zip`
 
 ### 2.1 Interactive Setup Wizard (`StandardInstallerHost`)
 1. Download the installer or Portable ZIP from GitHub Releases and verify its SHA-256 checksum against `SHA256SUMS.txt`.
-2. Double-click `Redroom-Setup-v0.2.0-win-x64.exe` (or `Redroom-Offline-Setup-v0.2.0-win-x64.exe`).
+2. Double-click `Redroom-Setup-v0.2.1-win-x64.exe` (or `Redroom-Offline-Setup-v0.2.1-win-x64.exe`).
 3. The dark setup wizard automatically detects **Fresh Install** vs. **Existing Install** at `%LOCALAPPDATA%\Programs\StreamItAll\Mother\Redroom\`. Choose a footprint profile (**Full Suite App** `full` [default with embedded Python 3.13] or **Lightweight** `lightweight`), optional `Mother` Suite directory (`--suite-dir`), Desktop/Start Menu shortcuts, sign-in autostart (suppressed automatically when managed by `Mother`), and optional legacy import (`--migrate-legacy`).
 4. Click **Install Now** (or **Upgrade Now**). On upgrades, Redroom gracefully stops active Redroom and system-Python background daemons, backs up existing binaries into `backups\pre-upgrade-*.zip`, preserves `data\` (`config\settings*.json`, `secrets.dpapi`, `cache\`, `quarantine\`) and `logs\`, verifies payload SHA-256 hashes, and registers `redroom.manifest.json` when installed alongside `Mother`.
 
 ### 2.2 Portable ZIP, Silent CLI Setup & Uninstallation
-- **Portable Use:** Extract `Redroom-v0.2.0-win-x64-Portable.zip` into any writable directory and launch `Redroom.exe`. Embedded Python 3.13 runs self-contained with zero host Python installation required; runtime state stores inside `<PortableDir>\data\` and `<PortableDir>\logs\`.
+- **Portable Use:** Extract `Redroom-v0.2.1-win-x64-Portable.zip` into any writable directory and launch `Redroom.exe`. Embedded Python 3.13 runs self-contained with zero host Python installation required; runtime state stores inside `<PortableDir>\data\` and `<PortableDir>\logs\`.
 
 ```powershell
 # Verify installer payload SHA-256 integrity without writing to disk
-.\Redroom-Setup-v0.2.0-win-x64.exe --verify
+.\Redroom-Setup-v0.2.1-win-x64.exe --verify
 
 # Dry-run preview (validates checksums without mutating disk)
-.\Redroom-Setup-v0.2.0-win-x64.exe --dry-run --install-dir "$env:LOCALAPPDATA\Programs\StreamItAll\Mother\Redroom"
+.\Redroom-Setup-v0.2.1-win-x64.exe --dry-run --install-dir "$env:LOCALAPPDATA\Programs\StreamItAll\Mother\Redroom"
 
 # Silent install into default Mother umbrella directory (aliases: --no-pause, /S)
-.\Redroom-Offline-Setup-v0.2.0-win-x64.exe --silent --profile full --suite-dir "$env:LOCALAPPDATA\Programs\StreamItAll" --no-launch
+.\Redroom-Offline-Setup-v0.2.1-win-x64.exe --silent --profile full --suite-dir "$env:LOCALAPPDATA\Programs\StreamItAll" --no-launch
 
 # Uninstall binaries & shortcuts while preserving data\ and logs\
 & "$env:LOCALAPPDATA\Programs\StreamItAll\Mother\Redroom\app\Redroom-Uninstall.exe" --uninstall --silent
@@ -76,7 +76,7 @@ Redroom distributes as a clean-room 8-file bundle (plus `SHA256SUMS.txt` verific
 Redroom renders in a locked **`100dvh` Application Shell** with a **Slim `56px` Top Command Bar**, collapsible **Left Sidebar Navigation Rail (`Ctrl+B` / `Alt+1`–`Alt+7`)**, **Mobile Bottom Navigation Bar (`<= 820px` width or `<= 480px` height)**, **7 Workspace Tabs**, and a **Docked Resizable Bottom Terminal (`Ctrl+\``)**. All page routes, API calls, SSE events, media streams, and PWA manifests adapt seamlessly between standalone `/` and `Mother` `/app/redroom/`.
 
 ### 4.1 Top Command Bar, Sidebar & Docked Bottom Terminal
-- **Breadcrumb & Live Status Pills:** Displays `Redroom / <Active Tab>`, version badge (`v0.2.0`), SSE `LIVE` indicator, and clickable **AI Status Pill** with 2-line **Styled Tooltips**.
+- **Breadcrumb & Live Status Pills:** Displays `Redroom / <Active Tab>`, version badge (`v0.2.1`), SSE `LIVE` indicator, and clickable **AI Status Pill** with 2-line **Styled Tooltips**.
 - **Global Mode Toggles & Appearance Quick-Selectors:** Toggle **Auto Watcher** (always starts **OFF** on launch for safety), **Auto-Promote**, and **Dry Run**; switch **Density** (`Compact`, `Comfort`, `Touch`) and **Theme** (`Auto`, `Dark`, `Light`) in sync with **Settings & Tools**.
 - **Global Action Buttons:** **Scan & Stage** / **Cancel**, **Pause Procs** / **Resume Procs** (`NtSuspendProcess` / `NtResumeProcess`), confirmed **Stop All** (`POST /api/v1/jobs/stop-all`), **Promote Verified (N)**, Omni-Search (`Ctrl+K`), Shortcuts (`?`), **App** (PWA install), and Terminal (`Ctrl+\``).
 - **Vault Drives Footer (`DrivesTableModal`):** Shows drive capacity bars in the sidebar footer and opens the full storage table (`GET /api/v1/system/drives`).
@@ -145,7 +145,7 @@ Redroom renders in a locked **`100dvh` Application Shell** with a **Slim `56px` 
 - **No audio during in-browser preview playback:**
   Browser `<video>` elements cannot decode AC3/DTS/TrueHD natively; Redroom automatically engages live FFmpeg AAC remuxing (`remux=1`) while keeping video playback lossless.
 - **Subpath `/app/redroom/` proxy shows stale cached assets:**
-  Hard-refresh once (`Ctrl+F5`) so the `v0.2.0` service worker (`redroom-shell-v0.2.0`) registers scoped to `/app/redroom/` and bypasses `/api/` calls.
+  Hard-refresh once (`Ctrl+F5`) so the `v0.2.1` service worker (`redroom-shell-v0.2.1`) registers scoped to `/app/redroom/` and bypasses `/api/` calls.
 
 ---
 

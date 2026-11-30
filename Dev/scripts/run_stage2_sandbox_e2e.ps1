@@ -4,7 +4,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "0.2.0",
+    [string]$Version = "0.2.1",
     [string]$MotherBuildDir = "",
     [string]$SandboxToolsDir = "",
     [string]$TestAutomationDir = "",
@@ -24,8 +24,8 @@ $ProjectsRoot = Split-Path -Parent (Split-Path -Parent $RepoRoot)
 if ([string]::IsNullOrWhiteSpace($SandboxToolsDir)) {
     foreach ($cand in @(
         $env:FOUNDATION_TOOLS_DIR,
-        (Join-Path $ProjectsRoot "SharedLibs\Foundation\Latest\tools"),
-        (Join-Path $ProjectsRoot "SharedLibs\Foundation\v0.5.5\tools"),
+        (Join-Path $ProjectsRoot "_SharedLibs\Foundation\Latest\tools"),
+        (Join-Path $ProjectsRoot "_SharedLibs\Foundation\v0.5.5\tools"),
         (Join-Path (Split-Path -Parent $RepoRoot) "Foundation\Dev\tools")
     )) {
         if (-not [string]::IsNullOrWhiteSpace($cand) -and (Test-Path (Join-Path $cand "sandbox_ctl.py"))) {

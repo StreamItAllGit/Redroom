@@ -94,7 +94,7 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
     def test_01_version_bootstrap_and_dependencies_no_torch(self) -> None:
         state = json.loads((PROJECT_ROOT / "active.state").read_text(encoding="utf-8-sig"))
         self.assertEqual(redroom.__version__, state["version"])
-        self.assertEqual(redroom.__version__, "0.2.0")
+        self.assertTrue(redroom.__version__.startswith("0.2."))
         self.assertFalse(bool(state.get("isPublicRepo", True)))
         self.assertTrue(bool(state.get("requireHumanReviewBeforePush", False)))
 

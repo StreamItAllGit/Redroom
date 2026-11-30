@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import time
 import urllib.parse
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 
@@ -35,7 +36,8 @@ _SUBTITLE_ROLE_ORDER: Dict[str, Tuple[int, str, str]] = {
     "extra.srt": (7, "Extra.srt", "en"),
 }
 
-_PROBE_CACHE: Dict[Tuple[str, int, int], MediaProbeResult] = {}
+_PROBE_CACHE: OrderedDict[Tuple[str, int, int], MediaProbeResult] = OrderedDict()
+_MAX_PROBE_CACHE_ENTRIES = 128
 _NVENC_WORKING: Optional[bool] = None
 
 
@@ -316,19 +318,15 @@ def probe_cached(config: RedroomConfig, mkv_path: Path) -> MediaProbeResult:
     cache_key = (os.path.normcase(str(mkv_path)), int(st.st_mtime_ns), int(st.st_size))
     cached = _PROBE_CACHE.get(cache_key)
     if cached is not None:
+        _PROBE_CACHE.move_to_end(cache_key)
         return cached
     try:
         res = Prober(config).probe(mkv_path)
     except Exception:
-        return MediaProbeResult(
-            path=mkv_path,
-            filename=mkv_path.name,
-            size_bytes=int(st.st_size),
-            duration_seconds=0.0,
-        )
-    if len(_PROBE_CACHE) > 128:
-        _PROBE_CACHE.clear()
+        return MediaProbeResult(path=mkv_path, filename=mkv_path.name, size_bytes=int(st.st_size), duration_seconds=0.0)
     _PROBE_CACHE[cache_key] = res
+    while len(_PROBE_CACHE) > _MAX_PROBE_CACHE_ENTRIES:
+        _PROBE_CACHE.popitem(last=False)
     return res
 
 

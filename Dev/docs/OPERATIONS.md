@@ -1,10 +1,10 @@
 # Redroom Media Engine — Operations Runbook
 
 - **Project:** `Redroom`
-- **Active Version:** `v0.2.0` (Public Beta — Pre-1.0)
+- **Active Version:** `v0.2.1` (Public Beta — Pre-1.0)
 - **Canonical Production Root:** `%LOCALAPPDATA%\Programs\StreamItAll\Mother\Redroom\`
 - **Default Ports:** `:5180` (Standalone Web Server & REST/SSE API), `/app/redroom/` (`Mother` suite reverse proxy), `:8580` (Tailscale Serve HTTPS PWA)
-- **Last Updated:** `2026-11-23`
+- **Last Updated:** `2026-11-30`
 
 ---
 
@@ -26,7 +26,7 @@ Redroom maintains a strict **4-Folder Project Layout** (`Archive\`, `Builds\`, `
 ├── LICENSE                         # Mozilla Public License 2.0 (extensionless)
 ├── .github\                        # Issue/PR templates, CODE_OF_CONDUCT.md & CI/Release/Pages workflows
 ├── Archive\                        # Compressed historical .7z version snapshots (gitignored)
-├── Builds\                         # Versioned staged build roots (Builds\v0.2.0\, gitignored)
+├── Builds\                         # Versioned staged build roots (Builds\v0.2.1\, gitignored)
 ├── Dev\                            # Active Python & C# source code, manifests, tests, scripts & manuals
 │   ├── launcher\                   # Native .NET 8 thin root launcher (Redroom.Launcher.csproj)
 │   ├── installer\                  # StandardInstallerHost wrapper + installer.manifest.json v2
@@ -202,14 +202,14 @@ See [`Dev/config/settings.example.json`](../config/settings.example.json) for cl
 
 ### 6.1 Stage 1 Automated Verification Recipe
 ```powershell
-# Python linting & type checking on extracted v0.2.0 modules
-Dev\.venv\Scripts\python.exe -m ruff check Dev\redroom Dev\tests
-Dev\.venv\Scripts\python.exe -m mypy --config-file Dev\pyproject.toml `
+# Python linting & type checking on extracted v0.2.x modules
+Dev\.venv\Scripts\python.exe -m ruff check --cache-dir Dev\.build_cache\ruff Dev\redroom Dev\tests Dev\scripts
+Dev\.venv\Scripts\python.exe -m mypy --cache-dir Dev\.build_cache\mypy --config-file Dev\pyproject.toml `
   Dev\redroom\core\hashing.py Dev\redroom\core\secrets_dpapi.py `
   Dev\redroom\core\settings_v2.py Dev\redroom\core\quarantine_store.py `
-  Dev\redroom\web\subpath_proxy.py
+  Dev\redroom\web\subpath_proxy.py Dev\redroom\web\network.py
 
-# Isolated unit tests (298 tests; never mutates host Start Menu, Registry, or user profile)
+# Isolated unit tests (302 tests; never mutates host Start Menu, Registry, or user profile)
 $env:APP_ISOLATED_TEST = "1"
 $env:PYTHONPATH = "$PWD\Dev;$PWD\Dev\lib"
 Dev\.venv\Scripts\python.exe -m unittest discover -s Dev\tests -p "test_*.py" -v
@@ -222,14 +222,14 @@ dotnet build Dev\installer\Redroom.Installer.csproj -c Release -warnaserror
 
 ### 6.2 Packaging, Stage 2 4-Drive Sandbox E2E & History Scrub Dry-Run
 1. **Packaging (`Dev/scripts/build_installer.ps1` + `pkg_stage.py` + `pkg_python_embed.py` + `pkg_release_bundle.py` + `pkg_release_archives.py` + `pkg_docs.py`):** Stages clean release trees into `Builds/v<Version>/` (`Redroom.exe`, `app/python/` relocatable embedded Python 3.13 + `cp313` wheelhouse, `app/redroom/`, `app/LICENSE`, `app/suite.manifest.json`, zero `AGENTS.md`), compiles `Redroom.Launcher.csproj` and `Redroom.Installer.csproj` with `<Deterministic>true</Deterministic>` and `<PathMap>` (supporting `-TestAutomation` -> `-p:RedroomTestAutomation=true -t:Rebuild,Publish`), and builds the signed 8-file Online/Offline/Portable release bundle in `Releases/v<Version>/` hardlinked to `Releases/Latest/`.
-2. **Stage 2 4-Drive Sandbox E2E (`Dev/scripts/run_stage2_sandbox_e2e.ps1`):** Streams the isolated sandbox desktop over `exebox-stream` (`http://127.0.0.1:5005`) and executes `stage2_e2e_runner.py` across Offline Setup + Upgrade (preserving `secrets.dpapi` + `settings.json`), Online Setup (including HTTP `404` & tampered SHA-256 rejection), Portable ZIP relocation without host Python, empty `rips/` Missing-Media Gate + populated media scan, live `Mother v0.3.0` `/app/redroom/` proxy playback/SSE/Range-206/DPAPI restart persistence, Desktop (`1440x900`) & Mobile (`390x844`) CDP screenshots, and `hostDiffCount == 0`.
+2. **Stage 2 4-Drive Sandbox E2E (`Dev/scripts/run_stage2_sandbox_e2e.ps1`):** Streams the isolated sandbox desktop over `exebox-stream` (`http://127.0.0.1:5005`) and executes `stage2_e2e_runner.py` across Offline Setup + Upgrade (preserving `secrets.dpapi` + `settings.json`), Online Setup (including HTTP `404` & tampered SHA-256 rejection), Portable ZIP relocation without host Python, empty `rips/` Missing-Media Gate + populated media scan, live `Mother v0.3.0` `/app/redroom/` proxy playback/SSE/Range-206/DPAPI restart persistence, Desktop (`1440x900`) & Mobile (`390x844`) CDP screenshots with zero overflow, and `hostDiffCount == 0`. See [`OPERATIONS.InputPlaybook.md`](OPERATIONS.InputPlaybook.md) and [`OPERATIONS.E2ECoverage.md`](OPERATIONS.E2ECoverage.md).
 3. **Non-Destructive Git History Scrub Dry-Run (`Dev/scripts/stage_git_scrub_dryrun.py`):** Stages an isolated mirror clone in `%TEMP%` (never mutating active `.git/`), runs `git-filter-repo --analyze` and `--dry-run --replace-text` against clean-room redaction rules, and outputs JSON/Markdown summaries.
 
 ### 6.3 Incident Playbooks
 
 | Symptom | Diagnosis | Resolution |
 | :--- | :--- | :--- |
-| **HTTP `401` or missing assets behind `/app/redroom/`** | Reverse proxy stripped `X-Forwarded-Prefix`, stale `sw.js` cached `/` scope, or `MOTHER_GATEWAY_URL` unset on loopback. | Ensure `Mother` passes `X-Forwarded-Prefix: /app/redroom` (or set `MOTHER_GATEWAY_URL`), hard-refresh (`Ctrl+F5`) to upgrade `redroom-shell-v0.2.0`. |
+| **HTTP `401` or missing assets behind `/app/redroom/`** | Reverse proxy stripped `X-Forwarded-Prefix`, stale `sw.js` cached `/` scope, or `MOTHER_GATEWAY_URL` unset on loopback. | Ensure `Mother` passes `X-Forwarded-Prefix: /app/redroom` (or set `MOTHER_GATEWAY_URL`), hard-refresh (`Ctrl+F5`) to upgrade `redroom-shell-v0.2.1`. |
 | **DPAPI decryption failure on startup** | `data\secrets.dpapi` copied from another Windows user or machine, or corrupted on disk. | Redroom auto-quarantines the blob to `data\quarantine\secrets.corrupt_*.dpapi` and boots cleanly; re-save API keys in **Settings & Tools (`Alt+7`)**. |
 | **`PromotionIntegrityError` collision abort** | Target movie/episode already exists in `libraryDir` or a configured `mediaLibraries` root. | Open **Match Inspector (`Alt+2`)** and pick **Keep Both (`<Edition>`)** or **Replace Existing**. |
 | **ExitCode `2` or `3` on CLI / Setup launch** | Release binary passed `--automation-port`/`--payload-url`/`--manifest` (`ExitCode = 2`), or sandboxed run attempted a host path escape (`ExitCode = 3`). | Remove dev-only override flags on Release binaries, or keep `--data-dir`/`--log-dir`/media paths inside `FOUNDATION_SANDBOX_ROOT`. |

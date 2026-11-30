@@ -1,6 +1,6 @@
 # Redroom — Strategic Horizon & Living Roadmap
 
-> **Current Baseline:** `v0.2.0` (Beta Pre-1.0 — Verified Locally; Held at Pre-Public Human Review Gate) | **Active Target:** `v0.3.0` | **Major Destination:** `v1.0.0` GA -> `v2.0.0` Summit  
+> **Current Baseline:** `v0.2.1` (Beta Pre-1.0 — Verified Locally; Held at Pre-Public Human Review Gate) | **Active Target:** `v0.3.0` | **Major Destination:** `v1.0.0` GA -> `v2.0.0` Summit  
 > **Project Charter:** [`Dev/docs/CHARTER.md`](Dev/docs/CHARTER.md) | **Release History:** [`CHANGELOG.md`](CHANGELOG.md)
 
 This roadmap defines the North Star goal, active milestone, upcoming minor stepping stones toward `v1.0.0` GA and `v2.0.0`, completed history, and parked concepts for **Redroom**. All milestones are governed by [`Dev/docs/CHARTER.md`](Dev/docs/CHARTER.md): Redroom remains strictly a local-first, lossless physical-media ingestion appliance (never a media streaming server and never a video transcoder).
@@ -23,7 +23,7 @@ flowchart LR
     V130 --> V200["v2.0.0 Summit\nOpt-In MakeMKV Drive\nOrchestration"]
 ```
 
-> **Pre-Public Release Hold (`v0.2.0`):** `v0.2.0` engineering, signed `DualSetup8` packaging, and Two-Build Stage 2 4-Drive Sandbox E2E are complete and verified locally (`298/298` unit tests, zero build/lint errors, `hostDiffCount == 0`). Remote `git push`, GitHub Release publication, optional history scrub, and flipping repository visibility from private to public remain intentionally held pending explicit maintainer review.
+> **Pre-Public Release Hold (`v0.2.1`):** `v0.2.1` engineering, signed `DualSetup8` packaging, and Two-Build Stage 2 4-Drive Sandbox E2E are verified locally (`302/302` unit tests, zero build/lint errors, `hostDiffCount == 0`). Remote `git push`, GitHub Release publication, optional history scrub, and flipping repository visibility from private to public remain intentionally held pending explicit maintainer review.
 
 ---
 
@@ -87,6 +87,7 @@ flowchart LR
 
 | Version | Date | Headline Achievement | Release Notes |
 | :--- | :--- | :--- | :--- |
+| **`v0.2.1`** *(Local Hold)* | 2026-11-30 | Isolated host `GEMINI_API_KEY` / `.env` loading under `APP_ISOLATED_TEST=1`, added `@lru_cache` scanner lookup memoization, `OrderedDict` LRU `_PROBE_CACHE` eviction, and atomic compact `library_master_cache.json` persistence, synced `_SharedLibs` + Charter/Design docs, and verified `302/302` isolated unit tests + Stage 2 Sandbox E2E. | [`CHANGELOG.md`](CHANGELOG.md) |
 | **`v0.2.0`** *(Local Hold)* | 2026-11-23 | Converged onto `Foundation v0.5.5` + `Mother v0.3.0` (`StreamItAll\Mother\Redroom\`), `SettingsStoreV2` (`data/config/settings*.json`), Windows DPAPI vault (`data/secrets.dpapi`), `QuarantineStoreV2`, embedded Python 3.13 + `DualSetup8` packaging (`torch`-free), full `/app/redroom/` proxy/SSE/pure-ASGI auth, Two-Build Stage 2 4-Drive Sandbox E2E (`298/298` unit tests, `hostDiffCount: 0`), and Public Beta OSS hygiene (`isPublicRepo: false`, awaiting human review). | [`CHANGELOG.md`](CHANGELOG.md) |
 | **`v0.1.23-hf.1`** | 2026-11-15 | Synchronized `Foundation v0.4.1-hf.1` SDK, consolidated `APP_ISOLATED_TEST=1` containment and `--tray-only`, preserved Tier 4 forensic sandbox, and transitioned container metadata to Tier A 4-Folder. | [`CHANGELOG.md`](CHANGELOG.md) |
 | **`v0.1.23`** | 2026-11-11 | Preserved injected `.srt` tracks during promotion (`verify_mkv_ebml_header` guard), deduplicated remuxes (`is_mkv_srt_injection_up_to_date`), added fail-closed `inject_only` sidecar fallback, scheduled scratch cleanup and read-only integrity audit, bracket-safe OCR manifests, 10-minute Google Lens crash circuit breaker, stat-cached `IntegrityLedger`, and `{edition-*}`/`ptX` rung grouping. | [`CHANGELOG.md`](CHANGELOG.md) |

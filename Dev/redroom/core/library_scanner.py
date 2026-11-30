@@ -10,6 +10,7 @@ import re
 import time
 from collections import deque
 from dataclasses import asdict, dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
@@ -61,12 +62,14 @@ def _normalize_rung_base_stem(raw_stem: str) -> Tuple[str, Optional[int]]:
     return re.sub(r"\s+", " ", s).strip(" -_.").lower(), pt_num
 
 
+@lru_cache(maxsize=4096)
 def normalize_lookup_title(title: str) -> str:
     cleaned = re.sub(r"\{edition-[^}]+\}", " ", (title or "").strip().lower(), flags=re.IGNORECASE)
     cleaned = re.sub(r"\((?:19|20)\d{2}\)", " ", cleaned)
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", cleaned)).strip()
 
 
+@lru_cache(maxsize=4096)
 def normalize_edition_token(edition_tag: str = "", source_type: str = "", filename: str = "") -> str:
     raw = (edition_tag or "").strip()
     if not raw and filename and (m_ed := _EDITION_BRACE_RE.search(filename)):

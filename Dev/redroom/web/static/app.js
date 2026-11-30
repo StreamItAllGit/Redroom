@@ -1,5 +1,5 @@
 /* @module: redroom.web.static.app
- * @purpose: Redroom v0.2.0 Sister-App Web Dashboard & Remote PWA Client (:5180 REST + SSE)
+ * @purpose: Redroom v0.2.1 Sister-App Web Dashboard & Remote PWA Client (:5180 REST + SSE)
  * @depends-on: index.html, styles.css, subpath-base.js, shell-parity.js, library-parity.js
  * @exports: window.RedroomAppBridge
  */
@@ -11,7 +11,7 @@
   const rrUrl = (p) => (typeof window.rrUrl === "function" ? window.rrUrl(p) : p);
 
   const state = {
-    version: "0.2.0",
+    version: "0.2.1",
     auth: { authorized: false, is_localhost: false, pin_configured: false, mode: "checking" },
     config: {},
     queue: {

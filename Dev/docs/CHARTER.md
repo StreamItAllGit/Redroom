@@ -88,3 +88,34 @@ Think of Redroom as a **photographic darkroom sitting between your disc drive an
 ## 7. Amendment Policy
 
 This charter guides all scoping, planning, implementation, and audits. Agents must flag conflicts between a requested feature and this charter rather than silently bypassing it. Updating core principles, non-goals, or hard boundaries requires explicit human approval.
+
+---
+
+## Department Ownership & Delegation (Tier 3 Project Roster)
+
+Inherits Tier 1 (`47_DEPARTMENTS_AND_OWNERSHIP.md`) and Studio Tier 2 (`Personal/_PersonalBible/P08_DEPARTMENTS_AND_OWNERSHIP.md`). Strictly 1 Accountable Lead per active department; unused departments carry an explicit `N/A` reason.
+
+| ID | Department | 1 Accountable Lead | Delegated Sub-Duties & Helpers |
+| :--- | :--- | :--- | :--- |
+| `DEP-01` | Executive Vision & Governance (EXEC) | Stream | Portfolio synthesis (Nora), compliance execution (Dean) |
+| `DEP-02` | Project Management & Scheduling (PM) | Stream | Schedule & state parity (Nora), milestone scope (Tessa), dependencies (Pland) |
+| `DEP-03` | Research, R&D & Prior Art (RND) | Julian | Historical/domain dossiers (Tessa), technical feasibility spikes (Pland) |
+| `DEP-04` | Product & Game Design (DESIGN) | Stream | Living DESIGN*.md stewardship (Tessa), systems math (Pland) |
+| `DEP-05` | World, Narrative & Copy (NARRATIVE) | Tessa | Voice clarity & anti-slop review (Rowan) |
+| `DEP-06` | Visual Art & Brand (ART) | Milo | Render/asset budgets (Rowan), pipeline tooling (Devv) |
+| `DEP-07` | Audio & AV Signal (AUDIO) | Dean | Runtime audio wiring (Devv), mix & latency verification (Julian) |
+| `DEP-08` | UI/UX & Controls (UX) | Tessa | Layout/CSS/UI code (Devv), input ergonomics QA (Julian) |
+| `DEP-09` | Systems & Software Architecture (ARCH) | Pland | Gate 1 compliance audit (Dean), contract spikes (Devv) |
+| `DEP-10` | Core Engineering & Builds (ENG) | Devv | Contract review (Pland), Gate 2 verification (Dean) |
+| `DEP-11` | Data, Schemas & Persistence (DATA) | Dean | Forward migrations (Pland), persistence code (Devv), restore tests (Inspecter) |
+| `DEP-12` | Performance & Optimization (PERF) | Rowan | Baseline metrics (Julian), hot-path execution (Devv) |
+| `DEP-13` | Quality Assurance & Testing (QA) | Inspecter | Stage 2 E2E verification (Julian), unit fixtures (Devv), Gate 2 (Dean) |
+| `DEP-14` | Security, Clean-Room & Bible Gates (SEC_GOV) | Dean | Static/log scans (Inspecter), public-safe doc hygiene (Tessa) |
+| `DEP-15` | Release Engineering & Packaging (REL) | Devv | Release notes & tags (Tessa), installer smoke checks (Julian) |
+| `DEP-16` | Documentation & Knowledge (DOCS) | Tessa | Manual Shelf accuracy (Devv), plans (Pland), task graph sync (Nora) |
+| `DEP-17` | Website & Storefronts (WEB_STORE) | Tessa | Static embeds (Devv), store visuals (Milo), policy check (Dean) |
+| `DEP-18` | Marketing, Positioning & PR (MKT) | N/A — Internal infrastructure or research repository | Managed via studio _Marketing hub |
+| `DEP-19` | Socials, Community & Merch (SOC_COMM) | N/A — Internal workspace component | Managed via studio _Marketing & _MerchStores |
+| `DEP-20` | Pre-Launch Analysis & Readiness (PRE_LAUNCH) | Nora | Comps (Julian), legal/financial gates (Dean) |
+| `DEP-21` | Post-Launch Analysis & Live Support (POST_LAUNCH) | Rowan | Crash/log forensics (Inspecter), reviews (Simon), patch cadence (Nora) |
+| `DEP-22` | Legal, Finance & Business Ops (BIZ_LEGAL) | Dean | P&L tracking (Nora), license/privacy docs (Tessa), filings (Stream) |

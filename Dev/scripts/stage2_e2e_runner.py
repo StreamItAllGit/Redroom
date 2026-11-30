@@ -35,8 +35,8 @@ def _resolve_tools_dir(explicit: str) -> Path:
         candidates.append(Path(env_tools))
     projects_root = _REPO_ROOT.parent.parent
     candidates.extend([
-        projects_root / "SharedLibs" / "Foundation" / "Latest" / "tools",
-        projects_root / "SharedLibs" / "Foundation" / "v0.5.5" / "tools",
+        projects_root / "_SharedLibs" / "Foundation" / "Latest" / "tools",
+        projects_root / "_SharedLibs" / "Foundation" / "v0.5.5" / "tools",
         _REPO_ROOT.parent / "Foundation" / "Dev" / "tools",
     ])
     for cand in candidates:
@@ -201,7 +201,7 @@ def _run_online_and_negative_gates(online_exe: Path, portable_zip: Path, cfg: di
         srv.shutdown()
 
 
-def _run_portable_relocation_check(portable_zip: Path, cfg: dict) -> None:
+def _run_portable_relocation_check(portable_zip: Path, cfg: dict, ver: str) -> None:
     d_root = Path(f"{cfg['drives']['SANDBOX_D_DRIVE']}\\") if cfg["drives"].get("SANDBOX_D_DRIVE") else Path(cfg["dBackingDir"])
     reloc = d_root / "PortableReloc"
     shutil.rmtree(reloc, ignore_errors=True)
@@ -213,10 +213,10 @@ def _run_portable_relocation_check(portable_zip: Path, cfg: dict) -> None:
     dt = time.monotonic() - t0
     assert r1.returncode == 0 and dt < 5.0, f"Portable --dry-run failed or slow ({dt:.2f}s, rc={r1.returncode}): {r1.stdout}\n{r1.stderr}"
     r2 = subprocess.run([str(reloc / "Redroom.exe"), "--version"], cwd=str(reloc), env=env, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
-    assert r2.returncode == 0 and "0.2.0" in r2.stdout, f"Portable --version failed: {r2.stdout}\n{r2.stderr}"
+    assert r2.returncode == 0 and ver in r2.stdout, f"Portable --version failed: {r2.stdout}\n{r2.stderr}"
     assert not (reloc / "app" / "scripts" / "stage_git_scrub_dryrun.py").exists()
     r3 = subprocess.run([str(reloc / "app" / "python" / "python.exe"), "-c", "import redroom, foundation_core; print(redroom.__version__)"], cwd=str(reloc), env=env, capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
-    assert r3.returncode == 0 and "0.2.0" in r3.stdout, f"Embedded python import failed: {r3.stderr}"
+    assert r3.returncode == 0 and ver in r3.stdout, f"Embedded python import failed: {r3.stderr}"
 
 
 def _wait_port_closed(port: int, timeout: float = 5.0) -> None:
@@ -229,7 +229,7 @@ def _wait_port_closed(port: int, timeout: float = 5.0) -> None:
         time.sleep(0.2)
 
 
-def _run_app_mother_and_browser_checks(install_dir: Path, mother_dir: Path, cfg: dict, artifacts: Path) -> None:
+def _run_app_mother_and_browser_checks(install_dir: Path, mother_dir: Path, cfg: dict, artifacts: Path, ver: str) -> None:
     d_root = Path(f"{cfg['drives']['SANDBOX_D_DRIVE']}\\") if cfg["drives"].get("SANDBOX_D_DRIVE") else Path(cfg["dBackingDir"])
     media_root = d_root / "SandboxMedia"
     shutil.rmtree(media_root, ignore_errors=True)
@@ -311,7 +311,7 @@ def _run_app_mother_and_browser_checks(install_dir: Path, mother_dir: Path, cfg:
         assert st_idx == 200 and "subpath-base.js" in idx_html, f"Mother /app/redroom/ HTML proxy failed ({st_idx})"
 
         st_ps, _, ps = h.http_json("GET", f"{proxy_base}/api/v1/status")
-        assert st_ps == 200 and ps.get("version") == "0.2.0"
+        assert st_ps == 200 and ps.get("version") == ver
         cfg_ps = ps.get("config") or {}
         assert cfg_ps.get("hasTmdbApiKey") is True and cfg_ps.get("ui_density") == "comfortable", f"Cross-restart persistence failed: {cfg_ps}"
         assert "987654" not in json.dumps(ps) and bool((cfg_ps.get("maskedKeyHint") or {}).get("tmdbApiKey"))
@@ -342,10 +342,17 @@ def _run_app_mother_and_browser_checks(install_dir: Path, mother_dir: Path, cfg:
             time.sleep(1.5)
             cdp.screenshot(artifacts / "stage2_desktop_dashboard.png")
             assert "Redroom" in (cdp.eval_js("document.title") or "")
+            assert cdp.eval_js("document.querySelector('#version-pill')?.textContent?.trim()") == f"v{ver}"
+            assert cdp.eval_js("document.documentElement.scrollWidth <= window.innerWidth") is True, "Desktop dashboard horizontal overflow"
             assert cdp.eval_js("document.querySelector('#topbar-density-select')?.value") == "comfortable"
+            for extra_tab in ("#tab-btn-library", "#tab-btn-schedules", "#tab-btn-doctor"):
+                cdp.eval_js(f"document.querySelector('{extra_tab}')?.click(); true;")
+                time.sleep(0.3)
+                assert cdp.eval_js("document.documentElement.scrollWidth <= window.innerWidth") is True, f"Overflow on {extra_tab}"
             cdp.eval_js("document.querySelector('#tab-btn-settings')?.click(); true;")
             time.sleep(0.7)
             assert cdp.eval_js("document.querySelector('#ui-density-select')?.value") == "comfortable"
+            assert cdp.eval_js("document.documentElement.scrollWidth <= window.innerWidth") is True, "Desktop settings horizontal overflow"
             cdp.screenshot(artifacts / "stage2_desktop_settings.png")
             cdp.eval_js(
                 "document.querySelector('#add-forensic-tool-form')?.closest('details')?.setAttribute('open', '');"
@@ -359,6 +366,7 @@ def _run_app_mother_and_browser_checks(install_dir: Path, mother_dir: Path, cfg:
             cdp.eval_js("document.querySelector('#tab-btn-dashboard')?.click(); true;")
             cdp.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True})
             time.sleep(0.7)
+            assert cdp.eval_js("document.documentElement.scrollWidth <= window.innerWidth") is True, "Mobile horizontal overflow"
             cdp.screenshot(artifacts / "stage2_mobile_390x844.png")
             assert not cdp.console_errors, f"Uncaught console errors: {cdp.console_errors}"
         finally:
@@ -372,7 +380,7 @@ def _run_app_mother_and_browser_checks(install_dir: Path, mother_dir: Path, cfg:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Redroom Stage 2 Sandbox E2E Runner")
-    ap.add_argument("--version", default="0.2.0")
+    ap.add_argument("--version", default="0.2.1")
     ap.add_argument("--test-automation-dir", required=True)
     ap.add_argument("--mother-build-dir", default="")
     ap.add_argument("--sandbox-tools-dir", default="")
@@ -414,10 +422,10 @@ def main(argv: list[str] | None = None) -> int:
     _run_online_and_negative_gates(online_exe, portable_zip, cfg, artifacts, args.exebox_control_port, snap_tmp)
 
     h.emit_hub_event(args.hub_url, args.exebox_session_id, "S2-03", "Portable ZIP Relocation", "running", "Verifying embedded Python 3.13 without host Python on PATH...")
-    _run_portable_relocation_check(portable_zip, cfg)
+    _run_portable_relocation_check(portable_zip, cfg, ver)
 
     h.emit_hub_event(args.hub_url, args.exebox_session_id, "S2-04", "Mother v0.3.0 Proxy, DPAPI & CDP UI", "running", "Verifying /app/redroom/ proxy, SSE, Range 206, DPAPI, and screenshots...")
-    _run_app_mother_and_browser_checks(install_dir, mother_dir, cfg, artifacts)
+    _run_app_mother_and_browser_checks(install_dir, mother_dir, cfg, artifacts, ver)
 
     diff = sandbox_ctl.diff_host_snapshots(cfg, name=snap_name)
     _ign = (".tmp.driveupload", ".tmp.drivedownload", "desktop.ini", "thumbs.db")

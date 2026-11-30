@@ -277,6 +277,32 @@ class AntigravityBridge:
     _HOST_APPDATA = os.path.normcase(os.environ.get("APPDATA", "").strip())
     _HOST_LOCALAPPDATA = os.path.normcase(os.environ.get("LOCALAPPDATA", "").strip())
     _HOST_USERPROFILE = os.path.normcase(os.environ.get("USERPROFILE", "").strip())
+    _HOST_GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+    _HOST_GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY", "").strip()
+
+    @staticmethod
+    def _is_isolated_test_context(config: Optional[RedroomConfig] = None) -> bool:
+        return bool(
+            "unittest" in sys.modules
+            or os.environ.get("PYTEST_CURRENT_TEST")
+            or (config is not None and bool(getattr(config, "isolated_test", False)))
+            or (os.environ.get("APP_ISOLATED_TEST") or "").strip().lower() in ("1", "true", "yes", "on")
+        )
+
+    @classmethod
+    def _resolve_env_gemini_api_key(cls, config: Optional[RedroomConfig] = None) -> str:
+        isolated = cls._is_isolated_test_context(config)
+        for env_name, host_val in (
+            ("GEMINI_API_KEY", cls._HOST_GEMINI_API_KEY),
+            ("GOOGLE_API_KEY", cls._HOST_GOOGLE_API_KEY),
+        ):
+            val = os.environ.get(env_name, "").strip()
+            if not val:
+                continue
+            if isolated and host_val and val == host_val:
+                continue
+            return val
+        return ""
 
     @classmethod
     def discover_agy_cli_binary(cls, config: Optional[RedroomConfig] = None) -> Optional[Path]:
@@ -289,12 +315,7 @@ class AntigravityBridge:
         if env_cli:
             candidates.append(Path(env_cli))
 
-        in_isolated_test = bool(
-            "unittest" in sys.modules
-            or os.environ.get("PYTEST_CURRENT_TEST")
-            or (config is not None and bool(getattr(config, "isolated_test", False)))
-            or (os.environ.get("APP_ISOLATED_TEST") or "").strip().lower() in ("1", "true", "yes", "on")
-        )
+        in_isolated_test = cls._is_isolated_test_context(config)
         if not in_isolated_test:
             which_agy = shutil.which("agy")
             if which_agy:
@@ -371,7 +392,7 @@ class AntigravityBridge:
         agentapi_shim = Path(userprofile) / ".gemini" / "antigravity" / "bin" / "agentapi.bat" if userprofile else None
         in_agent_subsession = bool(os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip())
 
-        env_key = (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
+        env_key = cls._resolve_env_gemini_api_key(cfg)
         cfg_key = str(getattr(cfg, "gemini_api_key", "") or "").strip()
         effective_key = cfg_key or env_key
         key_source = "environment" if env_key else ("config" if cfg_key else "")
@@ -469,7 +490,7 @@ class AntigravityBridge:
         cfg_key = str(getattr(self.config, "gemini_api_key", "") or "").strip()
         if cfg_key:
             return cfg_key
-        return (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
+        return self._resolve_env_gemini_api_key(self.config)
 
     def _has_zero_key_sdk_backend(self) -> bool:
         """Returns True if LocalOpenAIAgentConfig or LiteRTAgentConfig is configured."""

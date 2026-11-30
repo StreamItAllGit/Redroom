@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-30
+
+### Changed
+- **Hot-Path Caching, Atomic Library Index & SharedLibs Alignment (`Dev/redroom/core/library_scanner.py`, `Dev/redroom/core/library_index.py`, `Dev/redroom/web/media.py`, `Dev/scripts/`):**
+  - Memoized `normalize_lookup_title()` and `normalize_edition_token()` with `@functools.lru_cache(maxsize=4096)` to avoid repeated regex normalization during library table rebuilds and lookups.
+  - Upgraded `_PROBE_CACHE` in `web/media.py` from full-clear `dict` eviction to `collections.OrderedDict` LRU eviction (`maxsize=128`) while keeping the module within baseline line caps (`<= 855` lines).
+  - Updated `LibraryMasterIndex._save_cache()` to write compact JSON via temporary file + atomic `os.replace`, and aligned packaging/E2E script lookups to `_SharedLibs/Foundation`.
+- **Living Documentation & Governance Sync (`AGENTS.md`, `Dev/docs/CHARTER.md`, `Dev/docs/DESIGN.md`, `Dev/docs/plans/`):**
+  - Added `Dev/docs/DESIGN.md`, the 22-department ownership roster in `Dev/docs/CHARTER.md`, and dynamic version/viewport-bounds checks in `Dev/scripts/stage2_e2e_runner.py`.
+
+### Fixed
+- **Isolated Test API-Key Containment (`Dev/redroom/core/config.py`, `Dev/redroom/core/antigravity_bridge.py`, `Dev/tests/`):**
+  - Prevented `RedroomConfig.load()` and `AntigravityBridge` from inheriting unchanged host `GEMINI_API_KEY` / `GOOGLE_API_KEY` environment variables or host `.env` files during `APP_ISOLATED_TEST=1` / `unittest` sessions while preserving explicit `config.gemini_api_key` and `os.environ` test overrides, eliminating unit-test hangs when host API keys are present.
+  - Added regression coverage in `Dev/tests/test_antigravity_bridge.py` and `Dev/tests/test_v021_sweep_fixes_and_optimizations.py` (`302` isolated unit tests passing).
+
 ## [0.2.0] - 2026-11-23
 
 ### Added

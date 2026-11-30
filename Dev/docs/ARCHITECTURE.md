@@ -1,8 +1,8 @@
 # Redroom Media Engine — Architecture & Engineering Manual
 
 - **Document:** `ARCHITECTURE.md` (Technical Manual 1 of 4)
-- **Active Build Version:** `v0.2.0` (Public Beta)
-- **Last Updated:** `2026-11-23`
+- **Active Build Version:** `v0.2.1` (Public Beta)
+- **Last Updated:** `2026-11-30`
 - **Primary Stack:** Python 3.12+ (`Starlette` + `Uvicorn` + `sse-starlette` + `Typer` + `Watchdog` + `faster-whisper` over `ctranslate2` + `rapidfuzz` + `psutil` + Win32 `ctypes` System Tray + `Foundation v0.5.5` `foundation_core`), relocatable embedded Python 3.13 + offline `cp313` wheelhouse, paired with native C# `.NET 8` (`net8.0-windows`) `RootLauncherHost` launcher (`Redroom.exe`) and wrapped `Foundation.Installer.StandardInstallerHost` Dual-Installer.
 - **Default Install Root:** `%LOCALAPPDATA%\Programs\StreamItAll\Mother\Redroom\`
 - **Default Ports & Routes:** `127.0.0.1:5180` (Standalone Web Dashboard & REST/SSE API), `/app/redroom/` (`Mother v0.3.0` subpath reverse proxy), `:8580` (Tailscale Serve HTTPS PWA)
@@ -136,7 +136,7 @@ flowchart TD
 
 | File Path | Role & Key Symbols |
 | :--- | :--- |
-| [`Dev/redroom/__init__.py`](../redroom/__init__.py) | Package version (`0.2.0`) and `ensure_foundation_sdk_path()` `sys.path` bootstrap (`Dev/lib` / `app/lib`). |
+| [`Dev/redroom/__init__.py`](../redroom/__init__.py) | Package version (`0.2.1`) and `ensure_foundation_sdk_path()` `sys.path` bootstrap (`Dev/lib` / `app/lib`). |
 | [`Dev/redroom/core/settings_v2.py`](../redroom/core/settings_v2.py) | `SettingsStoreV2` wrapping `foundation_core.settings.GranularSettingsStore` (`data/config/settings.json`, `settings.pipeline.json`, `settings.tools.json`, `_extra`, `v1 -> v2` migration; envelope keys excluded from `_extra`). |
 | [`Dev/redroom/core/secrets_dpapi.py`](../redroom/core/secrets_dpapi.py) | `DpapiSecretsStore` (`ctypes.windll.crypt32` `CurrentUser` DPAPI using `"Foundation.Core.DpapiSecretStore.v1"` entropy, wrong-user `.corrupt_<ts>` quarantine recovery, `scrub_plaintext_secrets()`, `has*` indicators). |
 | [`Dev/redroom/core/quarantine_store.py`](../redroom/core/quarantine_store.py) | `QuarantineStoreV2` managing `data/quarantine/quarantine.manifest.json` (`schemaVersion: 2`). |

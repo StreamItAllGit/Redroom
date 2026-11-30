@@ -8,6 +8,7 @@
 - **Quartet & State:** [README.md](README.md) | [FEATURES.md](FEATURES.md) | [ROADMAP.md](ROADMAP.md) | [CHANGELOG.md](CHANGELOG.md) | [active.state](active.state)
 
 ## 2. Technical Manuals & Active Engineering (`Dev/docs/`)
+- **Charter & Design:** [DESIGN.md](Dev/docs/DESIGN.md)
 - **Project Charter & Boundaries:** [CHARTER.md](Dev/docs/CHARTER.md)
 - **Manual Shelf:** [ARCHITECTURE.md](Dev/docs/ARCHITECTURE.md) | [INTERFACES.md](Dev/docs/INTERFACES.md) | [USER_GUIDE.md](Dev/docs/USER_GUIDE.md) | [OPERATIONS.md](Dev/docs/OPERATIONS.md)
 - **Local Working Docs (Gitignored):** `Dev/docs/plans/` | `Dev/docs/reports/`

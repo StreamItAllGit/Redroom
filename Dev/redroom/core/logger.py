@@ -101,7 +101,7 @@ class RedroomLogger:
                 try:
                     from redroom import __version__ as app_ver
                 except Exception:
-                    app_ver = "0.2.0"
+                    app_ver = "0.2.1"
                 try:
                     self._foundation_sink = RollingLogSink(
                         target_dir,

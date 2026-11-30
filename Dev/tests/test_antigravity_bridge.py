@@ -1,5 +1,7 @@
 """Unit tests for the Antigravity micro-prompt builder and response parser."""
+import os
 import unittest
+from unittest.mock import patch
 
 from redroom.core.antigravity_bridge import AntigravityBridge
 
@@ -46,6 +48,15 @@ class TestAntigravityBridge(unittest.TestCase):
         res = self.bridge.consult(brief)
         self.assertEqual(res["matched_id"], "S01E03")
         self.assertGreaterEqual(res["confidence"], 0.90)
+
+    def test_host_env_api_key_isolated_in_unit_tests(self):
+        with (
+            patch.object(AntigravityBridge, "_HOST_GEMINI_API_KEY", "host_live_key_sentinel"),
+            patch.dict(os.environ, {"GEMINI_API_KEY": "host_live_key_sentinel", "GOOGLE_API_KEY": ""}, clear=False),
+        ):
+            self.assertEqual(self.bridge._resolve_gemini_api_key(), "")
+            with patch.dict(os.environ, {"GEMINI_API_KEY": "explicit_test_override_key"}, clear=False):
+                self.assertEqual(self.bridge._resolve_gemini_api_key(), "explicit_test_override_key")
 
 
 if __name__ == "__main__":

@@ -41,6 +41,9 @@ def _resolve_install_or_repo_root() -> Path:
 
 _DEFAULT_REPO_LOG_DIR = _resolve_install_or_repo_root() / "logs"
 _UNITTEST_FALLBACK_LOG_DIR = Path(tempfile.gettempdir()) / "redroom_unittest_logs"
+_HOST_GEMINI_KEYS = tuple(
+    v for v in (os.environ.get("GEMINI_API_KEY", "").strip(), os.environ.get("GOOGLE_API_KEY", "").strip()) if v
+)
 
 
 def _resolve_env_data_dir() -> Optional[Path]:
@@ -1627,12 +1630,11 @@ class RedroomConfig:
                 if dpapi_secrets.get(dpapi_k) and not getattr(config, attr_n):
                     setattr(config, attr_n, dpapi_secrets[dpapi_k])
 
-        # Check optional .env files (config directory, plus install/repo root when not isolated) as fallback
         dotenv_candidates = [json_path.parent / ".env"]
-        if eff_data_dir is None:
+        is_iso_test = bool(config.isolated_test or "unittest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST"))
+        if eff_data_dir is None and not is_iso_test:
             inst_root = _resolve_install_or_repo_root()
-            dotenv_candidates.append(inst_root / ".env")
-            dotenv_candidates.append(inst_root / "data" / ".env")
+            dotenv_candidates.extend([inst_root / ".env", inst_root / "data" / ".env"])
             pkg_root = Path(__file__).resolve().parents[2]
             if pkg_root != inst_root:
                 dotenv_candidates.append(pkg_root / ".env")
@@ -1651,12 +1653,11 @@ class RedroomConfig:
             if not config.ai_local_model_name and dotenv_vals.get("REDROOM_LOCAL_MODEL"):
                 config.ai_local_model_name = dotenv_vals["REDROOM_LOCAL_MODEL"].strip()
 
-        # Override with environment variable if present
         env_tmdb_key = os.environ.get("TMDB_API_KEY", "").strip()
         if env_tmdb_key:
             config.tmdb_api_key = env_tmdb_key
         env_gemini_key = (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
-        if env_gemini_key:
+        if env_gemini_key and (not is_iso_test or env_gemini_key not in _HOST_GEMINI_KEYS):
             config.gemini_api_key = env_gemini_key
         env_agy_cli = os.environ.get("ANTIGRAVITY_CLI_PATH", "").strip()
         if env_agy_cli:

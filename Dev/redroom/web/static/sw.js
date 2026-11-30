@@ -3,7 +3,7 @@
  * @depends-on: index.html, manifest.webmanifest
  * @exports: ServiceWorkerGlobalScope
  */
-const CACHE_NAME = "redroom-shell-v0.2.0";
+const CACHE_NAME = "redroom-shell-v0.2.1";
 const SHELL_ASSETS = [
   "./",
   "./favicon.ico",

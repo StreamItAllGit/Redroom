@@ -75,8 +75,8 @@ def _locate_build_release_universal() -> Path:
     candidates.extend(
         [
             DEV_ROOT / "lib" / "tools" / "build_release_universal.py",
-            projects_root / "SharedLibs" / "Foundation" / "v0.5.5" / "tools" / "build_release_universal.py",
-            projects_root / "SharedLibs" / "Foundation" / "Latest" / "tools" / "build_release_universal.py",
+            projects_root / "_SharedLibs" / "Foundation" / "v0.5.5" / "tools" / "build_release_universal.py",
+            projects_root / "_SharedLibs" / "Foundation" / "Latest" / "tools" / "build_release_universal.py",
             group_dir / "Foundation" / "Dev" / "tools" / "build_release_universal.py",
             projects_root / "Personal" / "Foundation" / "Dev" / "tools" / "build_release_universal.py",
         ]
@@ -87,7 +87,7 @@ def _locate_build_release_universal() -> Path:
             return cand
     raise FileNotFoundError(
         "Unable to locate Foundation build_release_universal.py in Dev/lib/tools, "
-        "FOUNDATION_TOOLS_DIR/FOUNDATION_SDK_ROOT, SharedLibs/Foundation, or sibling Foundation/Dev/tools."
+        "FOUNDATION_TOOLS_DIR/FOUNDATION_SDK_ROOT, _SharedLibs/Foundation, or sibling Foundation/Dev/tools."
     )
 
 

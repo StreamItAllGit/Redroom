@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "redroom"
-version = "0.2.0"
+version = "0.2.1"
 description = "Redroom: Local-first autonomous media processing, VobSub/PGS OCR, progressive dialogue matching, Tier 4 forensic sandbox, and verified library promotion engine."
 license = { text = "MPL-2.0" }
 requires-python = ">=3.12"
