@@ -97,25 +97,25 @@ Inherits Tier 1 (`47_DEPARTMENTS_AND_OWNERSHIP.md`) and Studio Tier 2 (`Personal
 
 | ID | Department | 1 Accountable Lead | Delegated Sub-Duties & Helpers |
 | :--- | :--- | :--- | :--- |
-| `DEP-01` | Executive Vision & Governance (EXEC) | Stream | Portfolio synthesis (Nora), compliance execution (Dean) |
-| `DEP-02` | Project Management & Scheduling (PM) | Stream | Schedule & state parity (Nora), milestone scope (Tessa), dependencies (Pland) |
-| `DEP-03` | Research, R&D & Prior Art (RND) | Julian | Historical/domain dossiers (Tessa), technical feasibility spikes (Pland) |
-| `DEP-04` | Product & Game Design (DESIGN) | Stream | Living DESIGN*.md stewardship (Tessa), systems math (Pland) |
-| `DEP-05` | World, Narrative & Copy (NARRATIVE) | Tessa | Voice clarity & anti-slop review (Rowan) |
-| `DEP-06` | Visual Art & Brand (ART) | Milo | Render/asset budgets (Rowan), pipeline tooling (Devv) |
-| `DEP-07` | Audio & AV Signal (AUDIO) | Dean | Runtime audio wiring (Devv), mix & latency verification (Julian) |
-| `DEP-08` | UI/UX & Controls (UX) | Tessa | Layout/CSS/UI code (Devv), input ergonomics QA (Julian) |
-| `DEP-09` | Systems & Software Architecture (ARCH) | Pland | Gate 1 compliance audit (Dean), contract spikes (Devv) |
-| `DEP-10` | Core Engineering & Builds (ENG) | Devv | Contract review (Pland), Gate 2 verification (Dean) |
-| `DEP-11` | Data, Schemas & Persistence (DATA) | Dean | Forward migrations (Pland), persistence code (Devv), restore tests (Inspecter) |
-| `DEP-12` | Performance & Optimization (PERF) | Rowan | Baseline metrics (Julian), hot-path execution (Devv) |
-| `DEP-13` | Quality Assurance & Testing (QA) | Inspecter | Stage 2 E2E verification (Julian), unit fixtures (Devv), Gate 2 (Dean) |
-| `DEP-14` | Security, Clean-Room & Bible Gates (SEC_GOV) | Dean | Static/log scans (Inspecter), public-safe doc hygiene (Tessa) |
-| `DEP-15` | Release Engineering & Packaging (REL) | Devv | Release notes & tags (Tessa), installer smoke checks (Julian) |
-| `DEP-16` | Documentation & Knowledge (DOCS) | Tessa | Manual Shelf accuracy (Devv), plans (Pland), task graph sync (Nora) |
-| `DEP-17` | Website & Storefronts (WEB_STORE) | Tessa | Static embeds (Devv), store visuals (Milo), policy check (Dean) |
+| `DEP-01` | Executive Vision & Governance (EXEC) | Stream | Portfolio ops rollup & compliance prep (Miles) |
+| `DEP-02` | Project Management & Scheduling (PM) | Stream | Milestone pacing & state parity (Miles) |
+| `DEP-03` | Research, R&D & Prior Art (RND) | Miles | Genre/product direction & greenlight calls (Stream) |
+| `DEP-04` | Product & Game Design (DESIGN) | Stream | Living DESIGN*.md stewardship & systems math (Miles) |
+| `DEP-05` | World, Narrative & Copy (NARRATIVE) | Stream | Copy drafting, _TellusBible lockstep & anti-slop review (Miles) |
+| `DEP-06` | Visual Art & Brand (ART) | Stream | Asset pipelines, lossless renders & budgets (Miles) |
+| `DEP-07` | Audio & AV Signal (AUDIO) | Miles | Creative audio & music taste sign-off (Stream) |
+| `DEP-08` | UI/UX & Controls (UX) | Miles | Layout, feel & accessibility sign-off (Stream) |
+| `DEP-09` | Systems & Software Architecture (ARCH) | Miles | Architectural scope & boundary review (Stream) |
+| `DEP-10` | Core Engineering & Builds (ENG) | Miles | Zero-warning 250/400/600 SLOC builds; milestone sign-off (Stream) |
+| `DEP-11` | Data, Schemas & Persistence (DATA) | Miles | Schema collision /grill-me decisions (Stream) |
+| `DEP-12` | Performance & Optimization (PERF) | Miles | Target hardware & performance budget sign-off (Stream) |
+| `DEP-13` | Quality Assurance & Testing (QA) | Miles | Stage 2 Sandbox E2E & 2-tier logs; v1.0.0 playtest sign-off (Stream) |
+| `DEP-14` | Security, Clean-Room & Bible Gates (SEC_GOV) | Miles | Public visibility flips & exception sign-off (Stream) |
+| `DEP-15` | Release Engineering & Packaging (REL) | Miles | Release push approval on gated/public repos (Stream) |
+| `DEP-16` | Documentation & Knowledge (DOCS) | Miles | Root Quartet, Manual Shelf & manual Notion syncs (Stream) |
+| `DEP-17` | Website & Storefronts (WEB_STORE) | Miles | Storefront pricing & reveal approval (Stream) |
 | `DEP-18` | Marketing, Positioning & PR (MKT) | N/A — Internal infrastructure or research repository | Managed via studio _Marketing hub |
 | `DEP-19` | Socials, Community & Merch (SOC_COMM) | N/A — Internal workspace component | Managed via studio _Marketing & _MerchStores |
-| `DEP-20` | Pre-Launch Analysis & Readiness (PRE_LAUNCH) | Nora | Comps (Julian), legal/financial gates (Dean) |
-| `DEP-21` | Post-Launch Analysis & Live Support (POST_LAUNCH) | Rowan | Crash/log forensics (Inspecter), reviews (Simon), patch cadence (Nora) |
-| `DEP-22` | Legal, Finance & Business Ops (BIZ_LEGAL) | Dean | P&L tracking (Nora), license/privacy docs (Tessa), filings (Stream) |
+| `DEP-20` | Pre-Launch Analysis & Readiness (PRE_LAUNCH) | Miles | Final launch Go/No-Go decision (Stream) |
+| `DEP-21` | Post-Launch Analysis & Live Support (POST_LAUNCH) | Miles | Minor/major roadmap prioritization (Stream) |
+| `DEP-22` | Legal, Finance & Business Ops (BIZ_LEGAL) | Miles | Bank/payout execution, filings & legal signatures (Stream) |
