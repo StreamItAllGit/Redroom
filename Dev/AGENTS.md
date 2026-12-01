@@ -5,7 +5,7 @@
 - **Production Target & SDK (Read-Only):** `%LOCALAPPDATA%\Programs\StreamItAll\Mother\Redroom\` (legacy custom install roots read-only) | `Foundation` SDK (`Dev/lib/` sync only)
 
 ## 1. Root Documentation Quartet & Lifecycle State
-- **Quartet & State:** [README.md](README.md) | [FEATURES.md](FEATURES.md) | [ROADMAP.md](ROADMAP.md) | [CHANGELOG.md](CHANGELOG.md) | [active.state](active.state)
+- **Quartet & State:** [README.md](../README.md) | [FEATURES.md](docs/FEATURES.md) | [ROADMAP.md](docs/ROADMAP.md) | [CHANGELOG.md](../CHANGELOG.md) | [active.state](../active.state)
 
 ## 2. Technical Manuals & Active Engineering (`Dev/docs/`)
 - **Charter & Design:** [DESIGN.md](Dev/docs/DESIGN.md)
@@ -14,5 +14,5 @@
 - **Local Working Docs (Gitignored):** `Dev/docs/plans/` | `Dev/docs/reports/`
 
 ## 3. Governance & Manual Sync Pointer
-- **License & Policy:** `MPL-2.0` ([LICENSE](LICENSE)) — clean-room, local-first, opt-in migration only.
+- **License & Policy:** `MPL-2.0` ([LICENSE](../LICENSE)) — clean-room, local-first, opt-in migration only.
 - **Local Hub Pointer:** `<NOTION_PROJECT_PAGE_ID>` (stored locally in gitignored `Dev/data/notion_hub.local.json`; manual master-chat sync only).

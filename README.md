@@ -132,11 +132,11 @@ python -m redroom multipart-merge "<path-to-part1.mkv>" "<path-to-part2.mkv>" --
 - `Archive/` — Compressed version snapshots (gitignored).
 
 ### Root & Community Files
-- [**`FEATURES.md`**](FEATURES.md) — Current capabilities, entry points, and planned milestones
-- [**`ROADMAP.md`**](ROADMAP.md) — Strategic horizon (`v0.2.0 -> v0.3.0 -> v0.4.0 -> v1.0.0 GA -> v2.0.0`)
+- [**`FEATURES.md`**](Dev/docs/FEATURES.md) — Current capabilities, entry points, and planned milestones
+- [**`ROADMAP.md`**](Dev/docs/ROADMAP.md) — Strategic horizon (`v0.2.0 -> v0.3.0 -> v0.4.0 -> v1.0.0 GA -> v2.0.0`)
 - [**`CHANGELOG.md`**](CHANGELOG.md) — Versioned technical release ledger
-- [**`SECURITY.md`**](SECURITY.md) — Vulnerability disclosure policy, DPAPI secret scope, and containment model
-- [**`CONTRIBUTING.md`**](CONTRIBUTING.md) — Environment setup, SDK acquisition, lint/type/test commands, and PR rules
+- [**`SECURITY.md`**](.github/SECURITY.md) — Vulnerability disclosure policy, DPAPI secret scope, and containment model
+- [**`CONTRIBUTING.md`**](.github/CONTRIBUTING.md) — Environment setup, SDK acquisition, lint/type/test commands, and PR rules
 - [**`CODE_OF_CONDUCT.md`**](.github/CODE_OF_CONDUCT.md) — Contributor Covenant v2.1 community standards
 
 ### Technical Manuals & Charter (`Dev/docs/`)

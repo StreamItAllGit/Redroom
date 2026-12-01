@@ -21,7 +21,7 @@
   "openTaskCount": 12,
   "completedTaskCount": 9,
   "projectLead": "Stream",
-  "openReportCount": 1,
+  "openReportCount": 0,
   "discordPost": {
     "isEnabled": true,
     "serverName": null,
@@ -41,7 +41,7 @@
   },
   "notes": "v0.2.1 Public Beta patch verified & packaged locally 2026-11-30 (302/302 unit tests PASS in 104.83s, ruff/mypy/0W0E .NET builds PASS, Stage 2 4-Drive Sandbox E2E + shipped 0.2.0->0.2.1 upgrade hostDiffCount=0, DualSetup8 audit FindingCount=0, Gate 2 PASS, @inspecter PASS, @julian PASS, @tessa synced). Held at Pre-Public Human Review Gate (isPublicRepo=false, requireHumanReviewBeforePush=true) prior to remote push, visibility flip, and GitHub Release publish. Next active milestone: v0.3.0.",
   "lastUpdated": "2026-11-30T20:06:00Z",
-  "updatedAtUtc": "2026-11-30T20:06:00.000Z",
+  "updatedAtUtc": "2026-12-01T05:03:37.000Z",
   "projectRole": "product",
   "projectCluster": "Mother Suite"
 }
