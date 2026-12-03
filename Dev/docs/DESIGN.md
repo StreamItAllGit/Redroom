@@ -3,7 +3,7 @@
 - **Design Profile:** `DESKTOP_SUITE / LAB` (`SIS`)
 - **Current Shipped Baseline:** `v0.2.1` (`Implemented`)
 - **Active Target Horizon:** `v0.3.0` (`Locked for v0.3.0`)
-- **Charter & Roadmap Anchors:** [CHARTER.md](CHARTER.md) · [ROADMAP.md](../../ROADMAP.md) · [ARCHITECTURE.md](ARCHITECTURE.md)
+- **Charter & Roadmap Anchors:** [CHARTER.md](CHARTER.md) · [ROADMAP.md](ROADMAP.md) · [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ---
 
