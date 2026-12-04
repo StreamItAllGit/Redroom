@@ -1,7 +1,7 @@
 # @module: redroom.core.secrets_dpapi
-# @purpose: Pure-stdlib Windows DPAPI CurrentUser encrypted secrets store (data/secrets.dpapi) wire-compatible with Foundation.Core.DpapiSecretStore.
+# @purpose: Pure-stdlib Windows DPAPI CurrentUser encrypted secrets store (data/secrets.dpapi).
 # @depends-on: contextlib, ctypes, datetime, json, logging, os, pathlib, shutil, threading, typing
-# @exports: DPAPI_ENTROPY, SECRET_KEY_ALIASES, DpapiDecryptError, DpapiSecretsStore, mask_secret_hint, scrub_plaintext_secrets, extract_secrets_from_mapping
+# @exports: DPAPI_ENTROPY, SECRET_KEY_ALIASES, DpapiDecryptError, DpapiSecretsStore, mask_secret_hint
 
 from __future__ import annotations
 
@@ -13,10 +13,11 @@ import shutil
 import threading
 import time
 import uuid
+from collections.abc import Mapping
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -39,19 +40,21 @@ SECRET_KEY_ALIASES: dict[str, str] = {
     "discord_webhook_url": "discordWebhookUrl",
 }
 
-_NON_SECRET_BOOL_OR_HINT_KEYS: frozenset[str] = frozenset({
-    "hastmdbapikey",
-    "hasopensubtitlesapikey",
-    "hasgeminiapikey",
-    "hasadminpin",
-    "hasapitoken",
-    "maskedkeyhint",
-    "maskedhints",
-    "cleargeminiapikey",
-    "clear_gemini_api_key",
-    "secretvaultpath",
-    "secret_vault_path",
-})
+_NON_SECRET_BOOL_OR_HINT_KEYS: frozenset[str] = frozenset(
+    {
+        "hastmdbapikey",
+        "hasopensubtitlesapikey",
+        "hasgeminiapikey",
+        "hasadminpin",
+        "hasapitoken",
+        "maskedkeyhint",
+        "maskedhints",
+        "cleargeminiapikey",
+        "clear_gemini_api_key",
+        "secretvaultpath",
+        "secret_vault_path",
+    }
+)
 
 
 class DpapiDecryptError(RuntimeError):
@@ -148,11 +151,23 @@ def _win32_crypt_funcs() -> tuple[Any, Any, Any]:
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     blob_ptr = ctypes.POINTER(_DataBlob)
     crypt32.CryptProtectData.argtypes = [
-        blob_ptr, ctypes.c_wchar_p, blob_ptr, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, blob_ptr,
+        blob_ptr,
+        ctypes.c_wchar_p,
+        blob_ptr,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        blob_ptr,
     ]
     crypt32.CryptProtectData.restype = ctypes.c_int
     crypt32.CryptUnprotectData.argtypes = [
-        blob_ptr, ctypes.POINTER(ctypes.c_wchar_p), blob_ptr, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, blob_ptr,
+        blob_ptr,
+        ctypes.POINTER(ctypes.c_wchar_p),
+        blob_ptr,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        blob_ptr,
     ]
     crypt32.CryptUnprotectData.restype = ctypes.c_int
     kernel32.LocalFree.argtypes = [ctypes.c_void_p]
@@ -170,7 +185,13 @@ def protect_dpapi_bytes(plain_bytes: bytes) -> bytes:
     out_blob = _DataBlob()
     _ = (in_buf, ent_buf)
     ok = crypt32.CryptProtectData(
-        ctypes.byref(in_blob), None, ctypes.byref(ent_blob), None, None, _CRYPTPROTECT_UI_FORBIDDEN, ctypes.byref(out_blob)
+        ctypes.byref(in_blob),
+        None,
+        ctypes.byref(ent_blob),
+        None,
+        None,
+        _CRYPTPROTECT_UI_FORBIDDEN,
+        ctypes.byref(out_blob),
     )
     if not ok:
         err = ctypes.get_last_error()
@@ -192,7 +213,13 @@ def unprotect_dpapi_bytes(cipher_bytes: bytes) -> bytes:
     out_blob = _DataBlob()
     _ = (in_buf, ent_buf)
     ok = crypt32.CryptUnprotectData(
-        ctypes.byref(in_blob), None, ctypes.byref(ent_blob), None, None, _CRYPTPROTECT_UI_FORBIDDEN, ctypes.byref(out_blob)
+        ctypes.byref(in_blob),
+        None,
+        ctypes.byref(ent_blob),
+        None,
+        None,
+        _CRYPTPROTECT_UI_FORBIDDEN,
+        ctypes.byref(out_blob),
     )
     if not ok:
         err = ctypes.get_last_error()
@@ -223,7 +250,7 @@ class DpapiSecretsStore:
         if not self.secrets_file_path.exists():
             return None
         self.quarantine_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         dest = self.quarantine_dir / f"secrets.corrupt_{stamp}.dpapi"
         if dest.exists():
             dest = self.quarantine_dir / f"secrets.corrupt_{stamp}_{int((time.time() % 1) * 1000):03d}.dpapi"
@@ -346,6 +373,7 @@ class DpapiSecretsStore:
         """Returns non-sensitive secret presence booleans and masked hints (never raw secret plaintext)."""
         with self._sync:
             secrets_map = self._load_dict_unlocked() if self.secrets_file_path.exists() else {}
+
             def _val(canon_key: str) -> str:
                 matched = self._find_key_ci(secrets_map, canon_key)
                 return secrets_map.get(matched, "") if matched else ""

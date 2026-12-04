@@ -1,11 +1,17 @@
+# @module: redroom.core.splitter
+# @purpose: Lossless multi-episode and special compilation splitter using mkvmerge.
+# @depends-on: os, pathlib, re, shutil, subprocess, threading, redroom.core.config, redroom.core.prober
+# @exports: ms_to_mkvmerge_timestamp, LosslessSplitter
 """Lossless multi-episode and special compilation splitter using mkvmerge."""
+
 import os
 import re
 import shutil
 import subprocess
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
 
 from redroom.core.config import (
     CONFIG,
@@ -41,15 +47,11 @@ def _compute_split_timeout(mkv_path: Path) -> int:
             file_bytes = int(mkv_path.stat().st_size or 0)
     except OSError:
         file_bytes = 0
-    return max(900, int((file_bytes / (1024 ** 3)) * 180))
+    return max(900, int((file_bytes / (1024**3)) * 180))
 
 
 class LosslessSplitter:
-    def __init__(
-        self,
-        config: Optional[RedroomConfig] = None,
-        log_callback: Optional[Callable[[str], None]] = None
-    ):
+    def __init__(self, config: RedroomConfig | None = None, log_callback: Callable[[str], None] | None = None):
         self.config = config or CONFIG
         self.sub_mgr = SubtitleManager(self.config, log_callback=log_callback)
 
@@ -60,12 +62,12 @@ class LosslessSplitter:
     def split_by_chapters(
         self,
         mkv_path: Path,
-        split_chapter_numbers: List[int],
+        split_chapter_numbers: list[int],
         output_dir: Path,
         output_prefix: str = "split_part",
-        progress_callback: Optional[Callable[[str, float], None]] = None,
+        progress_callback: Callable[[str, float], None] | None = None,
         current_pct: float = 88.0,
-    ) -> List[Path]:
+    ) -> list[Path]:
         """Splits an MKV losslessly at the given chapter numbers (e.g. [7] or [4, 8, 12])."""
         output_dir.mkdir(parents=True, exist_ok=True)
         chapter_spec = ",".join(str(c) for c in split_chapter_numbers)
@@ -82,12 +84,7 @@ class LosslessSplitter:
                     scaled = current_pct + (p_val / 100.0) * 6.0
                     progress_callback(f"[4/5] Splitting MKV with mkvmerge ({p_val}%)", scaled)
 
-        cmd = [
-            self.config.mkvmerge_path,
-            "-o", output_template,
-            "--split", f"chapters:{chapter_spec}",
-            str(mkv_path)
-        ]
+        cmd = [self.config.mkvmerge_path, "-o", output_template, "--split", f"chapters:{chapter_spec}", str(mkv_path)]
         res = self.config.run_cmd(
             cmd,
             stdout=subprocess.PIPE,
@@ -105,12 +102,12 @@ class LosslessSplitter:
     def split_by_timestamps(
         self,
         mkv_path: Path,
-        time_ranges: List[Tuple[str, str]],
+        time_ranges: list[tuple[str, str]],
         output_dir: Path,
         output_prefix: str = "split_part",
-        progress_callback: Optional[Callable[[str, float], None]] = None,
-        current_pct: float = 88.0
-    ) -> List[Tuple[Path, int, int]]:
+        progress_callback: Callable[[str, float], None] | None = None,
+        current_pct: float = 88.0,
+    ) -> list[tuple[Path, int, int]]:
         """Splits an MKV losslessly using mkvmerge --split parts:HH:MM:SS.mmm-HH:MM:SS.mmm,...
 
         Returns a list of (output_file_path, actual_start_ms, actual_end_ms) where the timestamps
@@ -118,19 +115,13 @@ class LosslessSplitter:
         """
         output_dir.mkdir(parents=True, exist_ok=True)
         parts_spec = ",".join(
-            f"{str(start).replace(',', '.')}-{str(end).replace(',', '.')}"
-            for start, end in time_ranges
+            f"{str(start).replace(',', '.')}-{str(end).replace(',', '.')}" for start, end in time_ranges
         )
         output_template = str(output_dir / f"{output_prefix}-%02d.mkv")
         split_timeout = _compute_split_timeout(mkv_path)
         last_pct = {"val": -1}
 
-        cmd = [
-            self.config.mkvmerge_path,
-            "-o", output_template,
-            "--split", f"parts:{parts_spec}",
-            str(mkv_path)
-        ]
+        cmd = [self.config.mkvmerge_path, "-o", output_template, "--split", f"parts:{parts_spec}", str(mkv_path)]
 
         def _on_line(line: str) -> None:
             m = _MKVMERGE_PROGRESS_RE.search(line or "")
@@ -146,7 +137,7 @@ class LosslessSplitter:
                 p_txt = f" • {last_pct['val']}%" if last_pct["val"] >= 0 else ""
                 progress_callback(
                     f"[4/5] Splitting MKV with mkvmerge ({int(elapsed)}s elapsed{p_txt})...",
-                    min(current_pct + 4.0, current_pct + elapsed * 0.1)
+                    min(current_pct + 4.0, current_pct + elapsed * 0.1),
                 )
 
         res = self.config.run_cmd(
@@ -169,18 +160,13 @@ class LosslessSplitter:
         # e.g.: "Splitting before video keyframe at 00:22:04.500" or "Splitting before keyframe at 00:22:04.500"
         stdout_str = res.stdout if isinstance(getattr(res, "stdout", None), str) else ""
         keyframe_matches = re.findall(
-            r"Splitting before (?:video )?keyframe at (\d+:\d+:\d+[,\.]\d+)",
-            stdout_str,
-            re.IGNORECASE
+            r"Splitting before (?:video )?keyframe at (\d+:\d+:\d+[,\.]\d+)", stdout_str, re.IGNORECASE
         )
 
         parsed_split_ms = [timestamp_to_ms(ts) for ts in keyframe_matches]
 
         # Calculate requested millisecond boundaries from time_ranges
-        requested_ranges_ms = [
-            (timestamp_to_ms(str(s)), timestamp_to_ms(str(e)))
-            for s, e in time_ranges
-        ]
+        requested_ranges_ms = [(timestamp_to_ms(str(s)), timestamp_to_ms(str(e))) for s, e in time_ranges]
 
         # Construct actual start/end millisecond boundaries for each part by matching requested
         # boundaries to mkvmerge's emitted keyframe split timestamps (supporting contiguous,
@@ -224,15 +210,15 @@ class LosslessSplitter:
         self,
         mkv_path: Path,
         probe: MediaProbeResult,
-        segment_chapter_splits: Optional[List[int]] = None,
-        segment_targets: List[Dict[str, Any]] = None,
-        staging_root: Path = None,
-        source_subs_dir: Optional[Path] = None,
-        segment_time_ranges: Optional[List[Tuple[int, int]]] = None,
-        progress_callback: Optional[Callable[[str, float], None]] = None,
+        segment_chapter_splits: list[int] | None = None,
+        segment_targets: list[dict[str, Any]] | None = None,
+        staging_root: Path | None = None,
+        source_subs_dir: Path | None = None,
+        segment_time_ranges: list[tuple[int, int]] | None = None,
+        progress_callback: Callable[[str, float], None] | None = None,
         base_pct: float = 88.0,
-        max_pct: float = 96.0
-    ) -> List[Path]:
+        max_pct: float = 96.0,
+    ) -> list[Path]:
         """Executes a full split run on a compilation file:
 
         1. Splits MKV via chapters or timestamp ranges to NVMe scratch.
@@ -248,6 +234,7 @@ class LosslessSplitter:
         register_active_scratch(scratch_split_dir)
 
         try:
+
             def _invoke_split_ts(ranges_arg):
                 try:
                     return self.split_by_timestamps(
@@ -256,14 +243,11 @@ class LosslessSplitter:
                         output_dir=scratch_split_dir,
                         output_prefix="seg",
                         progress_callback=progress_callback,
-                        current_pct=base_pct
+                        current_pct=base_pct,
                     )
                 except TypeError:
                     return self.split_by_timestamps(
-                        mkv_path=mkv_path,
-                        time_ranges=ranges_arg,
-                        output_dir=scratch_split_dir,
-                        output_prefix="seg"
+                        mkv_path=mkv_path, time_ranges=ranges_arg, output_dir=scratch_split_dir, output_prefix="seg"
                     )
 
             if segment_time_ranges:
@@ -274,7 +258,11 @@ class LosslessSplitter:
                 split_mkvs = _invoke_split_ts(time_str_ranges)
             elif segment_chapter_splits and probe.chapters:
                 # Deprecated: convert chapter splits into timestamp ranges to force true-keyframe stdout parsing
-                split_times = [0] + [c.start_time_ms for c in probe.chapters if c.id in segment_chapter_splits] + [int(probe.duration_seconds * 1000)]
+                split_times = (
+                    [0]
+                    + [c.start_time_ms for c in probe.chapters if c.id in segment_chapter_splits]
+                    + [int(probe.duration_seconds * 1000)]
+                )
                 time_str_ranges = [
                     (ms_to_mkvmerge_timestamp(split_times[i]), ms_to_mkvmerge_timestamp(split_times[i + 1]))
                     for i in range(len(split_times) - 1)
@@ -283,7 +271,8 @@ class LosslessSplitter:
             else:
                 ranges = [
                     (ms_to_mkvmerge_timestamp(t["start_ms"]), ms_to_mkvmerge_timestamp(t["end_ms"]))
-                    for t in (segment_targets or []) if "start_ms" in t and "end_ms" in t
+                    for t in (segment_targets or [])
+                    if "start_ms" in t and "end_ms" in t
                 ]
                 split_mkvs = _invoke_split_ts(ranges)
 
@@ -291,7 +280,7 @@ class LosslessSplitter:
 
             # Locate all source role SRTs (checking source_subs_dir, mkv_path.parent, and scratch)
             search_dirs = [d for d in [source_subs_dir, mkv_path.parent, scratch_split_dir] if d and d.exists()]
-            available_role_srts: Dict[str, Path] = {}
+            available_role_srts: dict[str, Path] = {}
 
             for s_dir in search_dirs:
                 for role_name in self.config.suite_roles:
@@ -323,8 +312,11 @@ class LosslessSplitter:
                 target_info = segment_targets[idx]
                 if progress_callback and callable(progress_callback):
                     progress_callback(
-                        f"[Step 4/5 • Episode Split ({idx + 1}/{total_segments})] Slicing subtitles ({target_info.get('stem', '')})",
-                        pct
+                        (
+                            f"[Step 4/5 • Episode Split ({idx + 1}/{total_segments})] Slicing subtitles "
+                            f"({target_info.get('stem', '')})"
+                        ),
+                        pct,
                     )
                 dest_dir = staging_root / target_info["rel_dir"]
                 dest_dir.mkdir(parents=True, exist_ok=True)
@@ -346,7 +338,9 @@ class LosslessSplitter:
                     for role_name, src_srt in available_role_srts.items():
                         dest_srt = dest_dir / role_name
                         self.sub_mgr.slice_srt(src_srt, actual_start_ms, actual_end_ms, dest_srt)
-                    if getattr(self.config, "inject_srt_into_mkv", True) and str(getattr(self.config, "subtitle_delivery_mode", "both") or "both").lower() in ("both", "inject_only"):
+                    if getattr(self.config, "inject_srt_into_mkv", True) and str(
+                        getattr(self.config, "subtitle_delivery_mode", "both") or "both"
+                    ).lower() in ("both", "inject_only"):
                         self.sub_mgr.inject_role_srts_into_mkv(target_mkv, dest_dir)
 
             return staged_files
@@ -359,11 +353,11 @@ class LosslessSplitter:
 
     def merge_srt_parts(
         self,
-        srt_parts_with_offsets_ms: List[Tuple[Path, int]],
+        srt_parts_with_offsets_ms: list[tuple[Path, int]],
         output_srt: Path,
     ) -> bool:
         """Merges multiple sequential SRT parts into a single continuous SRT with cumulative millisecond offsets."""
-        merged_blocks: List[str] = []
+        merged_blocks: list[str] = []
         cue_index = 1
         any_source_found = False
 
@@ -400,7 +394,7 @@ class LosslessSplitter:
                 s_ms = timestamp_to_ms(t_match.group(1)) + shift
                 e_ms = max(s_ms + 50, timestamp_to_ms(t_match.group(2)) + shift)
                 trailing = (t_match.group(3) or "").rstrip()
-                text_lines = lines[time_line_idx + 1:]
+                text_lines = lines[time_line_idx + 1 :]
                 if not text_lines:
                     continue
                 new_time_line = f"{ms_to_timestamp(s_ms)} --> {ms_to_timestamp(e_ms)}{trailing}"
@@ -416,11 +410,11 @@ class LosslessSplitter:
 
     def merge_mkv_parts(
         self,
-        part_mkvs: List[Path],
+        part_mkvs: list[Path],
         output_mkv: Path,
-        part_subs_dirs: Optional[List[Path]] = None,
-        part_durations_ms: Optional[List[int]] = None,
-        progress_callback: Optional[Callable[[str, float], None]] = None,
+        part_subs_dirs: list[Path] | None = None,
+        part_durations_ms: list[int] | None = None,
+        progress_callback: Callable[[str, float], None] | None = None,
     ) -> Path:
         """Losslessly concatenates split episode MKV parts (`pt1 + pt2 + ...`) via `mkvmerge` `+` append mode
         and merges any matching sidecar role SRTs with cumulative timestamp offsets."""
@@ -437,25 +431,25 @@ class LosslessSplitter:
 
         try:
             # Resolve cumulative part durations BEFORE touching output_mkv (in case output_mkv overwrites part 0)
-            durations_ms: List[int] = []
+            durations_ms: list[int] = []
             if part_durations_ms and len(part_durations_ms) >= len(valid_parts):
-                durations_ms = [max(0, int(d)) for d in part_durations_ms[:len(valid_parts)]]
+                durations_ms = [max(0, int(d)) for d in part_durations_ms[: len(valid_parts)]]
             else:
                 prober = Prober(self.config)
                 for p_mkv in valid_parts:
                     p_info = prober.probe(p_mkv)
-                    durations_ms.append(max(0, int(round(p_info.duration_seconds * 1000.0))))
+                    durations_ms.append(max(0, round(p_info.duration_seconds * 1000.0)))
 
-            offsets_ms: List[int] = []
+            offsets_ms: list[int] = []
             running_ms = 0
             for dur in durations_ms:
                 offsets_ms.append(running_ms)
                 running_ms += dur
 
             # Snapshot source role SRTs into scratch before writing into output_mkv.parent
-            role_snapshots: Dict[str, List[Tuple[Path, int]]] = {}
+            role_snapshots: dict[str, list[tuple[Path, int]]] = {}
             if part_subs_dirs:
-                for p_idx, subs_dir in enumerate(part_subs_dirs[:len(valid_parts)]):
+                for p_idx, subs_dir in enumerate(part_subs_dirs[: len(valid_parts)]):
                     if not subs_dir or not Path(subs_dir).exists():
                         continue
                     off_ms = offsets_ms[p_idx] if p_idx < len(offsets_ms) else 0
@@ -467,7 +461,7 @@ class LosslessSplitter:
                             role_snapshots.setdefault(role_name, []).append((snap_srt, off_ms))
 
             tmp_out = scratch_merge_dir / "stitched_out.mkv"
-            cmd: List[str] = [self.config.mkvmerge_path, "-o", str(tmp_out), str(valid_parts[0])]
+            cmd: list[str] = [self.config.mkvmerge_path, "-o", str(tmp_out), str(valid_parts[0])]
             for extra_part in valid_parts[1:]:
                 cmd.extend(["+", str(extra_part)])
 
@@ -497,7 +491,12 @@ class LosslessSplitter:
 
             for role_name, snap_entries in role_snapshots.items():
                 self.merge_srt_parts(snap_entries, output_mkv.parent / role_name)
-            if role_snapshots and getattr(self.config, "inject_srt_into_mkv", True) and str(getattr(self.config, "subtitle_delivery_mode", "both") or "both").lower() in ("both", "inject_only"):
+            if (
+                role_snapshots
+                and getattr(self.config, "inject_srt_into_mkv", True)
+                and str(getattr(self.config, "subtitle_delivery_mode", "both") or "both").lower()
+                in ("both", "inject_only")
+            ):
                 self.sub_mgr.inject_role_srts_into_mkv(output_mkv, output_mkv.parent)
 
             return output_mkv

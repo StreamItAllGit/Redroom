@@ -82,16 +82,21 @@ jobs:
             throw "Unexpected torch dependency found in Dev/requirements.txt or Dev/pyproject.toml"
           }
 
-      - name: Run ruff lint checks
-        run: python -m ruff check Dev/redroom Dev/tests
+      - name: Run ruff format and lint checks
+        run: |
+          python -m ruff format --check Dev/redroom Dev/scripts Dev/tests
+          python -m ruff check Dev/redroom Dev/scripts Dev/tests
 
-      - name: Type-check extracted v0.2.0 modules with mypy
+      - name: Type-check modular slices with mypy
         run: |
           python -m mypy --config-file Dev/pyproject.toml `
+            Dev/redroom/core/antigravity_bridge.py `
+            Dev/redroom/core/config.py `
             Dev/redroom/core/hashing.py `
             Dev/redroom/core/secrets_dpapi.py `
             Dev/redroom/core/settings_v2.py `
             Dev/redroom/core/quarantine_store.py `
+            Dev/redroom/features `
             Dev/redroom/web/subpath_proxy.py
 
       - name: Run isolated Python unittest suite (APP_ISOLATED_TEST=1)

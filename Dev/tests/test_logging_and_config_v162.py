@@ -1,4 +1,5 @@
 """Unit tests for v1.6.2: Persistent Settings Serialization & Execution/Subprocess File Logging."""
+
 import json
 import subprocess
 import sys
@@ -22,13 +23,15 @@ class TestLoggingAndConfigV162(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_config_save_and_load_roundtrip_preserves_existing_keys(self):
-        """Verifies RedroomConfig.save() persists all UI settings atomically while preserving external keys in config.json."""
+        """Verifies RedroomConfig.save() persists all UI settings atomically while preserving external keys in
+        config.json.
+        """
         legacy_payload = {
             "asr_model_name": "nvidia/parakeet-ctc-0.6b",
             "asr_provider": "parakeet",
             "min_confidence": 0.7,
             "open_subtitles_username": "sample_subtitle_user",
-            "tmdb_api_key": "synthetic_test_tmdb_key_0000"
+            "tmdb_api_key": "synthetic_test_tmdb_key_0000",
         }
         self.cfg_path.write_text(json.dumps(legacy_payload, indent=2), encoding="utf-8")
 
@@ -115,17 +118,13 @@ class TestLoggingAndConfigV162(unittest.TestCase):
             res = cfg.run_cmd(
                 [sys.executable, "-c", "import sys; sys.stderr.write('SimulatedToolFailureStderr\\n'); sys.exit(2)"],
                 capture_output=True,
-                text=True
+                text=True,
             )
             self.assertEqual(res.returncode, 2)
 
             # 2. Subprocess timeout
             with self.assertRaises(subprocess.TimeoutExpired):
-                cfg.run_cmd(
-                    [sys.executable, "-c", "import time; time.sleep(2.0)"],
-                    timeout=0.1,
-                    capture_output=True
-                )
+                cfg.run_cmd([sys.executable, "-c", "import time; time.sleep(2.0)"], timeout=0.1, capture_output=True)
         finally:
             cfg.close_logger()
 

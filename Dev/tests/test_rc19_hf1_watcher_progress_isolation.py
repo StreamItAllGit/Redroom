@@ -93,13 +93,15 @@ class TestRC19HF1WatcherProgressIsolation(unittest.TestCase):
 
             # Execute a single debouncer check iteration
             with watcher.handler._lock:
-                for path, (prev_size, last_changed) in list(watcher.handler._candidates.items()):
+                for path, (_prev_size, last_changed) in list(watcher.handler._candidates.items()):
                     elapsed = now - last_changed
                     stability_duration = float(getattr(watcher.handler.config, "file_stability_seconds", 30) or 0)
                     if elapsed < stability_duration:
                         remaining = int(stability_duration - elapsed)
                         debounce_pct = min(99.0, max(1.0, (elapsed / max(stability_duration, 1)) * 100.0))
-                        watcher.handler._emit_status(path, "queued", f"⏳ Stabilizing ({remaining}s)", debounce_pct, None)
+                        watcher.handler._emit_status(
+                            path, "queued", f"⏳ Stabilizing ({remaining}s)", debounce_pct, None
+                        )
 
             # Assert row-level status was emitted with Stabilizing message
             mock_status.assert_called_once()

@@ -8,6 +8,7 @@
 - Synchronized SRT -> WebVTT cue shifting (`srt_to_webvtt`), HTTP 206 byte-range streaming, folder-scoped `?st=` tokens
 - Local VLC auto-subtitle launcher (`--sub-file` + `--input-slave` + `--start-time`) & live `ffmpeg` fMP4 streaming
 """
+
 import json
 import shutil
 import subprocess
@@ -61,17 +62,9 @@ SAMPLE_MASTER_SRT = (
     "Ninety-second mark dialogue cue.\n"
 )
 
-SAMPLE_REGULAR_SRT = (
-    "1\n"
-    "00:00:02,000 --> 00:00:06,500\n"
-    "Welcome to Redroom Theater.\n"
-)
+SAMPLE_REGULAR_SRT = "1\n00:00:02,000 --> 00:00:06,500\nWelcome to Redroom Theater.\n"
 
-SAMPLE_COMMENTARY_SRT = (
-    "1\n"
-    "00:00:02,000 --> 00:00:08,000\n"
-    "Director commentary: notice the practical lighting.\n"
-)
+SAMPLE_COMMENTARY_SRT = "1\n00:00:02,000 --> 00:00:08,000\nDirector commentary: notice the practical lighting.\n"
 
 
 class TestIntegrityAndViewerV100RC5(unittest.TestCase):
@@ -158,7 +151,9 @@ class TestIntegrityAndViewerV100RC5(unittest.TestCase):
         (st_dir / ".staged_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         return raw_p, st_dir, st_mkv, expected_crc
 
-    def _build_staged_item_obj(self, raw_p: Path, st_dir: Path, st_mkv: Path, title: str = "Coraline", year: int = 2009) -> StagedItem:
+    def _build_staged_item_obj(
+        self, raw_p: Path, st_dir: Path, st_mkv: Path, title: str = "Coraline", year: int = 2009
+    ) -> StagedItem:
         mr = MatchResult(
             matched=True,
             is_movie=True,
@@ -188,7 +183,9 @@ class TestIntegrityAndViewerV100RC5(unittest.TestCase):
         )
 
     def test_crc32_promotion_records_ledger_and_supports_on_demand_verification_and_tamper_detection(self):
-        """Verifies promotion computes exact CRC32, keeps Processed clean of non-media files, and detects post-promotion bit-rot."""
+        """Verifies promotion computes exact CRC32, keeps Processed clean of non-media files, and detects
+        post-promotion bit-rot.
+        """
         _raw_p, _st_dir, _st_mkv, expected_crc = self._stage_movie_fixture()
         self.orch = RedroomWebOrchestrator(self.cfg)
         app = create_web_app(config=self.cfg, orchestrator=self.orch)
@@ -207,7 +204,8 @@ class TestIntegrityAndViewerV100RC5(unittest.TestCase):
             dest_mkv = dest_dir / "Coraline (2009) - BR (Original) {edition-BR}.mkv"
             self.assertTrue(dest_mkv.exists())
             self.assertTrue((dest_dir / "Master.srt").exists())
-            # Zero extra JSON/part clutter inside Plex/Jellyfin destination folder (only .mkv, .srt, and .mkv.hash sidecar)
+            # Zero extra JSON/part clutter inside Plex/Jellyfin destination folder (only .mkv, .srt, and .mkv.hash
+            # sidecar)
             non_plex_files = [f.name for f in dest_dir.iterdir() if f.suffix.lower() not in (".mkv", ".srt", ".hash")]
             self.assertEqual(non_plex_files, [])
 
@@ -237,7 +235,9 @@ class TestIntegrityAndViewerV100RC5(unittest.TestCase):
             self.assertIn("CRC32 mismatch", bad_json["error"])
 
     def test_dropped_connection_and_bitflip_corruption_auto_heal_during_promotion(self):
-        """Simulates mid-transfer SMB socket drop (Attempt 1) + silent bit-flip CRC32 mismatch (Attempt 2) -> auto-heals on Attempt 3."""
+        """Simulates mid-transfer SMB socket drop (Attempt 1) + silent bit-flip CRC32 mismatch (Attempt 2) ->
+        auto-heals on Attempt 3.
+        """
         raw_p, st_dir, st_mkv, expected_crc = self._stage_movie_fixture()
         item = self._build_staged_item_obj(raw_p, st_dir, st_mkv)
         logs: list[str] = []
@@ -278,7 +278,9 @@ class TestIntegrityAndViewerV100RC5(unittest.TestCase):
         self.assertTrue(any("[Integrity Auto-Heal]" in line for line in logs))
 
     def test_damaged_staged_mkv_auto_heals_from_canonical_raw_source_rip(self):
-        """Verifies pre-flight detection of a truncated/corrupted staged MKV automatically repairs from canonical `source_path`."""
+        """Verifies pre-flight detection of a truncated/corrupted staged MKV automatically repairs from canonical
+        `source_path`.
+        """
         raw_p, st_dir, st_mkv, expected_crc = self._stage_movie_fixture()
         # Corrupt/truncate the staged MKV copy while canonical raw rip in Rips/ remains healthy
         st_mkv.write_bytes(b"\x00\x00\x00\x00CORRUPTED_PARTIAL_STAGED_FILE")
@@ -288,7 +290,9 @@ class TestIntegrityAndViewerV100RC5(unittest.TestCase):
         pipeline = MediaPipeline(self.cfg, log_callback=logs.append)
         pipeline.promote_staged_item(item, self.cfg.processed_dir)
 
-        dest_mkv = self.cfg.processed_dir / "Movies" / "Coraline (2009)" / "Coraline (2009) - BR (Original) {edition-BR}.mkv"
+        dest_mkv = (
+            self.cfg.processed_dir / "Movies" / "Coraline (2009)" / "Coraline (2009) - BR (Original) {edition-BR}.mkv"
+        )
         self.assertTrue(dest_mkv.exists())
         actual_crc = f"{zlib.crc32(dest_mkv.read_bytes()) & 0xFFFFFFFF:08X}"
         self.assertEqual(actual_crc, expected_crc)
@@ -300,9 +304,12 @@ class TestIntegrityAndViewerV100RC5(unittest.TestCase):
         self.assertTrue(rec["repaired"])
 
     def test_exhausted_retries_fail_closed_rolling_back_part_files_and_preserving_staging_and_source(self):
-        """Verifies unrecoverable network drop rolls back `.part` files and leaves `.staging` + raw `source_path` 100% intact."""
+        """Verifies unrecoverable network drop rolls back `.part` files and leaves `.staging` + raw `source_path` 100%
+        intact.
+        """
         raw_p, st_dir, st_mkv, _crc = self._stage_movie_fixture()
         item = self._build_staged_item_obj(raw_p, st_dir, st_mkv)
+
         def _always_drop(_attempt: int, _part_path: Path) -> None:
             raise OSError("[WinError 59] An unexpected network error occurred")
 
@@ -345,9 +352,11 @@ class TestIntegrityAndViewerV100RC5(unittest.TestCase):
         self.assertIn("00:00:00.000 --> 00:00:02.750", vtt_straddle)
 
     def test_media_viewer_endpoints_byte_range_streaming_folder_scoped_tokens_and_m3u(self):
-        """Verifies `/api/v1/media/info`, `/subtitles`, `/playlist.m3u`, HTTP 206 `/raw`, and folder-scoped `?st=` tokens."""
+        """Verifies `/api/v1/media/info`, `/subtitles`, `/playlist.m3u`, HTTP 206 `/raw`, and folder-scoped `?st=`
+        tokens.
+        """
         raw_a, _st_dir_a, _st_mkv_a, _crc_a = self._stage_movie_fixture("Coraline_t00.mkv", "Coraline", 2009)
-        raw_b, _st_dir_b, _st_mkv_b, _crc_b = self._stage_movie_fixture("ParaNorman_t00.mkv", "ParaNorman", 2012)
+        _raw_b, _st_dir_b, _st_mkv_b, _crc_b = self._stage_movie_fixture("ParaNorman_t00.mkv", "ParaNorman", 2012)
         expected_bytes_a = raw_a.read_bytes()
 
         # Enable Remote Admin PIN to test signed `?st=` stream token access for external VLC apps
@@ -420,16 +429,24 @@ class TestIntegrityAndViewerV100RC5(unittest.TestCase):
             self.assertEqual(cross_folder.status_code, 403)
 
     def test_local_player_launcher_passes_auto_imported_subtitles_and_blocks_remote_callers(self):
-        """Verifies `/api/v1/media/launch-local` passes `--sub-file`, `--input-slave`, and `--start-time` to VLC on localhost only."""
+        """Verifies `/api/v1/media/launch-local` passes `--sub-file`, `--input-slave`, and `--start-time` to VLC on
+        localhost only.
+        """
         self._stage_movie_fixture()
         self.orch = RedroomWebOrchestrator(self.cfg)
         app = create_web_app(config=self.cfg, orchestrator=self.orch)
 
-        fake_vlc = {"found": True, "name": "VLC Media Player", "kind": "vlc", "exe": r"C:\Program Files\VideoLAN\VLC\vlc.exe"}
+        fake_vlc = {
+            "found": True,
+            "name": "VLC Media Player",
+            "kind": "vlc",
+            "exe": r"C:\Program Files\VideoLAN\VLC\vlc.exe",
+        }
 
-        with patch("redroom.web.media.detect_local_media_player", return_value=fake_vlc), patch(
-            "redroom.web.media.subprocess.Popen"
-        ) as mock_popen:
+        with (
+            patch("redroom.web.media.detect_local_media_player", return_value=fake_vlc),
+            patch("redroom.web.media.subprocess.Popen") as mock_popen,
+        ):
             mock_popen.return_value = MagicMock(pid=42424)
 
             with TestClient(app) as local_client:
@@ -449,9 +466,7 @@ class TestIntegrityAndViewerV100RC5(unittest.TestCase):
                 self.assertTrue(any(arg.startswith("--sub-file=") and arg.endswith("Master.srt") for arg in spawn_cmd))
                 self.assertTrue(
                     any(
-                        arg.startswith("--input-slave=")
-                        and "Regular.srt" in arg
-                        and "Commentary.srt" in arg
+                        arg.startswith("--input-slave=") and "Regular.srt" in arg and "Commentary.srt" in arg
                         for arg in spawn_cmd
                     )
                 )
@@ -468,7 +483,9 @@ class TestIntegrityAndViewerV100RC5(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "Requires ffmpeg on PATH")
     def test_live_ffmpeg_fmp4_stream_transcodes_mpeg2_mkv_to_browser_playable_mp4(self):
-        """Generates a real 1.2s DVD-style MPEG-2 + AC-3 MKV and verifies `/api/v1/media/stream` outputs fragmented MP4."""
+        """Generates a real 1.2s DVD-style MPEG-2 + AC-3 MKV and verifies `/api/v1/media/stream` outputs fragmented
+        MP4.
+        """
         real_mkv_tmp = self.root / "synth_dvd.mkv"
         gen = subprocess.run(
             [

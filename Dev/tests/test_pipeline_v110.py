@@ -4,6 +4,7 @@
 - Generalized compilation dual-staging
 - Antigravity candidate re-binding
 """
+
 import json
 import unittest
 from pathlib import Path
@@ -19,7 +20,7 @@ class TestPipelineV110(unittest.TestCase):
             source_dir=Path(r"D:\Media\Rips"),
             staging_dir=Path(r"F:\Scratch\you\staging_test"),
             processed_dir=Path(r"F:\Scratch\you\processed_test"),
-            scratch_dir=Path(r"F:\Scratch\you")
+            scratch_dir=Path(r"F:\Scratch\you"),
         )
         self.pipeline = MediaPipeline(self.config)
 
@@ -63,7 +64,7 @@ class TestPipelineV110(unittest.TestCase):
             is_movie=False,
             season_num=1,
             episode_num=1,
-            episode_title="Pilot"
+            episode_title="Pilot",
         )
         item = StagedItem(
             source_path=Path(r"D:\Media\Rips\sample_rip.mkv"),
@@ -73,7 +74,7 @@ class TestPipelineV110(unittest.TestCase):
             is_dual_staged=False,
             subtitles_generated=["Master.srt", "Auto.srt"],
             runtime_seconds=2700.0,
-            dialogue_samples={"opening": "Hello world"}
+            dialogue_samples={"opening": "Hello world"},
         )
 
         meta_file = test_staging / ".staged_meta.json"
@@ -96,6 +97,7 @@ class TestPipelineV110(unittest.TestCase):
 
     def test_antigravity_fallback_scoring(self):
         from redroom.core.antigravity_bridge import AntigravityBridge
+
         bridge = AntigravityBridge(self.config)
 
         brief = {
@@ -104,17 +106,21 @@ class TestPipelineV110(unittest.TestCase):
                 "hint": "Doctor Who",
                 "filename": "disc1_t02.mkv",
                 "probed_runtime_min": 45.0,
-                "dialogue_fragments": ["cardiff 1869 charles dickens gelth ghosts"]
+                "dialogue_fragments": ["cardiff 1869 charles dickens gelth ghosts"],
             },
             "candidates": [
                 {"id": "S01E01", "title": "Rose", "expected_min": 45.0, "synopsis_sample": "auton invasion london"},
-                {"id": "S01E03", "title": "The Unquiet Dead", "expected_min": 45.0, "synopsis_sample": "cardiff christmas dickens gelth"}
-            ]
+                {
+                    "id": "S01E03",
+                    "title": "The Unquiet Dead",
+                    "expected_min": 45.0,
+                    "synopsis_sample": "cardiff christmas dickens gelth",
+                },
+            ],
         }
         res = bridge.consult(brief)
         self.assertEqual(res["matched_id"], "S01E03")
         self.assertGreaterEqual(res["confidence"], 0.90)
-
 
     def test_promote_staged_item_cleans_meta_and_purges_raw(self):
         source_rip = Path(r"F:\Scratch\you\test_source_rip.mkv")
@@ -134,12 +140,7 @@ class TestPipelineV110(unittest.TestCase):
         sec_mkv.write_text("sec video", encoding="utf-8")
 
         match_res = MatchResult(
-            matched=True,
-            confidence=0.95,
-            is_verified=True,
-            title="Test Movie",
-            year=2022,
-            is_movie=True
+            matched=True, confidence=0.95, is_verified=True, title="Test Movie", year=2022, is_movie=True
         )
         item = StagedItem(
             source_path=source_rip,
@@ -148,7 +149,7 @@ class TestPipelineV110(unittest.TestCase):
             match_result=match_res,
             is_dual_staged=True,
             secondary_staged_dirs=[sec_staging],
-            runtime_seconds=3600.0
+            runtime_seconds=3600.0,
         )
 
         dest_processed = Path(r"F:\Scratch\you\processed_test")
@@ -172,6 +173,7 @@ class TestPipelineV110(unittest.TestCase):
 
         # Clean up processed test tree
         import shutil
+
         shutil.rmtree(dest_processed, ignore_errors=True)
         shutil.rmtree(Path(r"F:\Scratch\you\staging_test"), ignore_errors=True)
 

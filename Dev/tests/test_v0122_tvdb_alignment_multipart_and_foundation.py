@@ -1,6 +1,7 @@
 """
 @module: tests.test_v0122_tvdb_alignment_multipart_and_foundation
-@purpose: Automated unit tests for Redroom v0.1.22 (TheTVDB alignment, cross-slot dedup, terminal ptX, SRT injection/rungs, and Foundation SDK).
+@purpose: Automated unit tests for Redroom v0.1.22 (TheTVDB alignment, cross-slot dedup, terminal ptX, SRT
+injection/rungs, and Foundation SDK).
 @depends-on: unittest, tempfile, pathlib, redroom.core, redroom.web, redroom.foundation_core
 @exports: TestV0122TvdbMultipartAndFoundation
 """
@@ -84,16 +85,35 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
 
     def test_t2_terminal_ptx_formatting_and_multipart_helpers(self) -> None:
         tv_match = MatchResult(
-            matched=True, is_verified=True, is_movie=False, title="Show", year=1999, season_num=1, episode_num=2,
-            episode_title="Pilot (Part 1)", source_type="DVD", edition_tag="DVD", part_num=1, confidence=0.99,
+            matched=True,
+            is_verified=True,
+            is_movie=False,
+            title="Show",
+            year=1999,
+            season_num=1,
+            episode_num=2,
+            episode_title="Pilot (Part 1)",
+            source_type="DVD",
+            edition_tag="DVD",
+            part_num=1,
+            confidence=0.99,
         )
         self.assertEqual(tv_match.standard_stem, "Show (1999) - S01E02 - Pilot - DVD (Original) {edition-DVD} pt1")
 
         mov_match = MatchResult(
-            matched=True, is_verified=True, is_movie=True, title="The Fellowship of the Ring", year=2001,
-            source_type="BR", edition_tag="Extended", part_num=2, confidence=0.99,
+            matched=True,
+            is_verified=True,
+            is_movie=True,
+            title="The Fellowship of the Ring",
+            year=2001,
+            source_type="BR",
+            edition_tag="Extended",
+            part_num=2,
+            confidence=0.99,
         )
-        self.assertEqual(mov_match.standard_stem, "The Fellowship of the Ring (2001) - BR (Original) {edition-Extended} pt2")
+        self.assertEqual(
+            mov_match.standard_stem, "The Fellowship of the Ring (2001) - BR (Original) {edition-Extended} pt2"
+        )
 
         mp_info = detect_and_normalize_plex_part_filename(
             "Show (1999) - S01E02 - Pilot (Part 1) - DVD (Original) {edition-DVD}.mkv"
@@ -136,7 +156,9 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
             )
             target_names = [dst.name for dst in targets]
             self.assertNotIn("Master.srt", target_names)
-            self.assertIn("Show (1999) - S01E01 - Pilot - DVD (Original) {edition-DVD} pt1.en.sdh.auto.srt", target_names)
+            self.assertIn(
+                "Show (1999) - S01E01 - Pilot - DVD (Original) {edition-DVD} pt1.en.sdh.auto.srt", target_names
+            )
             self.assertIn("Show (1999) - S01E01 - Pilot - DVD (480p) {edition-DVD} pt1.master.srt", target_names)
 
             mkv_path = d / "sample.mkv"
@@ -146,9 +168,11 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
                 Path(cmd[cmd.index("-o") + 1]).write_bytes(b"\x1a\x45\xdf\xa3" + b"1" * 1200)
                 return type("_Res", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 
-            with patch("redroom.core.subtitle_injector.shutil.which", return_value="mkvmerge"), patch(
-                "redroom.core.subtitle_injector.inspect_existing_subtitle_tracks", return_value=([2], [3])
-            ), patch("redroom.core.subtitle_injector.subprocess.run", side_effect=_fake_run) as mock_run:
+            with (
+                patch("redroom.core.subtitle_injector.shutil.which", return_value="mkvmerge"),
+                patch("redroom.core.subtitle_injector.inspect_existing_subtitle_tracks", return_value=([2], [3])),
+                patch("redroom.core.subtitle_injector.subprocess.run", side_effect=_fake_run) as mock_run,
+            ):
                 res = inject_role_srts_into_mkv(mkv_path, d)
                 self.assertEqual(res["status"], "injected")
                 called_cmd = mock_run.call_args[0][0]
@@ -170,15 +194,33 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
         self.assertEqual(resolve_tvdb_aired_override(".hack//SIGN", 0, 1, "Unison")["episode_number"], 6)
         self.assertEqual(resolve_tvdb_aired_override(".hack//SIGN", 0, 2, "Gift")["episode_number"], 7)
         self.assertEqual(resolve_tvdb_aired_override("Rugrats", 4, 1, "A Rugrats Chanukah")["season_number"], 0)
-        self.assertEqual(resolve_tvdb_aired_override("Tales from the Crypt", 5, 2, "Food for Thought")["episode_number"], 4)
         self.assertEqual(
-            resolve_tvdb_aired_override("Tales from the Crypt", 0, 3, "Crypt Keeper's Halloween Horrors")["extra_category"],
+            resolve_tvdb_aired_override("Tales from the Crypt", 5, 2, "Food for Thought")["episode_number"], 4
+        )
+        self.assertEqual(
+            resolve_tvdb_aired_override("Tales from the Crypt", 0, 3, "Crypt Keeper's Halloween Horrors")[
+                "extra_category"
+            ],
             "Featurettes",
         )
 
         raw_eps = [
-            {"id": 100, "season_number": 6, "episode_number": 1, "name": "Let the Punishment Fit the Crime / Only Skin Deep / Whirlpool", "overview": "A. B. C.", "runtime": 27},
-            {"id": 101, "season_number": 6, "episode_number": 2, "name": "Operation Friendship", "overview": "Next.", "runtime": 27},
+            {
+                "id": 100,
+                "season_number": 6,
+                "episode_number": 1,
+                "name": "Let the Punishment Fit the Crime / Only Skin Deep / Whirlpool",
+                "overview": "A. B. C.",
+                "runtime": 27,
+            },
+            {
+                "id": 101,
+                "season_number": 6,
+                "episode_number": 2,
+                "name": "Operation Friendship",
+                "overview": "Next.",
+                "runtime": 27,
+            },
         ]
         expanded = expand_multi_story_episodes(raw_eps, show_title="Tales from the Crypt")
         self.assertGreaterEqual(len(expanded), 4)
@@ -189,20 +231,36 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
         self.assertEqual(bind_ai_story_candidate("Only Skin Deep", raw_eps)["episode_number"], 1)
 
         multi_match = MatchResult(
-            matched=True, is_verified=True, is_movie=False, title="Tales from the Crypt", year=1989, season_num=5, episode_num=1,
-            episode_title="Death of Some Salesmen", confidence=0.95,
+            matched=True,
+            is_verified=True,
+            is_movie=False,
+            title="Tales from the Crypt",
+            year=1989,
+            season_num=5,
+            episode_num=1,
+            episode_title="Death of Some Salesmen",
+            confidence=0.95,
         )
         infer_multi_episode_end_num(
             multi_match,
-            [{"season_number": 5, "episode_number": 1, "name": "Death of Some Salesmen", "runtime": 25},
-             {"season_number": 5, "episode_number": 2, "name": "As Ye Sow", "runtime": 25}],
+            [
+                {"season_number": 5, "episode_number": 1, "name": "Death of Some Salesmen", "runtime": 25},
+                {"season_number": 5, "episode_number": 2, "name": "As Ye Sow", "runtime": 25},
+            ],
             probed_seconds=51.0 * 60.0,
         )
         self.assertEqual(multi_match.episode_end_num, 2)
 
         bare_match = MatchResult(
-            matched=True, is_verified=True, is_movie=False, title="Tales from the Crypt", year=1989, season_num=6, episode_num=6,
-            episode_title="", confidence=0.95,
+            matched=True,
+            is_verified=True,
+            is_movie=False,
+            title="Tales from the Crypt",
+            year=1989,
+            season_num=6,
+            episode_num=6,
+            episode_title="",
+            confidence=0.95,
         )
         hydrate_episode_match_result(bare_match, [{"season_number": 6, "episode_number": 6, "name": "The Bribe"}])
         self.assertEqual(bare_match.episode_title, "The Bribe")
@@ -211,9 +269,19 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="redroom_unittest_v0122_prom_") as td:
             root = Path(td)
             lib_root = root / "Processed"
-            old_ep_dir = lib_root / "TV Shows" / "Tales from the Crypt (1989)" / "Season 05" / "Tales from the Crypt (1989) - S05E02" / "DVD (Original)"
+            old_ep_dir = (
+                lib_root
+                / "TV Shows"
+                / "Tales from the Crypt (1989)"
+                / "Season 05"
+                / "Tales from the Crypt (1989) - S05E02"
+                / "DVD (Original)"
+            )
             old_ep_dir.mkdir(parents=True, exist_ok=True)
-            old_mkv = old_ep_dir / "Tales from the Crypt (1989) - S05E02 - Food for Thought - DVD (Original) {edition-DVD}.mkv"
+            old_mkv = (
+                old_ep_dir
+                / "Tales from the Crypt (1989) - S05E02 - Food for Thought - DVD (Original) {edition-DVD}.mkv"
+            )
             payload = b"\x1a\x45\xdf\xa3" + b"food_for_thought_video_payload" * 64
             old_mkv.write_bytes(payload)
 
@@ -229,45 +297,92 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
 
             staged_dir = root / "staging" / "S05E04"
             staged_dir.mkdir(parents=True, exist_ok=True)
-            staged_mkv = staged_dir / "Tales from the Crypt (1989) - S05E04 - Food for Thought - DVD (Original) {edition-DVD}.mkv"
+            staged_mkv = (
+                staged_dir
+                / "Tales from the Crypt (1989) - S05E04 - Food for Thought - DVD (Original) {edition-DVD}.mkv"
+            )
             staged_mkv.write_bytes(payload)
 
             item = StagedItem(
-                source_path=root / "raw" / "S05_D1_t01.mkv", staged_dir=staged_dir, staged_mkv=staged_mkv,
+                source_path=root / "raw" / "S05_D1_t01.mkv",
+                staged_dir=staged_dir,
+                staged_mkv=staged_mkv,
                 match_result=MatchResult(
-                    matched=True, is_verified=True, is_movie=False, title="Tales from the Crypt", year=1989, season_num=5, episode_num=4,
-                    episode_title="Food for Thought", source_type="DVD", edition_tag="DVD", confidence=0.99,
+                    matched=True,
+                    is_verified=True,
+                    is_movie=False,
+                    title="Tales from the Crypt",
+                    year=1989,
+                    season_num=5,
+                    episode_num=4,
+                    episode_title="Food for Thought",
+                    source_type="DVD",
+                    edition_tag="DVD",
+                    confidence=0.99,
                 ),
             )
             conflict = idx.check_staged_item(item)
             self.assertTrue(conflict.has_collision)
             self.assertEqual(conflict.existing_masters[0]["episode_num"], 2)
 
-            s06e10_dir = lib_root / "TV Shows" / "Tales from the Crypt (1989)" / "Season 06" / "Tales from the Crypt (1989) - S06E10" / "DVD (Original)"
+            s06e10_dir = (
+                lib_root
+                / "TV Shows"
+                / "Tales from the Crypt (1989)"
+                / "Season 06"
+                / "Tales from the Crypt (1989) - S06E10"
+                / "DVD (Original)"
+            )
             s06e10_dir.mkdir(parents=True, exist_ok=True)
-            wrong_stem_mkv = s06e10_dir / "Tales from the Crypt (1989) - S06E10 - Doctor of Horror - DVD (Original) {edition-DVD}.mkv"
+            wrong_stem_mkv = (
+                s06e10_dir
+                / "Tales from the Crypt (1989) - S06E10 - Doctor of Horror - DVD (Original) {edition-DVD}.mkv"
+            )
             wrong_stem_mkv.write_bytes(payload)
             stale_part = s06e10_dir / ".redroom_tmp_1234.mkv.redroom-part"
             stale_part.write_bytes(b"stale")
 
-            staged_s06 = root / "staging" / "TV Shows" / "Tales from the Crypt (1989)" / "Season 06" / "Tales from the Crypt (1989) - S06E10" / "DVD (Original)"
+            staged_s06 = (
+                root
+                / "staging"
+                / "TV Shows"
+                / "Tales from the Crypt (1989)"
+                / "Season 06"
+                / "Tales from the Crypt (1989) - S06E10"
+                / "DVD (Original)"
+            )
             staged_s06.mkdir(parents=True, exist_ok=True)
             correct_mkv_name = "Tales from the Crypt (1989) - S06E10 - In the Groove - DVD (Original) {edition-DVD}.mkv"
             staged_s06_mkv = staged_s06 / correct_mkv_name
             staged_s06_mkv.write_bytes(payload)
 
             item_s06 = StagedItem(
-                source_path=root / "raw" / "S06_D2_t03.mkv", staged_dir=staged_s06, staged_mkv=staged_s06_mkv,
+                source_path=root / "raw" / "S06_D2_t03.mkv",
+                staged_dir=staged_s06,
+                staged_mkv=staged_s06_mkv,
                 match_result=MatchResult(
-                    matched=True, is_verified=True, is_movie=False, title="Tales from the Crypt", year=1989, season_num=6, episode_num=10,
-                    episode_title="In the Groove", source_type="DVD", edition_tag="DVD", confidence=0.99,
+                    matched=True,
+                    is_verified=True,
+                    is_movie=False,
+                    title="Tales from the Crypt",
+                    year=1989,
+                    season_num=6,
+                    episode_num=10,
+                    episode_title="In the Groove",
+                    source_type="DVD",
+                    edition_tag="DVD",
+                    confidence=0.99,
                 ),
             )
             cfg.staging_dir = root / "staging"
             cfg.keep_source_on_promote = True
             res = transactional_promote_item(
-                item=item_s06, processed_root=lib_root, config=cfg,
-                log_fn=lambda _: None, strip_work_uid_fn=lambda s: s, conflict_resolution="replace",
+                item=item_s06,
+                processed_root=lib_root,
+                config=cfg,
+                log_fn=lambda _: None,
+                strip_work_uid_fn=lambda s: s,
+                conflict_resolution="replace",
             )
             self.assertTrue(res.ok)
             self.assertFalse(stale_part.exists())
@@ -277,13 +392,25 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
     def test_t7_sibling_ptx_collision_exemption_and_4digit_season_scanner(self) -> None:
         with tempfile.TemporaryDirectory(prefix="redroom_unittest_v0122_scan_") as td:
             root = Path(td)
-            ep_dir = root / "TV Shows" / "Looney Tunes (1929)" / "Season 1978" / "Looney Tunes (1929) - S1978E02" / "DVD (Original)"
+            ep_dir = (
+                root
+                / "TV Shows"
+                / "Looney Tunes (1929)"
+                / "Season 1978"
+                / "Looney Tunes (1929) - S1978E02"
+                / "DVD (Original)"
+            )
             ep_dir.mkdir(parents=True, exist_ok=True)
             pt1 = ep_dir / "Looney Tunes (1929) - S1978E02 - Bugs Bunny - DVD (Original) {edition-DVD} pt1.mkv"
             pt1.write_bytes(b"\x1a\x45\xdf\xa3pt1")
 
             entry = parse_mkv_master(
-                mkv=pt1, folder=ep_dir, lib_root=root, transcode_files=[], subtitle_files=[], single_master_in_folder=True
+                mkv=pt1,
+                folder=ep_dir,
+                lib_root=root,
+                transcode_files=[],
+                subtitle_files=[],
+                single_master_in_folder=True,
             )
             self.assertIsNotNone(entry)
             self.assertEqual((entry.season_num, entry.episode_num, entry.part_num), (1978, 2, 1))
@@ -296,8 +423,14 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
             idx = LibraryMasterIndex(cfg)
             idx.refresh(force=True)
             report = idx.evaluate_candidate(
-                is_movie=False, title="Looney Tunes", year=1929, season_num=1978, episode_num=2,
-                part_num=2, edition_tag="DVD", source_type="DVD",
+                is_movie=False,
+                title="Looney Tunes",
+                year=1929,
+                season_num=1978,
+                episode_num=2,
+                part_num=2,
+                edition_tag="DVD",
+                source_type="DVD",
             )
             self.assertEqual((report.collision_type, report.recommended_resolution), ("none", "promote"))
 
@@ -329,7 +462,9 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
             store = GranularSettingsStore(root / "data")
             saved_path = store.save_atomic("app.settings.json", {"port": 18180, "schemaVersion": 2})
             self.assertTrue(saved_path.exists())
-            loaded_res = store.load_or_self_heal("app.settings.json", default_factory=lambda: {"port": 5180, "schemaVersion": 2})
+            loaded_res = store.load_or_self_heal(
+                "app.settings.json", default_factory=lambda: {"port": 5180, "schemaVersion": 2}
+            )
             self.assertEqual(loaded_res.value["port"], 18180)
 
 

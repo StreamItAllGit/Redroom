@@ -1,10 +1,9 @@
-"""Pure Win32 `ctypes` System Tray Icon Controller and Dynamic `.ico` Generator for Redroom (:5180).
+# @module: redroom.web.tray
+# @purpose: Pure Win32 ctypes system tray icon controller and dynamic .ico generator.
+# @depends-on: atexit, ctypes, math, os, pathlib, struct, subprocess, threading, webbrowser, redroom.core.shortcuts
+# @exports: APP_USER_MODEL_ID, RedroomSystemTray
+"""Pure Win32 ctypes system tray icon controller and dynamic .ico generator."""
 
-Zero third-party GUI dependencies (`pystray` / `Pillow` not required). Uses `Shell_NotifyIconW`
-on a dedicated Win32 message-pump thread with `TaskbarCreated` recovery, `uID = port` (`5180`),
-native balloon notifications (`NIF_INFO`), and dynamic Idle (`#ef4444` Crimson) / Busy (`#f59e0b` Amber)
-/ Error (`#dc2626`) state icons.
-"""
 import atexit
 import ctypes
 import ctypes.wintypes as wt
@@ -14,8 +13,9 @@ import struct
 import subprocess
 import threading
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any
 
 from redroom import __version__
 from redroom.core.shortcuts import get_icon_ico_path
@@ -146,10 +146,10 @@ is_managed_by_suite = is_managed_by_mother
 
 
 def _clamp_byte(val: float) -> int:
-    return max(0, min(255, int(round(val))))
+    return max(0, min(255, round(val)))
 
 
-def _lerp_color(c0: Tuple[int, int, int], c1: Tuple[int, int, int], t: float) -> Tuple[int, int, int]:
+def _lerp_color(c0: tuple[int, int, int], c1: tuple[int, int, int], t: float) -> tuple[int, int, int]:
     tc = max(0.0, min(1.0, t))
     return (
         _clamp_byte(c0[0] + (c1[0] - c0[0]) * tc),
@@ -166,7 +166,7 @@ def _rounded_rect_sdf(px: float, py: float, cx: float, cy: float, half_w: float,
     return outside + inside - radius
 
 
-def _sample_redroom_icon_rgba(nx: float, ny: float, mode: str) -> Tuple[int, int, int, int]:
+def _sample_redroom_icon_rgba(nx: float, ny: float, mode: str) -> tuple[int, int, int, int]:
     bg_dist = _rounded_rect_sdf(nx, ny, 256.0, 256.0, 244.0, 244.0, 108.0)
     if bg_dist > 1.0:
         return (0, 0, 0, 0)
@@ -217,7 +217,7 @@ def _sample_redroom_icon_rgba(nx: float, ny: float, mode: str) -> Tuple[int, int
     return (r, g, b, edge_alpha)
 
 
-def _build_ico_bytes(mode: str, sizes: Tuple[int, ...] = (16, 32)) -> bytes:
+def _build_ico_bytes(mode: str, sizes: tuple[int, ...] = (16, 32)) -> bytes:
     frames = []
     for sz in sizes:
         sc = 512.0 / float(sz)
@@ -248,7 +248,7 @@ def _build_ico_bytes(mode: str, sizes: Tuple[int, ...] = (16, 32)) -> bytes:
     return header + b"".join(dir_entries) + b"".join(payloads)
 
 
-def ensure_tray_state_icons() -> Tuple[Path, Path, Path]:
+def ensure_tray_state_icons() -> tuple[Path, Path, Path]:
     """Ensures `redroom-idle.ico`, `redroom-active.ico`, and `redroom-error.ico` exist on disk."""
     ICONS_DIR.mkdir(parents=True, exist_ok=True)
     idle_p = ICONS_DIR / "redroom-idle.ico"
@@ -282,13 +282,17 @@ class RedroomSystemTray:
         on_clean_temp: Callable[[], None],
         get_log_dir: Callable[[], Path],
         on_shutdown: Callable[[], None],
-        get_live_status: Optional[Callable[[], Dict[str, Any]]] = None,
-        uid: Optional[int] = None,
+        get_live_status: Callable[[], dict[str, Any]] | None = None,
+        uid: int | None = None,
         poll_interval_seconds: float = 2.0,
     ) -> None:
         self.port = int(port)
         self.uid = int(uid if uid is not None else self.port)
-        self.on_open_app, self.is_watcher_active, self.on_toggle_watcher = on_open_app, is_watcher_active, on_toggle_watcher
+        self.on_open_app, self.is_watcher_active, self.on_toggle_watcher = (
+            on_open_app,
+            is_watcher_active,
+            on_toggle_watcher,
+        )
         self.on_clean_temp, self.get_log_dir, self.on_shutdown = on_clean_temp, get_log_dir, on_shutdown
         self.get_live_status = get_live_status
         self.poll_interval_seconds = max(0.5, float(poll_interval_seconds))
@@ -296,18 +300,18 @@ class RedroomSystemTray:
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._ready_event = threading.Event()
-        self._hwnd: Optional[int] = None
-        self._nid: Optional[Any] = None
+        self._hwnd: int | None = None
+        self._nid: Any | None = None
         self._icon_added = False
         self._wm_taskbar_created = 0
-        self._hicon_idle: Optional[Any] = None
-        self._hicon_active: Optional[Any] = None
-        self._hicon_error: Optional[Any] = None
+        self._hicon_idle: Any | None = None
+        self._hicon_active: Any | None = None
+        self._hicon_error: Any | None = None
         self._current_mode = "idle"
         self._current_tip = f"Redroom (:{self.port}) | Idle"
         self._menu_status_line = "Status: Online — Idle"
-        self._thread: Optional[threading.Thread] = None
-        self._monitor_thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
+        self._monitor_thread: threading.Thread | None = None
         self._wndproc_ref = None
         self._running = False
 
@@ -371,7 +375,7 @@ class RedroomSystemTray:
             return self._hicon_active
         return self._hicon_idle
 
-    def _compute_status_summary(self) -> Tuple[str, str, str]:
+    def _compute_status_summary(self) -> tuple[str, str, str]:
         if self.get_live_status is not None:
             try:
                 st = self.get_live_status() or {}

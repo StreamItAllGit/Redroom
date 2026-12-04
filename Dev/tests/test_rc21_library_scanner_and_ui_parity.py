@@ -1,9 +1,12 @@
 """
 @module: tests.test_rc21_library_scanner_and_ui_parity
-@purpose: Unit tests for v0.1.22 fast os.scandir() library scanner, .mkv rung grouping, config self-healing, and UI parity.
-@depends-on: json, tempfile, threading, unittest, pathlib.Path, redroom.core.config, redroom.core.library_scanner, redroom.core.library_index
+@purpose: Unit tests for v0.1.22 fast os.scandir() library scanner, .mkv rung grouping, config self-healing, and UI
+parity.
+@depends-on: json, tempfile, threading, unittest, pathlib.Path, redroom.core.config, redroom.core.library_scanner,
+redroom.core.library_index
 @exports: TestRC21LibraryScannerAndUiParity
 """
+
 import json
 import tempfile
 import threading
@@ -27,13 +30,15 @@ from redroom.web.library_catalog import build_unified_library_response
 
 
 class TestRC21LibraryScannerAndUiParity(unittest.TestCase):
-    """Verifies T1–T9 deliverables for Redroom v0.1.22."""
+    """Verifies T1-T9 deliverables for Redroom v0.1.22."""
 
     def test_version_and_suite_manifest_schema_v2(self) -> None:
         dev_root = Path(__file__).resolve().parent.parent
         expected_ver = json.loads((dev_root.parent / "active.state").read_text(encoding="utf-8-sig"))["version"]
         self.assertEqual(__version__, expected_ver)
-        self.assertFalse((dev_root / "mother.manifest.json").exists(), "Legacy mother.manifest.json must remain retired.")
+        self.assertFalse(
+            (dev_root / "mother.manifest.json").exists(), "Legacy mother.manifest.json must remain retired."
+        )
         manifest = json.loads((dev_root / "suite.manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest.get("schemaVersion"), 2)
         self.assertEqual(manifest.get("version"), expected_ver)
@@ -57,7 +62,9 @@ class TestRC21LibraryScannerAndUiParity(unittest.TestCase):
             mov_dir.mkdir(parents=True, exist_ok=True)
             tv_dir.mkdir(parents=True, exist_ok=True)
             (mov_dir / "The Matrix (1999) - BR (Original).mkv").write_bytes(b"\x1a\x45\xdf\xa3" + b"\x00" * 64)
-            (tv_dir / "Death Note - S01E35 - Malice - BR (Original).mkv").write_bytes(b"\x1a\x45\xdf\xa3" + b"\x00" * 64)
+            (tv_dir / "Death Note - S01E35 - Malice - BR (Original).mkv").write_bytes(
+                b"\x1a\x45\xdf\xa3" + b"\x00" * 64
+            )
 
             leaves, timed_out = iter_media_leaf_folders_fast(root)
             self.assertFalse(timed_out)
@@ -96,7 +103,9 @@ class TestRC21LibraryScannerAndUiParity(unittest.TestCase):
             root = Path(tmp)
             ep_dir = root / "TV Shows" / "Death Note (2006)" / "Death Note - S01E35 - Malice"
             ep_dir.mkdir(parents=True, exist_ok=True)
-            (ep_dir / "Death Note - S01E35 - Malice - BR (Original).mkv").write_bytes(b"\x1a\x45\xdf\xa3" + b"\x00" * 64)
+            (ep_dir / "Death Note - S01E35 - Malice - BR (Original).mkv").write_bytes(
+                b"\x1a\x45\xdf\xa3" + b"\x00" * 64
+            )
             (ep_dir / "Master.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nCue\n", encoding="utf-8")
 
             entries = scan_single_media_folder_fast(ep_dir, str(root))
@@ -151,9 +160,13 @@ class TestRC21LibraryScannerAndUiParity(unittest.TestCase):
             lib_b = base / "LibB"
             cache_dir = base / "cache"
             (lib_a / "Movies" / "Inception (2010)").mkdir(parents=True, exist_ok=True)
-            (lib_a / "Movies" / "Inception (2010)" / "Inception (2010) - BR (Original).mkv").write_bytes(b"\x1a\x45\xdf\xa3" + b"\x00" * 64)
+            (lib_a / "Movies" / "Inception (2010)" / "Inception (2010) - BR (Original).mkv").write_bytes(
+                b"\x1a\x45\xdf\xa3" + b"\x00" * 64
+            )
             (lib_b / "Movies" / "Interstellar (2014)").mkdir(parents=True, exist_ok=True)
-            (lib_b / "Movies" / "Interstellar (2014)" / "Interstellar (2014) - BR (Original).mkv").write_bytes(b"\x1a\x45\xdf\xa3" + b"\x00" * 64)
+            (lib_b / "Movies" / "Interstellar (2014)" / "Interstellar (2014) - BR (Original).mkv").write_bytes(
+                b"\x1a\x45\xdf\xa3" + b"\x00" * 64
+            )
 
             cfg = RedroomConfig(
                 source_dir=base / "src",

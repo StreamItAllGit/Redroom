@@ -1,11 +1,13 @@
-"""Redroom Web Dashboard Launcher & Headless Compatibility Shim (CustomTkinter Retired in v1.0.0-rc.3).
+# @module: redroom.ui.gui
+# @purpose: Redroom Web Dashboard launcher and headless compatibility shim.
+# @depends-on: pathlib, threading, redroom.core.config, redroom.core.pipeline, daemon, orchestrator
+# @exports: elide_text_to_width, compute_options_grid_columns, compute_table_columns, RedroomApp, launch_gui
+"""Redroom Web Dashboard launcher and headless compatibility shim."""
 
-All interactive UI now runs in the Sister-App Web Dashboard & Remote PWA (`redroom.web`, port :5180)
-backed by the background daemon + Win32 system tray icon and chromeless `--app=` desktop window.
-"""
 import threading
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any
 
 from redroom.core.config import RedroomConfig
 from redroom.core.pipeline import StagedItem
@@ -45,7 +47,7 @@ def compute_options_grid_columns(avail_width: int) -> int:
     return 3
 
 
-def compute_table_columns(header_width: int) -> Dict[str, Tuple[int, int]]:
+def compute_table_columns(header_width: int) -> dict[str, tuple[int, int]]:
     """Computes responsive `(x_offset, col_width)` coordinates for 5-column queue layouts."""
     row_width = max(760, int(header_width or 1150) - 24)
     actions_span = 172
@@ -70,7 +72,7 @@ class _UiControlStub:
     """Lightweight state holder preserving telemetry decoupling assertions without Tkinter."""
 
     def __init__(self, text: str = "") -> None:
-        self._props: Dict[str, Any] = {"text": text}
+        self._props: dict[str, Any] = {"text": text}
 
     def configure(self, **kwargs: Any) -> None:
         self._props.update(kwargs)
@@ -84,7 +86,7 @@ class RedroomApp:
 
     _concise_stage_badge = staticmethod(concise_stage_badge)
 
-    def __init__(self, config: Optional[RedroomConfig] = None) -> None:
+    def __init__(self, config: RedroomConfig | None = None) -> None:
         self.orchestrator = RedroomWebOrchestrator(config=config)
         self.config = self.orchestrator.config
         self.pipeline = self.orchestrator.pipeline
@@ -93,18 +95,18 @@ class RedroomApp:
         self.progress_label = _UiControlStub(text="Ready.")
         self._current_option_cols = 4
         self._current_table_cols = compute_table_columns(1150)
-        self._row_widgets: Dict[str, Dict[str, Any]] = {}
+        self._row_widgets: dict[str, dict[str, Any]] = {}
 
     @property
-    def staged_items(self) -> List[StagedItem]:
+    def staged_items(self) -> list[StagedItem]:
         return self.orchestrator.staged_items
 
     @staged_items.setter
-    def staged_items(self, items: List[StagedItem]) -> None:
+    def staged_items(self, items: list[StagedItem]) -> None:
         self.orchestrator.staged_items = list(items)
 
     @property
-    def queue_entries(self) -> Dict[str, QueueEntry]:
+    def queue_entries(self) -> dict[str, QueueEntry]:
         return self.orchestrator.queue_entries
 
     @staticmethod
@@ -133,7 +135,7 @@ class RedroomApp:
         state: str,
         stage_text: str,
         pct: float = 0.0,
-        staged_item: Optional[StagedItem] = None,
+        staged_item: StagedItem | None = None,
         raw_msg: str = "",
     ) -> None:
         self.orchestrator._update_entry_status(
@@ -162,7 +164,7 @@ class RedroomApp:
     def _reflow_options_grid(self, avail_width: int) -> None:
         self._current_option_cols = compute_options_grid_columns(avail_width)
 
-    def _position_row_widgets(self, _w_map: Dict[str, Any], _cols: Dict[str, Tuple[int, int]]) -> None:
+    def _position_row_widgets(self, _w_map: dict[str, Any], _cols: dict[str, tuple[int, int]]) -> None:
         return None
 
     def withdraw(self) -> None:
@@ -187,11 +189,12 @@ class RedroomApp:
         launch_gui()
 
 
-def launch_gui(app_mode: bool = True, with_tray: bool = True) -> Dict[str, Any]:
+def launch_gui(app_mode: bool = True, with_tray: bool = True) -> dict[str, Any]:
     """Starts the Redroom background web daemon (:5180) + system tray and opens the chromeless app window."""
     cfg = RedroomConfig.load()
     if cfg.tray_only:
         from redroom.web.daemon import start_daemon
+
         return start_daemon(config=cfg, with_tray=with_tray, wait_ready=True)
     ensure_windows_shortcuts()
     return open_desktop_window(config=cfg, app_mode=app_mode, with_tray=with_tray)

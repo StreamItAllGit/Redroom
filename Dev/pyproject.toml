@@ -52,8 +52,8 @@ line-length = 120
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I"]
-ignore = ["E501"]
+select = ["E", "W", "F", "I", "B", "UP", "RUF"]
+ignore = []
 
 [tool.ruff.lint.isort]
 combine-as-imports = true

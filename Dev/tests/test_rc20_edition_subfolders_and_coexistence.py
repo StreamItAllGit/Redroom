@@ -1,5 +1,6 @@
 """Unit tests for Redroom v0.1.22 (T1-T10):
-- T1: Movie & TV Episode <Edition> subfolder routing (Movies\\<Title> (<Year>)\\<Edition>\\ and TV Shows\\<Show> (<Year>)\\Season XX\\<Show> - SxxExx\\<Edition>\\).
+- T1: Movie & TV Episode <Edition> subfolder routing
+  (Movies/<Title> (<Year>)/<Edition>/ and TV Shows/<Show> (<Year>)/Season XX/.../<Edition>/).
 - T2: Unified Extras\\ subfolder routing for all Movie & TV bonus/featurette content.
 - T3: Multi-depth <Edition> discovery in LibraryMasterIndex + cross_edition queue hold.
 - T4: Keep Both unprefixed sidecar isolation in <Edition> subfolders + Replace empty old <Edition> subfolder pruning.
@@ -7,9 +8,11 @@
 - T6: Sister-app temporary artifact & metadata exclusions (.hk_tmp*, .sl_tmp*, .mkv.hash, .hklock).
 - T7: Bidirectional .mkv.hash CRC32 sidecar bridge with IntegrityLedger.
 - T8: Coexistence status, 1-click Apply Recommended Parity Settings, and System Doctor check.
-- T9: "BR" folder noise filter, Movie false-compilation guard, stale secondary_staged_dirs purge on restage, and inline EXTRA:* binding.
+- T9: "BR" folder noise filter, Movie false-compilation guard, stale secondary_staged_dirs purge on restage, and
+inline EXTRA:* binding.
 - T10: Secondary-dir self-heal corruption guard & fast promotion verification.
 """
+
 from __future__ import annotations
 
 import json
@@ -98,7 +101,11 @@ class TestRC20EditionSubfoldersAndCoexistence(unittest.TestCase):
         )
         self.assertEqual(
             Path(tv_dvd.standard_folder_path),
-            Path("TV Shows") / "Tales from the Crypt (1989)" / "Season 02" / "Tales from the Crypt (1989) - S02E01" / "DVD",
+            Path("TV Shows")
+            / "Tales from the Crypt (1989)"
+            / "Season 02"
+            / "Tales from the Crypt (1989) - S02E01"
+            / "DVD",
         )
 
         # T2: Extras always normalize to "Extras"
@@ -209,8 +216,12 @@ class TestRC20EditionSubfoldersAndCoexistence(unittest.TestCase):
             self.assertTrue((br_dir / "Master.srt").exists())
             self.assertTrue(dvd_mkv.exists())
             self.assertTrue(dvd_srt.exists())
-            self.assertEqual((br_dir / "Master.srt").read_text(encoding="utf-8").strip().splitlines()[-1], "BR Subtitle")
-            self.assertEqual((dvd_dir / "Master.srt").read_text(encoding="utf-8").strip().splitlines()[-1], "DVD Subtitle")
+            self.assertEqual(
+                (br_dir / "Master.srt").read_text(encoding="utf-8").strip().splitlines()[-1], "BR Subtitle"
+            )
+            self.assertEqual(
+                (dvd_dir / "Master.srt").read_text(encoding="utf-8").strip().splitlines()[-1], "DVD Subtitle"
+            )
             self.assertTrue(res_keep.ok)
 
             # 4. Now test Replace: stage a UHD edition and replace the DVD edition -> DVD folder should be pruned!
@@ -255,10 +266,14 @@ class TestRC20EditionSubfoldersAndCoexistence(unittest.TestCase):
             )
             self.assertFalse(dvd_mkv.exists())
             self.assertFalse(dvd_dir.exists(), "Empty old <Edition> subfolder DVD\\ must be pruned after Replace")
-            self.assertTrue((proc_dir / "Movies" / "The Matrix (1999)" / "UHD" / f"{match_uhd.standard_stem}.mkv").exists())
+            self.assertTrue(
+                (proc_dir / "Movies" / "The Matrix (1999)" / "UHD" / f"{match_uhd.standard_stem}.mkv").exists()
+            )
 
     def test_t5_t6_t7_hklock_sister_exclusions_and_mkv_hash_bridge(self) -> None:
-        """Verify .hklock lockfile deferral, sister-app temp/meta exclusions, and .mkv.hash <-> IntegrityLedger round-trip."""
+        """Verify .hklock lockfile deferral, sister-app temp/meta exclusions, and .mkv.hash <-> IntegrityLedger
+        round-trip.
+        """
         self.assertTrue(is_sister_temp_or_meta_file("movie.hk_tmp.1234.mp4"))
         self.assertTrue(is_sister_temp_or_meta_file("episode.sl_tmp.mkv"))
         self.assertTrue(is_sister_temp_or_meta_file("Film (2024).mkv.hash"))
@@ -319,7 +334,9 @@ class TestRC20EditionSubfoldersAndCoexistence(unittest.TestCase):
             self.assertEqual(rec["crc32"], "A1B2C3D4")
 
     def test_t8_coexistence_endpoints_and_doctor_check(self) -> None:
-        """Verify GET /api/v1/coexistence/status, POST /api/v1/coexistence/apply-recommendations, and System Doctor check."""
+        """Verify GET /api/v1/coexistence/status, POST /api/v1/coexistence/apply-recommendations, and System Doctor
+        check.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             tmp_p = Path(tmp)
             cfg = RedroomConfig(
@@ -390,12 +407,16 @@ class TestRC20EditionSubfoldersAndCoexistence(unittest.TestCase):
             self.assertEqual(year_g, 2024)
 
             # 2. Stale secondary_staged_dirs purge on restage_item when overridden to a single Movie
-            stale_sec_dir = cfg.staging_dir / "TV Shows" / "BR Story (2016)" / "Season 01" / "BR Story (2016) - S01E02" / "BR"
+            stale_sec_dir = (
+                cfg.staging_dir / "TV Shows" / "BR Story (2016)" / "Season 01" / "BR Story (2016) - S01E02" / "BR"
+            )
             stale_sec_dir.mkdir(parents=True, exist_ok=True)
             stale_sec_mkv = stale_sec_dir / "BR Story (2016) - S01E02 - Part 2 - BR (Original).mkv"
             stale_sec_mkv.write_bytes(b"\x1a\x45\xdf\xa3" + b"\x00" * 2048)
 
-            prim_dir = cfg.staging_dir / "TV Shows" / "BR Story (2016)" / "Season 01" / "BR Story (2016) - S01E01" / "BR"
+            prim_dir = (
+                cfg.staging_dir / "TV Shows" / "BR Story (2016)" / "Season 01" / "BR Story (2016) - S01E01" / "BR"
+            )
             prim_dir.mkdir(parents=True, exist_ok=True)
             prim_mkv = prim_dir / "BR Story (2016) - S01E01 - Part 1 - BR (Original).mkv"
             prim_mkv.write_bytes(b"\x1a\x45\xdf\xa3" + b"\x00" * 4096)
@@ -439,7 +460,9 @@ class TestRC20EditionSubfoldersAndCoexistence(unittest.TestCase):
             )
             restaged = pipeline.restage_item(staged_it, good_movie_match)
             self.assertEqual(restaged.secondary_staged_dirs, [])
-            self.assertFalse(stale_sec_dir.exists(), "Stale secondary_staged_dirs must be deleted when restaged to a single Movie")
+            self.assertFalse(
+                stale_sec_dir.exists(), "Stale secondary_staged_dirs must be deleted when restaged to a single Movie"
+            )
             self.assertEqual(
                 restaged.staged_dir,
                 cfg.staging_dir / "Movies" / "MaXXXine (2024)" / "BR",
@@ -448,8 +471,22 @@ class TestRC20EditionSubfoldersAndCoexistence(unittest.TestCase):
             # 3. T10: Multi-episode compilation split where raw source is 16 KB and split children are 4 KB each
             raw_comp = src_dir / "Show_Disc1_PlayAll.mkv"
             raw_comp.write_bytes(b"\x1a\x45\xdf\xa3" + b"\xaa" * 16384)
-            ep1_dir = cfg.staging_dir / "TV Shows" / "Sample Show (2020)" / "Season 01" / "Sample Show (2020) - S01E01" / "DVD"
-            ep2_dir = cfg.staging_dir / "TV Shows" / "Sample Show (2020)" / "Season 01" / "Sample Show (2020) - S01E02" / "DVD"
+            ep1_dir = (
+                cfg.staging_dir
+                / "TV Shows"
+                / "Sample Show (2020)"
+                / "Season 01"
+                / "Sample Show (2020) - S01E01"
+                / "DVD"
+            )
+            ep2_dir = (
+                cfg.staging_dir
+                / "TV Shows"
+                / "Sample Show (2020)"
+                / "Season 01"
+                / "Sample Show (2020) - S01E02"
+                / "DVD"
+            )
             ep1_dir.mkdir(parents=True, exist_ok=True)
             ep2_dir.mkdir(parents=True, exist_ok=True)
             ep1_mkv = ep1_dir / "Sample Show (2020) - S01E01 - Ep 1 - DVD (Original).mkv"
@@ -488,9 +525,29 @@ class TestRC20EditionSubfoldersAndCoexistence(unittest.TestCase):
                 log_fn=lambda m: None,
                 strip_work_uid_fn=strip_work_uid,
             )
-            self.assertEqual(promo_res.repaired_files, 0, "Split secondary dirs must NEVER trigger false-positive raw source self-heal")
-            prom_ep1 = proc_dir / "TV Shows" / "Sample Show (2020)" / "Season 01" / "Sample Show (2020) - S01E01" / "DVD" / ep1_mkv.name
-            prom_ep2 = proc_dir / "TV Shows" / "Sample Show (2020)" / "Season 01" / "Sample Show (2020) - S01E02" / "DVD" / ep2_mkv.name
+            self.assertEqual(
+                promo_res.repaired_files,
+                0,
+                "Split secondary dirs must NEVER trigger false-positive raw source self-heal",
+            )
+            prom_ep1 = (
+                proc_dir
+                / "TV Shows"
+                / "Sample Show (2020)"
+                / "Season 01"
+                / "Sample Show (2020) - S01E01"
+                / "DVD"
+                / ep1_mkv.name
+            )
+            prom_ep2 = (
+                proc_dir
+                / "TV Shows"
+                / "Sample Show (2020)"
+                / "Season 01"
+                / "Sample Show (2020) - S01E02"
+                / "DVD"
+                / ep2_mkv.name
+            )
             self.assertEqual(prom_ep1.stat().st_size, len(ep1_bytes))
             self.assertEqual(prom_ep2.stat().st_size, len(ep2_bytes))
 

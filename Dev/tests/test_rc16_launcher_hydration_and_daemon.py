@@ -235,9 +235,7 @@ class TestRC16LauncherHydrationAndDaemon(unittest.TestCase):
         self.assertIn("os._exit(0)", daemon_src)
 
     def test_phase4_installer_daemon_stop_and_legacy_cleanup_patterns(self) -> None:
-        installer_cs = "\n".join(
-            p.read_text(encoding="utf-8") for p in sorted((DEV_ROOT / "installer").glob("*.cs"))
-        )
+        installer_cs = "\n".join(p.read_text(encoding="utf-8") for p in sorted((DEV_ROOT / "installer").glob("*.cs")))
         self.assertIn("redroom_web*.pid", installer_cs)
         self.assertIn(".mkv-episode-matcher", installer_cs)
         self.assertIn("/api/v1/system/shutdown", installer_cs)

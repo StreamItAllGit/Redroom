@@ -1,6 +1,6 @@
 # @module: redroom.core.quarantine_store
 # @purpose: Canonical schemaVersion=2 data/quarantine/quarantine.manifest.json soft-delete and corrupt-artifact ledger.
-# @depends-on: contextlib, datetime, json, os, pathlib, shutil, threading, typing, uuid, foundation_core.locks, redroom.core.hashing
+# @depends-on: contextlib, datetime, json, os, pathlib, shutil, threading, uuid, foundation_core, hashing
 # @exports: QUARANTINE_SCHEMA_URI, QUARANTINE_MANIFEST_FILENAME, QuarantineStoreV2
 
 from __future__ import annotations
@@ -10,10 +10,11 @@ import os
 import shutil
 import threading
 import uuid
+from collections.abc import Mapping
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from foundation_core.locks import utc_iso_ms
 from redroom.core.hashing import compute_sha256_hex
@@ -68,18 +69,15 @@ class QuarantineStoreV2:
     def _normalize_entry(raw: Mapping[str, Any]) -> dict[str, Any]:
         now_utc = utc_iso_ms()
         q_path = str(raw.get("quarantinePath") or raw.get("quarantined_file_path") or "").strip()
-        q_name = str(
-            raw.get("quarantinedFileName") or (Path(q_path).name if q_path else "")
-        ).strip()
+        q_name = str(raw.get("quarantinedFileName") or (Path(q_path).name if q_path else "")).strip()
         orig = str(raw.get("originalFilePath") or raw.get("orig_path") or "").strip()
         entry: dict[str, Any] = {
             "id": str(raw.get("id") or uuid.uuid4()),
             "originalFilePath": orig,
             "quarantinedFileName": q_name,
             "quarantinePath": q_path,
-            "quarantineStorageMode": str(
-                raw.get("quarantineStorageMode") or "app-local-fallback"
-            ).strip() or "app-local-fallback",
+            "quarantineStorageMode": str(raw.get("quarantineStorageMode") or "app-local-fallback").strip()
+            or "app-local-fallback",
             "reason": str(raw.get("reason") or "corrupt-or-quarantined").strip(),
             "isQuarantined": bool(raw.get("isQuarantined", True)),
             "fileSizeBytes": int(raw.get("fileSizeBytes") or 0),
@@ -110,7 +108,7 @@ class QuarantineStoreV2:
                         break
                 except (OSError, json.JSONDecodeError, ValueError):
                     if cand == self.manifest_path:
-                        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+                        stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
                         corrupt_dst = self.quarantine_dir / f"quarantine.manifest.corrupt_{stamp}.json"
                         with suppress(OSError):
                             shutil.move(str(cand), str(corrupt_dst))
@@ -125,9 +123,7 @@ class QuarantineStoreV2:
             manifest["updatedAtUtc"] = str(loaded.get("updatedAtUtc") or manifest["updatedAtUtc"])
             raw_entries = loaded.get("entries")
             if isinstance(raw_entries, list):
-                manifest["entries"] = [
-                    self._normalize_entry(item) for item in raw_entries if isinstance(item, Mapping)
-                ]
+                manifest["entries"] = [self._normalize_entry(item) for item in raw_entries if isinstance(item, Mapping)]
             return manifest
 
     def save_manifest(self, manifest: Mapping[str, Any]) -> Path:
@@ -145,9 +141,7 @@ class QuarantineStoreV2:
                 out["entries"] = []
 
             serialized = json.dumps(out, indent=2, ensure_ascii=False) + "\n"
-            tmp = self.manifest_path.with_name(
-                f"{self.manifest_path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
-            )
+            tmp = self.manifest_path.with_name(f"{self.manifest_path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
             bak = self.manifest_path.with_name(f"{self.manifest_path.name}.bak")
             try:
                 with tmp.open("w", encoding="utf-8", newline="\n") as fh:
@@ -168,7 +162,7 @@ class QuarantineStoreV2:
             return candidate
         stem = Path(target_name).stem
         suffix = Path(target_name).suffix
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         idx = 1
         while True:
             cand = self.quarantine_dir / f"{stem}_{stamp}_{idx:02d}{suffix}"

@@ -1,4 +1,5 @@
 """Unit tests for the Antigravity micro-prompt builder and response parser."""
+
 import os
 import unittest
 from unittest.mock import patch
@@ -14,11 +15,11 @@ class TestAntigravityBridge(unittest.TestCase):
         dialogue = {
             "opening": "Cardiff 1869 Charles Dickens",
             "middle": "Gelth gas creatures",
-            "climax": "Closing the rift"
+            "climax": "Closing the rift",
         }
         candidates = [
             {"id": "S01E01", "name": "Rose", "runtime": 45, "overview": "Auton invasion"},
-            {"id": "S01E03", "name": "The Unquiet Dead", "runtime": 45, "overview": "Dickens and Gelth in Cardiff"}
+            {"id": "S01E03", "name": "The Unquiet Dead", "runtime": 45, "overview": "Dickens and Gelth in Cardiff"},
         ]
         brief = self.bridge.build_micro_prompt(
             show_or_movie_hint="Doctor Who",
@@ -26,7 +27,7 @@ class TestAntigravityBridge(unittest.TestCase):
             runtime_seconds=2700.0,
             dialogue_samples=dialogue,
             candidates=candidates,
-            disc_tag="B3"
+            disc_tag="B3",
         )
 
         self.assertEqual(brief["task"], "media_disambiguation")
@@ -35,6 +36,7 @@ class TestAntigravityBridge(unittest.TestCase):
         self.assertEqual(len(brief["candidates"]), 2)
         # Verify compact size
         import json
+
         dumped = json.dumps(brief)
         # Should easily be under 2000 characters (approx 350-400 tokens)
         self.assertLess(len(dumped), 2000)
@@ -43,7 +45,7 @@ class TestAntigravityBridge(unittest.TestCase):
         self.bridge.antigravity_bin = None
         brief = {
             "task": "media_disambiguation",
-            "candidates": [{"id": "S01E03", "title": "The Unquiet Dead", "runtime": 45}]
+            "candidates": [{"id": "S01E03", "title": "The Unquiet Dead", "runtime": 45}],
         }
         res = self.bridge.consult(brief)
         self.assertEqual(res["matched_id"], "S01E03")

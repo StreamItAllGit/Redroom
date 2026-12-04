@@ -1,9 +1,8 @@
-"""
-@module: redroom
-@purpose: Package root exposing canonical Redroom version and Foundation SDK path bootstrap.
-@depends-on: pathlib, sys
-@exports: __version__, ensure_foundation_sdk_path
-"""
+# @module: redroom
+# @purpose: Package root exposing canonical Redroom version and Foundation SDK path bootstrap.
+# @depends-on: pathlib, sys
+# @exports: __version__, ensure_foundation_sdk_path
+"""Package root exposing canonical Redroom version and Foundation SDK path bootstrap."""
 
 from __future__ import annotations
 

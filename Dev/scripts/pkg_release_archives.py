@@ -1,7 +1,9 @@
-# @module pkg_release_archives.py
-# @purpose Release documentation compilation, deterministic Portable.zip packaging, NTFS Latest mirroring, .7z archiving, 3-minor retention, and central junction creation.
-# @inputs Staged Builds/v<Version>/, Root Quartet, Foundation build_release_universal.py (@depends-on importlib.util, pkg_docs, pkg_stage, zipfile, subprocess)
-# @outputs Sanitized release docs, Portable.zip, Releases/Latest/ hardlinks, v<Version>.7z/Latest.7z, and installer-history archives (@exports compile_release_docs, build_portable_zip, mirror_to_latest_hardlinked, compress_release_archives, record_installer_history, enforce_release_retention, ensure_central_releases_junction)
+# @module: scripts.pkg_release_archives
+# @purpose: Portable.zip creation, NTFS Latest mirror, .7z archives, ledger history, and retention.
+# @depends-on: importlib.util, json, os, pathlib, re, shutil, subprocess, sys, tempfile, zipfile, pkg_docs, pkg_stage
+# @exports: compile_release_docs, build_portable_zip, mirror_to_latest_hardlinked, compress_release_archives
+"""Build Portable.zip archives, mirror Latest, record history, and enforce release retention."""
+
 from __future__ import annotations
 
 import importlib.util
@@ -13,23 +15,27 @@ import subprocess
 import sys
 import tempfile
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
+from pkg_docs import (  # noqa: E402
+    compile_release_docs as compile_release_docs,
+    trim_changelog_minors as trim_changelog_minors,
+)
 from pkg_stage import (  # noqa: E402
     ARCHIVE_DIR,
     CACHE_ROOT,
     DEV_ROOT,
     PROJECT_CONTAINER,
     clean_dir,
-    compile_user_guide_markdown,
     log,
-    sanitize_doc_text,
     sha256_file,
+    write_deterministic_zip_entry,
 )
 
 RELEASE_DOC_NAMES = ("README.md", "FEATURES.md", "RELEASE_NOTES.md", "CHANGELOG.md")
@@ -91,7 +97,7 @@ def _locate_build_release_universal() -> Path:
     )
 
 
-def _load_universal_release_module():
+def _load_universal_release_module() -> Any:
     script_path = _locate_build_release_universal()
     spec = importlib.util.spec_from_file_location("foundation_build_release_universal", script_path)
     if spec is None or spec.loader is None:
@@ -129,106 +135,9 @@ def _compress_folder_to_7z(source_dir: Path, archive_path: Path) -> Path:
     return archive_path
 
 
-def trim_changelog_minors(changelog_text: str, max_minors: int = 3) -> str:
-    """Retain Unreleased header plus current MINOR and up to 2 prior MINOR versions per Standard 28."""
-    out: list[str] = []
-    seen_minors: list[tuple[int, int]] = []
-    keep_block = True
-    for ln in changelog_text.splitlines():
-        m = re.match(r"^##\s+\[v?(\d+)\.(\d+)\.\d+[^\]]*\]", ln.strip())
-        if m:
-            minor_key = (int(m.group(1)), int(m.group(2)))
-            if minor_key not in seen_minors:
-                keep_block = len(seen_minors) < max_minors
-                if keep_block:
-                    seen_minors.append(minor_key)
-            else:
-                keep_block = True
-        if keep_block:
-            out.append(ln)
-    return "\n".join(out).rstrip() + "\n"
-
-
-def _extract_release_highlights(changelog_text: str, version: str) -> str:
-    capturing, extracted = False, []
-    base_ver = re.sub(r"-(?:alpha|beta|rc|nightly|hf)\.\d+$", "", version, flags=re.IGNORECASE)
-    for ln in changelog_text.splitlines():
-        if (
-            ln.startswith(f"## [{version}]")
-            or ln.startswith(f"## [v{version}]")
-            or ln.startswith(f"## [{base_ver}]")
-            or ln.startswith(f"## [v{base_ver}]")
-        ):
-            capturing = True
-            continue
-        if capturing and ln.startswith("## ["):
-            break
-        if capturing:
-            extracted.append(ln)
-    return "\n".join(extracted).strip()
-
-
-def compile_release_docs(
-    version: str,
-    target_dir: Path,
-    *,
-    online_exe_name: str = "",
-    offline_exe_name: str = "",
-    portable_zip_name: str = "",
-) -> list[Path]:
-    """Generate sanitized README.md, FEATURES.md, RELEASE_NOTES.md, and CHANGELOG.md in target_dir."""
-    target_dir.mkdir(parents=True, exist_ok=True)
-    written: list[Path] = []
-    (target_dir / "README.md").write_text(compile_user_guide_markdown(), encoding="utf-8", newline="\n")
-    written.append(target_dir / "README.md")
-
-    features_src = PROJECT_CONTAINER / "FEATURES.md"
-    if features_src.exists():
-        cleaned_feat = sanitize_doc_text(features_src.read_text(encoding="utf-8"))
-        live_lines = [
-            ln
-            for ln in cleaned_feat.splitlines()
-            if not ln.lstrip().startswith("- [ ]")
-            and not re.search(r"\|\s*`?(?:Planned|Roadmapped|In-Dev)`?\s*\|", ln, re.IGNORECASE)
-        ]
-        (target_dir / "FEATURES.md").write_text("\n".join(live_lines).rstrip() + "\n", encoding="utf-8", newline="\n")
-        written.append(target_dir / "FEATURES.md")
-
-    changelog_src = PROJECT_CONTAINER / "CHANGELOG.md"
-    cleaned_changelog = ""
-    if changelog_src.exists():
-        cleaned_changelog = trim_changelog_minors(
-            sanitize_doc_text(changelog_src.read_text(encoding="utf-8")),
-            max_minors=3,
-        )
-        (target_dir / "CHANGELOG.md").write_text(cleaned_changelog, encoding="utf-8", newline="\n")
-        written.append(target_dir / "CHANGELOG.md")
-
-    highlights = _extract_release_highlights(cleaned_changelog, version) if cleaned_changelog else ""
-    if not highlights:
-        highlights = (
-            f"### Highlights\n\n"
-            f"- **Redroom v{version}:** Embedded Python 3.13 + cp313 wheelhouse runtime, "
-            f"Foundation StandardInstallerHost wizard, StreamItAll Mother suite integration, dual Online/Offline Windows setup EXEs, and portable archive."
-        )
-    notes = (
-        f"# Redroom v{version} — Release Notes\n\n"
-        f"- **Release Version:** `v{version}`\n"
-        f"- **Online Setup (Default):** `{online_exe_name or f'Redroom-Setup-v{version}-win-x64.exe'}`\n"
-        f"- **Offline Setup (Zero Network):** `{offline_exe_name or f'Redroom-Offline-Setup-v{version}-win-x64.exe'}`\n"
-        f"- **Portable Archive:** `{portable_zip_name or f'Redroom-v{version}-win-x64-Portable.zip'}`\n"
-        f"- **Built At (UTC):** `{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}`\n\n"
-        f"{highlights}\n"
-    )
-    (target_dir / "RELEASE_NOTES.md").write_text(sanitize_doc_text(notes), encoding="utf-8", newline="\n")
-    written.append(target_dir / "RELEASE_NOTES.md")
-    return written
-
-
 def build_portable_zip(stage_dir: Path, docs_dir: Path, portable_zip_path: Path) -> tuple[int, str]:
     """Build deterministic Portable.zip from Builds/v<Version>/* + 4 sanitized .md docs (zero *Setup*.exe)."""
     portable_zip_path.parent.mkdir(parents=True, exist_ok=True)
-    fixed_dt = (2026, 1, 1, 0, 0, 0)
     seen: set[str] = set()
 
     with zipfile.ZipFile(portable_zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
@@ -240,19 +149,13 @@ def build_portable_zip(stage_dir: Path, docs_dir: Path, portable_zip_path: Path)
                 raise RuntimeError(f"Portable release violation: AGENTS.md present in staging '{rel}'.")
             if "setup" in fp.name.lower() and fp.suffix.lower() == ".exe":
                 raise RuntimeError(f"Portable release violation: installer executable in staging '{rel}'.")
-            zi = zipfile.ZipInfo(filename=rel, date_time=fixed_dt)
-            zi.compress_type = zipfile.ZIP_DEFLATED
-            zi.external_attr = 0o644 << 16
-            zf.writestr(zi, fp.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+            write_deterministic_zip_entry(zf, rel, fp.read_bytes())
             seen.add(rel)
 
         for doc_name in RELEASE_DOC_NAMES:
             doc_path = docs_dir / doc_name
             if doc_path.is_file() and doc_name not in seen:
-                zi = zipfile.ZipInfo(filename=doc_name, date_time=fixed_dt)
-                zi.compress_type = zipfile.ZIP_DEFLATED
-                zi.external_attr = 0o644 << 16
-                zf.writestr(zi, doc_path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+                write_deterministic_zip_entry(zf, doc_name, doc_path.read_bytes())
 
     with zipfile.ZipFile(portable_zip_path, "r") as zf:
         names = zf.namelist()
@@ -282,7 +185,9 @@ def mirror_to_latest_hardlinked(version_dir: Path, latest_dir: Path) -> None:
                 shutil.copy2(src, latest_dir / src.name)
 
 
-def compress_release_archives(releases_dir: Path, version_dir: Path, latest_dir: Path, version: str) -> tuple[Path, Path]:
+def compress_release_archives(
+    releases_dir: Path, version_dir: Path, latest_dir: Path, version: str
+) -> tuple[Path, Path]:
     """Create Release .7z archives for v<Version> and Latest."""
     return (
         _compress_folder_to_7z(version_dir, releases_dir / f"v{version}.7z"),
@@ -307,7 +212,7 @@ def record_installer_history(
     arch_dir.mkdir(parents=True, exist_ok=True)
     bld_cache.mkdir(parents=True, exist_ok=True)
     history_path = bld_cache / "installer-history.json"
-    history: list[dict] = []
+    history: list[dict[str, Any]] = []
     if history_path.exists():
         try:
             loaded = json.loads(history_path.read_text(encoding="utf-8"))
@@ -327,7 +232,7 @@ def record_installer_history(
             "portable_zip": portable_zip.name,
             "portable_sha256": sha256_file(portable_zip).lower(),
             "payload_sha256": payload_sha256.lower(),
-            "built_at_utc": datetime.now(timezone.utc).isoformat(),
+            "built_at_utc": datetime.now(UTC).isoformat(),
         }
     )
     history_json = json.dumps(history, indent=2) + "\n"
@@ -415,7 +320,5 @@ def ensure_central_releases_junction(releases_dir: Path) -> Path | None:
             stdin=subprocess.DEVNULL,
         )
         if res.returncode != 0:
-            raise RuntimeError(
-                f"Failed creating junction '{junction}' -> '{releases_dir}': {res.stderr or res.stdout}"
-            )
+            raise RuntimeError(f"Failed creating junction '{junction}' -> '{releases_dir}': {res.stderr or res.stdout}")
     return junction

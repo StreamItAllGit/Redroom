@@ -6,6 +6,7 @@
 - Subtitle Mode ('full', 'primary', 'off'), ASR Fallback toggle, Auto-Split toggle, Keep Source on Promote
 - Custom Redroom logo/ico assets & Live Processing Queue GUI state transitions
 """
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -71,7 +72,7 @@ class TestRC4Features(unittest.TestCase):
             _ = reader_handle.read(4)
             self.assertFalse(
                 prober.is_file_locked(test_mkv, retries=1, retry_delay=0.01),
-                "Concurrent read-only handle must NOT cause Prober.is_file_locked to report locked!"
+                "Concurrent read-only handle must NOT cause Prober.is_file_locked to report locked!",
             )
 
     def test_fast_path_movie_match_and_deep_scan_override(self):
@@ -95,17 +96,25 @@ class TestRC4Features(unittest.TestCase):
         pipeline = MediaPipeline(config=self.config)
         self.config.subtitle_mode = "off"  # Skip Step 4 subs to verify zero subtitle extraction calls
 
-        with patch.object(pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(pipeline.prober, "probe", return_value=probe), \
-             patch.object(pipeline.tmdb, "search_tv", return_value=[]), \
-             patch.object(pipeline.tmdb, "search_movie", return_value=[{
-                 "id": 14836,
-                 "title": "Coraline",
-                 "release_date": "2009-02-05",
-                 "runtime": 100,
-                 "overview": "Coraline Jones discovers a secret door."
-             }]), \
-             patch.object(pipeline.sub_mgr, "extract_track_to_srt") as mock_extract_sub:
+        with (
+            patch.object(pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(pipeline.prober, "probe", return_value=probe),
+            patch.object(pipeline.tmdb, "search_tv", return_value=[]),
+            patch.object(
+                pipeline.tmdb,
+                "search_movie",
+                return_value=[
+                    {
+                        "id": 14836,
+                        "title": "Coraline",
+                        "release_date": "2009-02-05",
+                        "runtime": 100,
+                        "overview": "Coraline Jones discovers a secret door.",
+                    }
+                ],
+            ),
+            patch.object(pipeline.sub_mgr, "extract_track_to_srt") as mock_extract_sub,
+        ):
             staged = pipeline.process_file(rip_path)
             self.assertIsNotNone(staged)
             self.assertTrue(staged.match_result.is_verified)
@@ -115,24 +124,35 @@ class TestRC4Features(unittest.TestCase):
 
         # Now enable deep_scan=True and verify Step 2 extract_track_to_srt IS called
         self.config.deep_scan = True
-        with patch.object(pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(pipeline.prober, "probe", return_value=probe), \
-             patch.object(pipeline.tmdb, "search_tv", return_value=[]), \
-             patch.object(pipeline.tmdb, "search_movie", return_value=[{
-                 "id": 14836,
-                 "title": "Coraline",
-                 "release_date": "2009-02-05",
-                 "runtime": 100,
-                 "overview": "Coraline Jones discovers a secret door."
-             }]), \
-             patch.object(
-                 pipeline.sub_mgr,
-                 "extract_track_to_srt",
-                 side_effect=lambda m, t, out, **kw: out.write_text(
-                     "1\n00:01:00,000 --> 00:01:05,000\nCoraline Jones discovers a secret door.\n\n",
-                     encoding="utf-8"
-                 ) or True
-             ) as mock_extract_deep:
+        with (
+            patch.object(pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(pipeline.prober, "probe", return_value=probe),
+            patch.object(pipeline.tmdb, "search_tv", return_value=[]),
+            patch.object(
+                pipeline.tmdb,
+                "search_movie",
+                return_value=[
+                    {
+                        "id": 14836,
+                        "title": "Coraline",
+                        "release_date": "2009-02-05",
+                        "runtime": 100,
+                        "overview": "Coraline Jones discovers a secret door.",
+                    }
+                ],
+            ),
+            patch.object(
+                pipeline.sub_mgr,
+                "extract_track_to_srt",
+                side_effect=lambda m, t, out, **kw: (
+                    out.write_text(
+                        "1\n00:01:00,000 --> 00:01:05,000\nCoraline Jones discovers a secret door.\n\n",
+                        encoding="utf-8",
+                    )
+                    or True
+                ),
+            ) as mock_extract_deep,
+        ):
             staged_deep = pipeline.process_file(rip_path)
             self.assertIsNotNone(staged_deep)
             self.assertNotIn("Fast-Path", staged_deep.match_result.method)
@@ -203,7 +223,8 @@ class TestRC4Features(unittest.TestCase):
             if telem_cb:
                 # 1. Normal fast read at 50 MB/s (100 MB read = 50%)
                 telem_cb({"elapsed": 2.0, "read_bytes": 100 * 1024 * 1024, "read_mbps": 50.0})
-                # 2. 5 consecutive low-I/O ticks (<0.35 MB/s) -> triggers 'waiting on disk I/O...' instead of infinite ETA
+                # 2. 5 consecutive low-I/O ticks (<0.35 MB/s) -> triggers 'waiting on disk I/O...' instead of
+                # infinite ETA
                 for i in range(5):
                     telem_cb({"elapsed": 3.0 + i, "read_bytes": 100 * 1024 * 1024, "read_mbps": 0.05})
             out_sup.write_bytes(b"sup")
@@ -243,7 +264,9 @@ class TestRC4Features(unittest.TestCase):
             audio_tracks=[TrackInfo(id=1, type="audio", codec="ac3", language="eng")],
             subtitle_tracks=[
                 TrackInfo(id=2, type="subtitles", codec="subrip", language="eng", track_name="English"),
-                TrackInfo(id=3, type="subtitles", codec="subrip", language="eng", track_name="Commentary", is_commentary=True),
+                TrackInfo(
+                    id=3, type="subtitles", codec="subrip", language="eng", track_name="Commentary", is_commentary=True
+                ),
             ],
         )
 
@@ -259,7 +282,9 @@ class TestRC4Features(unittest.TestCase):
         with patch.object(
             mgr,
             "extract_track_to_srt",
-            side_effect=lambda m, t, out, **kw: out.write_text("1\n00:00:01,000 --> 00:00:02,000\nHi\n\n", encoding="utf-8") or True
+            side_effect=lambda m, t, out, **kw: (
+                out.write_text("1\n00:00:01,000 --> 00:00:02,000\nHi\n\n", encoding="utf-8") or True
+            ),
         ):
             roles_prim = mgr.extract_full_suite(fake_mkv, probe, dest_prim)
         self.assertEqual(roles_prim, ["Auto.srt"])
@@ -274,11 +299,14 @@ class TestRC4Features(unittest.TestCase):
         staged_mkv.write_bytes(b"movie bytes")
         from redroom.core.matcher import MatchResult
         from redroom.core.pipeline import StagedItem
+
         item = StagedItem(
             source_path=fake_mkv,
             staged_dir=staged_dir,
             staged_mkv=staged_mkv,
-            match_result=MatchResult(matched=True, confidence=0.95, is_verified=True, title="Sample Movie", year=2021, is_movie=True),
+            match_result=MatchResult(
+                matched=True, confidence=0.95, is_verified=True, title="Sample Movie", year=2021, is_movie=True
+            ),
             is_dual_staged=False,
             working_uid="123456",
             canonical_stem="Sample Movie (2021) - DVD (Original)",
@@ -315,7 +343,9 @@ class TestRC4Features(unittest.TestCase):
             source_path=fake_mkv,
             staged_dir=staged_dir,
             staged_mkv=staged_mkv,
-            match_result=MatchResult(matched=True, confidence=0.99, is_verified=True, title="Coraline", year=2009, is_movie=True),
+            match_result=MatchResult(
+                matched=True, confidence=0.99, is_verified=True, title="Coraline", year=2009, is_movie=True
+            ),
             is_dual_staged=False,
             working_uid="abc123",
         )

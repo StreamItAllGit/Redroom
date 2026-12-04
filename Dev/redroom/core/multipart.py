@@ -1,16 +1,17 @@
 # @module: redroom.core.multipart
-# @purpose: Strict Plex terminal '* - * ptX.ext' filename normalizer, part grouper, and lossless mkvmerge + SRT merger (MP-02 & MP-04).
+# @purpose: Plex terminal `* - * ptX.ext` normalizer, part grouper, and lossless mkvmerge merger.
 # @depends-on: os, re, shutil, pathlib, typing, redroom.core.config, redroom.core.splitter
-# @exports: MultipartFileInfo, detect_and_normalize_plex_part_filename, consolidated_media_path_for_part, group_multipart_media_files, merge_multipart_media_group, normalize_multipart_directory
+# @exports: MultipartFileInfo, detect_and_normalize_plex_part_filename, group_multipart_media_files
 
 from __future__ import annotations
 
 import os
 import re
 import shutil
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any
 
 from redroom.core.config import CONFIG, RedroomConfig, safe_unlink
 from redroom.core.splitter import LosslessSplitter
@@ -26,7 +27,11 @@ _MID_PART_PATTERNS = (
     re.compile(r"\(\s*(?:part|pt|cd|disc|disk)\.?\s*(?P<part>\d{1,2})\s*\)", re.IGNORECASE),
     re.compile(r"\[\s*(?:part|pt|cd|disc|disk)\.?\s*(?P<part>\d{1,2})\s*\]", re.IGNORECASE),
     re.compile(
-        r"(?:\s*[-–—]\s*|\s+)(?:part|pt|cd|disc|disk)\.?\s*(?P<part>\d{1,2})(?=\s*[-–—]|\s*\{|\s*\(|\s*$)",
+        r"(?:\s*[-"
+        "\u2013\u2014"
+        r"]\s*|\s+)(?:part|pt|cd|disc|disk)\.?\s*(?P<part>\d{1,2})(?=\s*[-"
+        "\u2013\u2014"
+        r"]|\s*\{|\s*\(|\s*$)",
         re.IGNORECASE,
     ),
 )
@@ -46,9 +51,9 @@ class MultipartFileInfo:
     normalized_stem: str
     normalized_filename: str
     is_already_normalized: bool
-    sidecars: List[Path] = field(default_factory=list)
+    sidecars: list[Path] = field(default_factory=list)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         sidecar_strs = [str(p) for p in self.sidecars]
         return {
             "source_path": str(self.source_path),
@@ -73,7 +78,7 @@ def _collapse_separators(stem: str) -> str:
     return cleaned.rstrip("- ").strip()
 
 
-def detect_and_normalize_plex_part_filename(path_or_name: str | Path) -> Optional[MultipartFileInfo]:
+def detect_and_normalize_plex_part_filename(path_or_name: str | Path) -> MultipartFileInfo | None:
     """Detects a multi-part media filename (`(Part 1)`, `- Part 2`, `CD1`, `- pt1`, ` pt1`) and returns
     its canonical Plex terminal `* - * ptX.ext` normalized representation."""
     p = Path(path_or_name)
@@ -81,7 +86,7 @@ def detect_and_normalize_plex_part_filename(path_or_name: str | Path) -> Optiona
     if ext.lower() not in _MEDIA_EXTS:
         return None
     raw_stem = p.stem
-    part_num: Optional[int] = None
+    part_num: int | None = None
     work_stem = raw_stem
 
     # 1. Check terminal ` ptX` or ` - ptX`
@@ -114,7 +119,7 @@ def detect_and_normalize_plex_part_filename(path_or_name: str | Path) -> Optiona
     else:
         norm_stem = f"{base_stem} pt{part_num}"
     norm_filename = f"{norm_stem}{ext}"
-    sidecars: List[Path] = []
+    sidecars: list[Path] = []
     if p.parent and p.parent.exists():
         prefix_dot = f"{raw_stem}."
         for child in p.parent.iterdir():
@@ -141,16 +146,17 @@ def consolidated_media_path_for_part(path_or_name: str | Path) -> Path:
     return p.with_name(f"{info.base_stem}{p.suffix}")
 
 
-def group_multipart_media_files(files_or_dir: Sequence[str | Path] | str | Path) -> Dict[str, List[MultipartFileInfo]]:
+def group_multipart_media_files(files_or_dir: Sequence[str | Path] | str | Path) -> dict[str, list[MultipartFileInfo]]:
     """Scans a directory or file list and groups complementary `pt1..ptN` media files by canonical base stem."""
-    candidates: List[Path] = []
+    candidates: list[Path] = []
     if isinstance(files_or_dir, (str, Path)):
         root = Path(files_or_dir)
         if root.is_file():
             candidates.append(root)
         elif root.exists():
             candidates.extend(
-                f for f in root.rglob("*")
+                f
+                for f in root.rglob("*")
                 if f.is_file() and f.suffix.lower() in _MEDIA_EXTS and not f.name.startswith(".")
             )
     else:
@@ -158,13 +164,14 @@ def group_multipart_media_files(files_or_dir: Sequence[str | Path] | str | Path)
             p = Path(item)
             if p.is_dir():
                 candidates.extend(
-                    f for f in p.rglob("*")
+                    f
+                    for f in p.rglob("*")
                     if f.is_file() and f.suffix.lower() in _MEDIA_EXTS and not f.name.startswith(".")
                 )
             else:
                 candidates.append(p)
 
-    groups: Dict[str, List[MultipartFileInfo]] = {}
+    groups: dict[str, list[MultipartFileInfo]] = {}
     for f in candidates:
         info = detect_and_normalize_plex_part_filename(f)
         if info is None:
@@ -173,9 +180,9 @@ def group_multipart_media_files(files_or_dir: Sequence[str | Path] | str | Path)
         g_key = f"{parent_key}::{info.base_stem.lower()}"
         groups.setdefault(g_key, []).append(info)
 
-    ordered_groups: Dict[str, List[MultipartFileInfo]] = {}
+    ordered_groups: dict[str, list[MultipartFileInfo]] = {}
     for g_key, items in groups.items():
-        by_part: Dict[int, MultipartFileInfo] = {}
+        by_part: dict[int, MultipartFileInfo] = {}
         for it in sorted(items, key=lambda x: (x.part_num, x.source_path.name.lower())):
             if it.part_num not in by_part:
                 by_part[it.part_num] = it
@@ -187,19 +194,20 @@ def group_multipart_media_files(files_or_dir: Sequence[str | Path] | str | Path)
 def normalize_multipart_directory(
     target_path: str | Path,
     dry_run: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Renames non-compliant multi-part files (and their `.srt` / `.hash` sidecars) to strict Plex `* - * ptX.ext`."""
     target = Path(target_path)
-    files: List[Path] = []
+    files: list[Path] = []
     if target.is_file():
         files = [target]
     elif target.exists():
         files = [
-            f for f in target.rglob("*")
+            f
+            for f in target.rglob("*")
             if f.is_file() and f.suffix.lower() in _MEDIA_EXTS and not f.name.startswith(".")
         ]
 
-    renamed: List[Dict[str, str]] = []
+    renamed: list[dict[str, str]] = []
     already_compliant = 0
     for f in sorted(files):
         info = detect_and_normalize_plex_part_filename(f)
@@ -211,7 +219,7 @@ def normalize_multipart_directory(
         new_media = f.with_name(info.normalized_filename)
         old_prefix = f"{f.stem}."
         new_prefix = f"{info.normalized_stem}."
-        sidecar_renames: List[tuple[Path, Path]] = []
+        sidecar_renames: list[tuple[Path, Path]] = []
         for sc in info.sidecars:
             suffix_tail = sc.name[len(old_prefix) :]
             sidecar_renames.append((sc, sc.with_name(f"{new_prefix}{suffix_tail}")))
@@ -222,12 +230,14 @@ def normalize_multipart_directory(
             for old_sc, new_sc in sidecar_renames:
                 if old_sc.exists() and not new_sc.exists():
                     old_sc.rename(new_sc)
-        renamed.append({
-            "old_path": str(f),
-            "new_path": str(new_media),
-            "part_num": str(info.part_num),
-            "sidecars_renamed": str(len(sidecar_renames)),
-        })
+        renamed.append(
+            {
+                "old_path": str(f),
+                "new_path": str(new_media),
+                "part_num": str(info.part_num),
+                "sidecars_renamed": str(len(sidecar_renames)),
+            }
+        )
 
     return {
         "ok": True,
@@ -242,15 +252,15 @@ def normalize_multipart_directory(
 
 def merge_multipart_media_group(
     part_files_or_dir: Sequence[str | Path] | str | Path,
-    config: Optional[RedroomConfig] = None,
+    config: RedroomConfig | None = None,
     delete_source_parts: bool = True,
-    progress_callback: Optional[Callable[[str, float], None]] = None,
-) -> Dict[str, Any]:
+    progress_callback: Callable[[str, float], None] | None = None,
+) -> dict[str, Any]:
     """Losslessly merges a group of `pt1..ptN` MKV files and shifts/concatenates their `.srt` sidecars."""
     cfg = config or CONFIG
     splitter = LosslessSplitter(cfg)
     groups = group_multipart_media_files(part_files_or_dir)
-    merged_outputs: List[Dict[str, Any]] = []
+    merged_outputs: list[dict[str, Any]] = []
 
     for _, parts in groups.items():
         if len(parts) < 2:
@@ -263,7 +273,7 @@ def merge_multipart_media_group(
             continue
 
         output_mkv = consolidated_media_path_for_part(part_mkvs[0])
-        temp_sub_dirs: List[Path] = []
+        temp_sub_dirs: list[Path] = []
         try:
             for p_info in parts:
                 td = cfg.scratch_dir / f"mp_subs_p{os.getpid()}_pt{p_info.part_num}"
@@ -300,7 +310,7 @@ def merge_multipart_media_group(
                     role_short = role[:-4].lower() if role.lower().endswith(".srt") else role.lower()
                     shutil.copy2(str(merged_role), str(output_mkv.parent / f"{out_stem}.{role_short}.srt"))
 
-            removed_parts: List[str] = []
+            removed_parts: list[str] = []
             if delete_source_parts:
                 for p_info in parts:
                     if p_info.source_path != output_mkv and p_info.source_path.exists():
@@ -310,13 +320,15 @@ def merge_multipart_media_group(
                         if sc.exists():
                             safe_unlink(sc)
 
-            merged_outputs.append({
-                "output_mkv": str(output_mkv),
-                "outputMkv": str(output_mkv),
-                "parts_merged": len(part_mkvs),
-                "partsMerged": len(part_mkvs),
-                "removed_parts": removed_parts,
-            })
+            merged_outputs.append(
+                {
+                    "output_mkv": str(output_mkv),
+                    "outputMkv": str(output_mkv),
+                    "parts_merged": len(part_mkvs),
+                    "partsMerged": len(part_mkvs),
+                    "removed_parts": removed_parts,
+                }
+            )
         finally:
             for td in temp_sub_dirs:
                 shutil.rmtree(td, ignore_errors=True)

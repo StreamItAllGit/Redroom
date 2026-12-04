@@ -4,6 +4,7 @@
 - Time-based splitting fallback when chapter markers are misaligned (> 120s delta)
 - Token minimization in batch escalation micro-prompt (shared_candidates + stopword stripping)
 """
+
 import json
 import unittest
 from pathlib import Path
@@ -22,7 +23,7 @@ class TestPipelineV130(unittest.TestCase):
             source_dir=Path(r"D:\Media\Rips"),
             staging_dir=Path(r"F:\Scratch\you\staging_v130_test"),
             processed_dir=Path(r"F:\Scratch\you\processed_v130_test"),
-            scratch_dir=Path(r"F:\Scratch\you")
+            scratch_dir=Path(r"F:\Scratch\you"),
         )
         self.config.staging_dir.mkdir(parents=True, exist_ok=True)
         self.pipeline = MediaPipeline(self.config)
@@ -30,6 +31,7 @@ class TestPipelineV130(unittest.TestCase):
 
     def tearDown(self):
         import shutil
+
         shutil.rmtree(self.config.staging_dir, ignore_errors=True)
 
     def test_ms_to_mkvmerge_timestamp(self):
@@ -73,27 +75,46 @@ class TestPipelineV130(unittest.TestCase):
             size_bytes=2000000,
             duration_seconds=5400.0,
             subtitle_tracks=[TrackInfo(0, "subtitles", "subrip", "en", "English", False, False)],
-            chapters=[]  # No chapters!
+            chapters=[],  # No chapters!
         )
 
         episodes = [
             {"episode_number": 1, "name": "Part One", "runtime": 45, "overview": "First half of adventure."},
-            {"episode_number": 2, "name": "Part Two", "runtime": 45, "overview": "Second half of adventure."}
+            {"episode_number": 2, "name": "Part Two", "runtime": 45, "overview": "Second half of adventure."},
         ]
 
-        with patch.object(self.pipeline.prober, "probe", return_value=mock_probe), \
-             patch.object(self.pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True), \
-             patch.object(self.pipeline.sub_mgr, "slice_srt", return_value=True), \
-             patch.object(self.pipeline.sub_mgr, "extract_dialogue_samples", return_value={"opening": "adventure part"}), \
-             patch.object(self.pipeline.tmdb, "search_tv", return_value=[{"id": 20, "name": "Adventure Show", "first_air_date": "2020-01-01"}]), \
-             patch.object(self.pipeline.tmdb, "search_movie", return_value=[]), \
-             patch.object(self.pipeline.tmdb, "get_tv_season", return_value={"episodes": episodes}), \
-             patch.object(self.pipeline.splitter, "split_compilation") as mock_split, \
-             patch.object(self.pipeline, "safe_link_or_copy"):
-
-            mock_p1 = self.config.staging_dir / "TV Shows" / "Adventure Show (2020)" / "Season 01" / "Adventure Show (2020) - S01E01" / "p1.mkv"
-            mock_p2 = self.config.staging_dir / "TV Shows" / "Adventure Show (2020)" / "Season 01" / "Adventure Show (2020) - S01E02" / "p2.mkv"
+        with (
+            patch.object(self.pipeline.prober, "probe", return_value=mock_probe),
+            patch.object(self.pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True),
+            patch.object(self.pipeline.sub_mgr, "slice_srt", return_value=True),
+            patch.object(self.pipeline.sub_mgr, "extract_dialogue_samples", return_value={"opening": "adventure part"}),
+            patch.object(
+                self.pipeline.tmdb,
+                "search_tv",
+                return_value=[{"id": 20, "name": "Adventure Show", "first_air_date": "2020-01-01"}],
+            ),
+            patch.object(self.pipeline.tmdb, "search_movie", return_value=[]),
+            patch.object(self.pipeline.tmdb, "get_tv_season", return_value={"episodes": episodes}),
+            patch.object(self.pipeline.splitter, "split_compilation") as mock_split,
+            patch.object(self.pipeline, "safe_link_or_copy"),
+        ):
+            mock_p1 = (
+                self.config.staging_dir
+                / "TV Shows"
+                / "Adventure Show (2020)"
+                / "Season 01"
+                / "Adventure Show (2020) - S01E01"
+                / "p1.mkv"
+            )
+            mock_p2 = (
+                self.config.staging_dir
+                / "TV Shows"
+                / "Adventure Show (2020)"
+                / "Season 01"
+                / "Adventure Show (2020) - S01E02"
+                / "p2.mkv"
+            )
             mock_split.return_value = [mock_p1, mock_p2]
 
             item = self.pipeline.process_file(fake_mkv, staging_root=self.config.staging_dir)
@@ -123,28 +144,47 @@ class TestPipelineV130(unittest.TestCase):
             subtitle_tracks=[TrackInfo(0, "subtitles", "subrip", "en", "English", False, False)],
             chapters=[
                 ChapterInfo(1, 0, "00:00:00.000", "Intro"),
-                ChapterInfo(2, 300000, "00:05:00.000", "Scene 2")  # 5 minutes in (delta = 40 min > 2 min)
-            ]
+                ChapterInfo(2, 300000, "00:05:00.000", "Scene 2"),  # 5 minutes in (delta = 40 min > 2 min)
+            ],
         )
 
         episodes = [
             {"episode_number": 1, "name": "Part One", "runtime": 45, "overview": "First half of adventure."},
-            {"episode_number": 2, "name": "Part Two", "runtime": 45, "overview": "Second half of adventure."}
+            {"episode_number": 2, "name": "Part Two", "runtime": 45, "overview": "Second half of adventure."},
         ]
 
-        with patch.object(self.pipeline.prober, "probe", return_value=mock_probe), \
-             patch.object(self.pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True), \
-             patch.object(self.pipeline.sub_mgr, "slice_srt", return_value=True), \
-             patch.object(self.pipeline.sub_mgr, "extract_dialogue_samples", return_value={"opening": "adventure part"}), \
-             patch.object(self.pipeline.tmdb, "search_tv", return_value=[{"id": 20, "name": "Adventure Show", "first_air_date": "2020-01-01"}]), \
-             patch.object(self.pipeline.tmdb, "search_movie", return_value=[]), \
-             patch.object(self.pipeline.tmdb, "get_tv_season", return_value={"episodes": episodes}), \
-             patch.object(self.pipeline.splitter, "split_compilation") as mock_split, \
-             patch.object(self.pipeline, "safe_link_or_copy"):
-
-            mock_p1 = self.config.staging_dir / "TV Shows" / "Adventure Show (2020)" / "Season 01" / "Adventure Show (2020) - S01E01" / "p1.mkv"
-            mock_p2 = self.config.staging_dir / "TV Shows" / "Adventure Show (2020)" / "Season 01" / "Adventure Show (2020) - S01E02" / "p2.mkv"
+        with (
+            patch.object(self.pipeline.prober, "probe", return_value=mock_probe),
+            patch.object(self.pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True),
+            patch.object(self.pipeline.sub_mgr, "slice_srt", return_value=True),
+            patch.object(self.pipeline.sub_mgr, "extract_dialogue_samples", return_value={"opening": "adventure part"}),
+            patch.object(
+                self.pipeline.tmdb,
+                "search_tv",
+                return_value=[{"id": 20, "name": "Adventure Show", "first_air_date": "2020-01-01"}],
+            ),
+            patch.object(self.pipeline.tmdb, "search_movie", return_value=[]),
+            patch.object(self.pipeline.tmdb, "get_tv_season", return_value={"episodes": episodes}),
+            patch.object(self.pipeline.splitter, "split_compilation") as mock_split,
+            patch.object(self.pipeline, "safe_link_or_copy"),
+        ):
+            mock_p1 = (
+                self.config.staging_dir
+                / "TV Shows"
+                / "Adventure Show (2020)"
+                / "Season 01"
+                / "Adventure Show (2020) - S01E01"
+                / "p1.mkv"
+            )
+            mock_p2 = (
+                self.config.staging_dir
+                / "TV Shows"
+                / "Adventure Show (2020)"
+                / "Season 01"
+                / "Adventure Show (2020) - S01E02"
+                / "p2.mkv"
+            )
             mock_split.return_value = [mock_p1, mock_p2]
 
             item = self.pipeline.process_file(fake_mkv, staging_root=self.config.staging_dir)
@@ -177,12 +217,22 @@ class TestPipelineV130(unittest.TestCase):
                 "dialogue_samples": {
                     "opening": "There is a shadowy phantom haunting the opera house corridors at night.",
                     "middle": "We found strange footsteps in the dust leading upstairs to the balcony.",
-                    "climax": "The phantom unmasked was the stage manager all along!"
+                    "climax": "The phantom unmasked was the stage manager all along!",
                 },
                 "candidates": [
-                    {"id": "S01E01", "name": "Opera Phantom", "runtime": 45, "overview": "A mysterious phantom stalks the theatre corridors."},
-                    {"id": "S01E02", "name": "Lighthouse Ghost", "runtime": 45, "overview": "A keeper vanishes into the sea fog."}
-                ]
+                    {
+                        "id": "S01E01",
+                        "name": "Opera Phantom",
+                        "runtime": 45,
+                        "overview": "A mysterious phantom stalks the theatre corridors.",
+                    },
+                    {
+                        "id": "S01E02",
+                        "name": "Lighthouse Ghost",
+                        "runtime": 45,
+                        "overview": "A keeper vanishes into the sea fog.",
+                    },
+                ],
             },
             {
                 "key": "disc1_t02.mkv",
@@ -192,13 +242,23 @@ class TestPipelineV130(unittest.TestCase):
                 "dialogue_samples": {
                     "opening": "The fog horn blew three times before the light went dark.",
                     "middle": "Search parties combed the rocky shoreline in heavy rain.",
-                    "climax": "They discovered smuggling caves beneath the cliff face."
+                    "climax": "They discovered smuggling caves beneath the cliff face.",
                 },
                 "candidates": [
-                    {"id": "S01E01", "name": "Opera Phantom", "runtime": 45, "overview": "A mysterious phantom stalks the theatre corridors."},
-                    {"id": "S01E02", "name": "Lighthouse Ghost", "runtime": 45, "overview": "A keeper vanishes into the sea fog."}
-                ]
-            }
+                    {
+                        "id": "S01E01",
+                        "name": "Opera Phantom",
+                        "runtime": 45,
+                        "overview": "A mysterious phantom stalks the theatre corridors.",
+                    },
+                    {
+                        "id": "S01E02",
+                        "name": "Lighthouse Ghost",
+                        "runtime": 45,
+                        "overview": "A keeper vanishes into the sea fog.",
+                    },
+                ],
+            },
         ]
 
         batch_brief = bridge.build_batch_micro_prompt(items)

@@ -7,6 +7,7 @@
 - Explicit [Step 2/5 • ID Dialogue] vs [Step 4/5 • Sidecar <Role>] telemetry & live match preview
 - Size-aware responsive GUI layout calculators & real CustomTkinter multi-resolution resize smoke test
 """
+
 import json
 import os
 import sys
@@ -70,7 +71,9 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
 
     def test_version_is_1_0_0_rc7_and_cli_version_flag(self):
         """Verifies __version__ matches active.state and CLI --version reports it cleanly."""
-        expected_ver = json.loads((Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig"))["version"]
+        expected_ver = json.loads(
+            (Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig")
+        )["version"]
         self.assertEqual(redroom.__version__, expected_ver)
         runner = CliRunner()
         res = runner.invoke(cli_app, ["--version"])
@@ -138,7 +141,9 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         killed = self.config.terminate_active_subprocesses()
         self.assertGreaterEqual(killed, 1)
         th.join(timeout=4.0)
-        self.assertFalse(th.is_alive(), "run_cmd worker thread must exit promptly after terminate_active_subprocesses()")
+        self.assertFalse(
+            th.is_alive(), "run_cmd worker thread must exit promptly after terminate_active_subprocesses()"
+        )
         self.assertLess(outcome.get("elapsed", 99.0), 4.0)
         self.config.reset_abort_flag()
 
@@ -193,7 +198,9 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
             self.assertFalse(ok)
 
     def test_single_pass_batch_demux_and_step4_sidecar_telemetry(self):
-        """Verifies extract_full_suite demuxes 2+ PGS tracks in ONE mkvextract pass with [Step 4/5 • Sidecar ...] telemetry."""
+        """Verifies extract_full_suite demuxes 2+ PGS tracks in ONE mkvextract pass with [Step 4/5 • Sidecar ...]
+        telemetry.
+        """
         mgr = SubtitleManager(self.config)
         fake_mkv = self.config.source_dir / "Kubo and the Two Strings (2016).mkv"
         fake_mkv.write_bytes(b"m" * 4096)
@@ -249,7 +256,8 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
                 # Verified SDH cues spanning clip duration
                 srt_body = (
                     "1\n00:00:02,000 --> 00:00:06,000\n[WIND HOWLING]\nKUBO: If you must blink, do it now.\n\n"
-                    "2\n00:00:18,000 --> 00:00:24,000\n(SHAMISEN STRUMS)\nPay careful attention to everything you see.\n\n"
+                    "2\n00:00:18,000 --> 00:00:24,000\n"
+                    "(SHAMISEN STRUMS)\nPay careful attention to everything you see.\n\n"
                     "3\n00:00:42,000 --> 00:00:54,000\n♪ Soft flute melody plays ♪\nMonkey: Keep moving!\n"
                 )
             else:
@@ -258,8 +266,10 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
             return True
 
         dest_dir = self.root / "staged_kubo"
-        with patch.object(self.config, "run_cmd", side_effect=_fake_run_cmd), \
-             patch.object(mgr, "_ocr_bitmap", side_effect=_fake_ocr_bitmap):
+        with (
+            patch.object(self.config, "run_cmd", side_effect=_fake_run_cmd),
+            patch.object(mgr, "_ocr_bitmap", side_effect=_fake_ocr_bitmap),
+        ):
             roles = mgr.extract_full_suite(
                 fake_mkv,
                 probe,
@@ -270,7 +280,10 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         self.assertEqual(
             len(mkvextract_calls),
             1,
-            f"Expected single-pass batch mkvextract call for 2 PGS tracks, got {len(mkvextract_calls)}: {mkvextract_calls}",
+            (
+                f"Expected single-pass batch mkvextract call for 2 PGS tracks, got {len(mkvextract_calls)}: "
+                f"{mkvextract_calls}"
+            ),
         )
         self.assertIn("Master.srt", roles)
         self.assertIn("Regular.srt", roles)
@@ -285,7 +298,9 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         self.assertTrue(any("[Step 4/5 • Sidecar Commentary.srt" in m for m in msg_texts), msg_texts)
 
     def test_step2_id_dialogue_and_step3_match_resolved_telemetry(self):
-        """Verifies Deep Scan Step 2 prefixes progress with [Step 2/5 • ID Dialogue] and Step 3 emits live Match resolved."""
+        """Verifies Deep Scan Step 2 prefixes progress with [Step 2/5 • ID Dialogue] and Step 3 emits live Match
+        resolved.
+        """
         rip_path = self.config.source_dir / "Coraline (2009).mkv"
         rip_path.write_bytes(b"coraline mkv")
 
@@ -306,33 +321,41 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
 
         def _fake_extract(mkv_p, trk, out_srt, progress_callback=None, current_pct=25.0):
             if progress_callback:
-                progress_callback("Demuxing PGS stream #4: 45% demuxed (4.5/10.0 GB) @ 110.0 MB/s | ETA ~50s", current_pct)
+                progress_callback(
+                    "Demuxing PGS stream #4: 45% demuxed (4.5/10.0 GB) @ 110.0 MB/s | ETA ~50s", current_pct
+                )
             out_srt.write_text(
                 "1\n00:01:00,000 --> 00:01:05,000\nCoraline Jones discovers a secret door in her new home.\n\n",
                 encoding="utf-8",
             )
             return True
 
-        with patch.object(pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(pipeline.prober, "probe", return_value=probe), \
-             patch.object(pipeline.tmdb, "search_tv", return_value=[]), \
-             patch.object(
-                 pipeline.tmdb,
-                 "search_movie",
-                 return_value=[{
-                     "id": 14836,
-                     "title": "Coraline",
-                     "release_date": "2009-02-05",
-                     "runtime": 100,
-                     "overview": "Coraline Jones discovers a secret door in her new home.",
-                 }],
-             ), \
-             patch.object(pipeline.sub_mgr, "extract_track_to_srt", side_effect=_fake_extract):
+        with (
+            patch.object(pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(pipeline.prober, "probe", return_value=probe),
+            patch.object(pipeline.tmdb, "search_tv", return_value=[]),
+            patch.object(
+                pipeline.tmdb,
+                "search_movie",
+                return_value=[
+                    {
+                        "id": 14836,
+                        "title": "Coraline",
+                        "release_date": "2009-02-05",
+                        "runtime": 100,
+                        "overview": "Coraline Jones discovers a secret door in her new home.",
+                    }
+                ],
+            ),
+            patch.object(pipeline.sub_mgr, "extract_track_to_srt", side_effect=_fake_extract),
+        ):
             staged = pipeline.process_file(rip_path, progress_callback=lambda m, p: collected.append(m))
 
         self.assertIsNotNone(staged)
         self.assertTrue(any("[Step 2/5 • ID Dialogue" in m and "45% demuxed" in m for m in collected), collected)
-        self.assertTrue(any(m.startswith("[3/5] Match resolved:") and "Coraline (2009)" in m for m in collected), collected)
+        self.assertTrue(
+            any(m.startswith("[3/5] Match resolved:") and "Coraline (2009)" in m for m in collected), collected
+        )
         # Ensure .in_progress.lock was removed on completion
         self.assertFalse((staged.staged_dir / ".in_progress.lock").exists())
 
@@ -352,7 +375,10 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         self.assertEqual(b_s2_ocr, "🔍 [2/5] ID OCR 14/52")
 
         b_s4_demux = RedroomApp._concise_stage_badge(
-            "[Watcher] Kubo (2016).mkv: [Step 4/5 • Sidecar Master.srt (1/1)] Demuxing PGS stream #5: 12% demuxed @ 145.0 MB/s",
+            (
+                "[Watcher] Kubo (2016).mkv: [Step 4/5 • Sidecar Master.srt (1/1)] Demuxing PGS stream #5: 12% "
+                "demuxed @ 145.0 MB/s"
+            ),
             76.0,
         )
         self.assertEqual(b_s4_demux, "💬 [4/5] Sidecar Master.srt • Demux 12% • 145.0 MB/s")
@@ -364,7 +390,10 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         self.assertEqual(b_s4_ocr, "💬 [4/5] Sidecar Master.srt • OCR 18/52")
 
         b_s4_batch = RedroomApp._concise_stage_badge(
-            "[Step 4/5 • Sidecar Batch Demux: 3 tracks (Master.srt, Commentary.srt)] Demuxing streams: 35% demuxed @ 120.0 MB/s",
+            (
+                "[Step 4/5 • Sidecar Batch Demux: 3 tracks (Master.srt, Commentary.srt)] Demuxing streams: 35% "
+                "demuxed @ 120.0 MB/s"
+            ),
             76.0,
         )
         self.assertEqual(b_s4_batch, "💬 [4/5] Sidecar Batch • Demux 35% • 120.0 MB/s")
@@ -409,7 +438,7 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
                 self.assertLess(
                     cur_x + cur_w,
                     nxt_x,
-                    f"Column '{order[i]}' ({cur_x}+{cur_w}) overlapped '{order[i+1]}' ({nxt_x}) at width {hdr_w}!",
+                    f"Column '{order[i]}' ({cur_x}+{cur_w}) overlapped '{order[i + 1]}' ({nxt_x}) at width {hdr_w}!",
                 )
             # Both Consult AI (82px) + 6px + Promote (72px) = 160px must fit within row_width
             row_w = max(760, hdr_w - 24)
@@ -423,7 +452,9 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         self.assertLess(len(long_txt), 30)
 
     def test_gui_multi_resolution_instantiation_and_live_preview_smoke(self):
-        """Instantiates RedroomApp (withdrawn) and verifies live row preview & resize reflow at 860x620, 1180x840, 1920x1080."""
+        """Instantiates RedroomApp (withdrawn) and verifies live row preview & resize reflow at 860x620, 1180x840,
+        1920x1080.
+        """
         fake_src_active = self.config.source_dir / "Kubo and the Two Strings (2016).mkv"
         fake_src_staged = self.config.source_dir / "Tales_Disc1_C1.mkv"
         fake_src_queued = self.config.source_dir / "ParaNorman (2012).mkv"
@@ -470,7 +501,10 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
                     "⚡ [1.5/5] Fast-Matched",
                     50.0,
                     None,
-                    "[1.5/5] ⚡ Fast-Matched via Name + Runtime: Kubo and the Two Strings (2016) [99%] — skipping pre-match demuxing",
+                    (
+                        "[1.5/5] ⚡ Fast-Matched via Name + Runtime: Kubo and the Two Strings (2016) [99%] — "
+                        "skipping pre-match demuxing"
+                    ),
                 )
                 app._update_queue_row_in_place(
                     fake_src_active,
@@ -489,7 +523,7 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
 
                 # Exercise multi-resolution resize & reflow (compact 860x620 -> standard 1180x840 -> 1080p 1920x1080)
                 for geom, expected_opt_cols in (("860x620", 3), ("1180x840", 4), ("1920x1080", 8)):
-                    w_px, h_px = (int(x) for x in geom.split("x"))
+                    w_px, _h_px = (int(x) for x in geom.split("x"))
                     app.geometry(geom)
                     app.update_idletasks()
                     app._reflow_options_grid(w_px - 30)
@@ -502,7 +536,9 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
                 app._on_close()
 
     def test_mid_pipeline_abort_prevents_asr_cascade_and_cleans_uncommitted_staging(self):
-        """Verifies cancelling mid-Step-2 or mid-Step-4 prevents fallback spawns/ASR cascade and purges uncommitted [work-*] dirs."""
+        """Verifies cancelling mid-Step-2 or mid-Step-4 prevents fallback spawns/ASR cascade and purges uncommitted
+        [work-*] dirs.
+        """
         rip_path = self.config.source_dir / "ParaNorman (2012).mkv"
         rip_path.write_bytes(b"paranorman mkv")
 
@@ -530,16 +566,18 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
             asr_called["count"] += 1
             return False
 
-        with patch.object(pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(pipeline.prober, "probe", return_value=probe), \
-             patch.object(pipeline.tmdb, "search_tv", return_value=[]), \
-             patch.object(
-                 pipeline.tmdb,
-                 "search_movie",
-                 return_value=[{"id": 77174, "title": "ParaNorman", "release_date": "2012-08-17", "runtime": 92}],
-             ), \
-             patch.object(pipeline.sub_mgr, "extract_track_to_srt", side_effect=_abort_in_step2), \
-             patch.object(pipeline.asr, "transcribe_rip_to_srt", side_effect=_track_asr):
+        with (
+            patch.object(pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(pipeline.prober, "probe", return_value=probe),
+            patch.object(pipeline.tmdb, "search_tv", return_value=[]),
+            patch.object(
+                pipeline.tmdb,
+                "search_movie",
+                return_value=[{"id": 77174, "title": "ParaNorman", "release_date": "2012-08-17", "runtime": 92}],
+            ),
+            patch.object(pipeline.sub_mgr, "extract_track_to_srt", side_effect=_abort_in_step2),
+            patch.object(pipeline.asr, "transcribe_rip_to_srt", side_effect=_track_asr),
+        ):
             res_step2 = pipeline.process_file(rip_path)
 
         self.assertIsNone(res_step2)
@@ -558,23 +596,27 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
             self.config.terminate_active_subprocesses()
             return []
 
-        with patch.object(pipeline2.prober, "is_file_locked", return_value=False), \
-             patch.object(pipeline2.prober, "probe", return_value=probe), \
-             patch.object(pipeline2.tmdb, "search_tv", return_value=[]), \
-             patch.object(
-                 pipeline2.tmdb,
-                 "search_movie",
-                 return_value=[{"id": 77174, "title": "ParaNorman", "release_date": "2012-08-17", "runtime": 92}],
-             ), \
-             patch.object(pipeline2.sub_mgr, "extract_full_suite", side_effect=_abort_in_step4):
+        with (
+            patch.object(pipeline2.prober, "is_file_locked", return_value=False),
+            patch.object(pipeline2.prober, "probe", return_value=probe),
+            patch.object(pipeline2.tmdb, "search_tv", return_value=[]),
+            patch.object(
+                pipeline2.tmdb,
+                "search_movie",
+                return_value=[{"id": 77174, "title": "ParaNorman", "release_date": "2012-08-17", "runtime": 92}],
+            ),
+            patch.object(pipeline2.sub_mgr, "extract_full_suite", side_effect=_abort_in_step4),
+        ):
             res_step4 = pipeline2.process_file(rip_path)
 
         self.assertIsNone(res_step4)
         leftover_work_dirs = [d for d in self.config.staging_dir.rglob("*") if "[work-" in d.name]
-        self.assertEqual(leftover_work_dirs, [], f"Uncommitted [work-*] staging dir was not purged on abort: {leftover_work_dirs}")
+        self.assertEqual(
+            leftover_work_dirs, [], f"Uncommitted [work-*] staging dir was not purged on abort: {leftover_work_dirs}"
+        )
 
     def test_folder_typo_and_filename_stem_recovery_with_season_aware_tmdb(self):
-        """Verifies plural folder typos ('Tales From The Crypts') + clean filenames recover the real multi-season show."""
+        """Verifies plural folder typos ('Tales From The Crypts') recover the multi-season show."""
         from redroom.core.tmdb import TMDBClient, generate_query_variants
 
         pipeline = MediaPipeline(config=self.config)
@@ -601,12 +643,15 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         variants = generate_query_variants("Tales From The Crypts")
         self.assertIn("Tales From The Crypt", variants)
 
-        # Resilient season-aware TMDB search ranks 7-season Tales from the Crypt (2391) ahead of 1-season Mummies (117254)
+        # Resilient season-aware TMDB search ranks 7-season Tales from the Crypt (2391) ahead of 1-season Mummies
+        # (117254)
         tmdb = TMDBClient(config=self.config)
 
         def _fake_search_tv(q, first_air_date_year=None):
             if q.strip().lower().endswith("crypts"):
-                return [{"id": 117254, "name": "Mummies: Tales from the Egyptian Crypts", "first_air_date": "1996-06-23"}]
+                return [
+                    {"id": 117254, "name": "Mummies: Tales from the Egyptian Crypts", "first_air_date": "1996-06-23"}
+                ]
             return [
                 {"id": 2391, "name": "Tales from the Crypt", "first_air_date": "1989-06-10"},
                 {"id": 117254, "name": "Mummies: Tales from the Egyptian Crypts", "first_air_date": "1996-06-23"},
@@ -614,11 +659,16 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
 
         def _fake_get_season(show_id, s_num):
             if show_id == 2391 and s_num == 7:
-                return {"season_number": 7, "episodes": [{"id": 179294, "episode_number": 3, "name": "A Slight Case of Murder"}]}
+                return {
+                    "season_number": 7,
+                    "episodes": [{"id": 179294, "episode_number": 3, "name": "A Slight Case of Murder"}],
+                }
             return {"season_number": s_num, "episodes": []}
 
-        with patch.object(tmdb, "search_tv", side_effect=_fake_search_tv), \
-             patch.object(tmdb, "get_tv_season", side_effect=_fake_get_season):
+        with (
+            patch.object(tmdb, "search_tv", side_effect=_fake_search_tv),
+            patch.object(tmdb, "get_tv_season", side_effect=_fake_get_season),
+        ):
             ranked = tmdb.search_tv_resilient(cands, required_season=7)
             self.assertGreaterEqual(len(ranked), 1)
             self.assertEqual(ranked[0]["id"], 2391)
@@ -649,9 +699,30 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         self.assertEqual(pipeline.infer_disc_episode_index(s07_dir / "TALES FROM THE CRYPT SEASON 7 DISC 3-D2.mkv"), -1)
 
         candidates = [
-            {"id": 179292, "season_number": 7, "episode_number": 1, "name": "Fatal Caper", "runtime": 26, "overview": "An elderly lord stages a fake murder inheritance scheme in London."},
-            {"id": 179294, "season_number": 7, "episode_number": 3, "name": "A Slight Case of Murder", "runtime": 26, "overview": "A mystery novelist suspects her jealous husband and neighbor's son."},
-            {"id": 179297, "season_number": 7, "episode_number": 6, "name": "Cold War", "runtime": 26, "overview": "Two squabbling vampire lovers rob blood banks in London."},
+            {
+                "id": 179292,
+                "season_number": 7,
+                "episode_number": 1,
+                "name": "Fatal Caper",
+                "runtime": 26,
+                "overview": "An elderly lord stages a fake murder inheritance scheme in London.",
+            },
+            {
+                "id": 179294,
+                "season_number": 7,
+                "episode_number": 3,
+                "name": "A Slight Case of Murder",
+                "runtime": 26,
+                "overview": "A mystery novelist suspects her jealous husband and neighbor's son.",
+            },
+            {
+                "id": 179297,
+                "season_number": 7,
+                "episode_number": 6,
+                "name": "Cold War",
+                "runtime": 26,
+                "overview": "Two squabbling vampire lovers rob blood banks in London.",
+            },
         ]
 
         # DISC 1-C3 with verbatim title card in opening -> >= 98% verified
@@ -699,7 +770,9 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         self.assertTrue(d2c1_res.is_verified)
 
     def test_poisoned_staging_downgrade_and_self_healing_consult_ai(self):
-        """Verifies poisoned S07E00 items downgrade on load, Antigravity rejects Play-All/empty briefs, and Consult AI self-heals."""
+        """Verifies poisoned S07E00 items downgrade on load, Antigravity rejects Play-All/empty briefs, and Consult AI
+        self-heals.
+        """
         from redroom.core.antigravity_bridge import AntigravityBridge
 
         self.config.confidence_threshold = 0.98
@@ -707,28 +780,57 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         bridge = AntigravityBridge(config=self.config)
         bridge.antigravity_bin = None
 
-        # 1. AntigravityBridge rejects empty candidates, 132m Play-All compilations, and zero-evidence multi-candidate ties
+        # 1. AntigravityBridge rejects empty candidates, 132m Play-All compilations, and zero-evidence
+        # multi-candidate ties
         empty_res = bridge.consult({"task": "media_disambiguation", "candidates": []})
         self.assertEqual(empty_res["matched_id"], "Unknown")
         self.assertLess(empty_res["confidence"], 0.50)
 
         cands_s07 = [
-            {"id": "179292", "season_number": 7, "episode_number": 1, "title": "Fatal Caper", "expected_min": 26.0, "synopsis_sample": "elderly lord inheritance murder", "show_title": "Tales from the Crypt", "tmdb_id": 2391, "year": 1989},
-            {"id": "179294", "season_number": 7, "episode_number": 3, "title": "A Slight Case of Murder", "expected_min": 26.0, "synopsis_sample": "mystery novelist jealous husband", "show_title": "Tales from the Crypt", "tmdb_id": 2391, "year": 1989},
+            {
+                "id": "179292",
+                "season_number": 7,
+                "episode_number": 1,
+                "title": "Fatal Caper",
+                "expected_min": 26.0,
+                "synopsis_sample": "elderly lord inheritance murder",
+                "show_title": "Tales from the Crypt",
+                "tmdb_id": 2391,
+                "year": 1989,
+            },
+            {
+                "id": "179294",
+                "season_number": 7,
+                "episode_number": 3,
+                "title": "A Slight Case of Murder",
+                "expected_min": 26.0,
+                "synopsis_sample": "mystery novelist jealous husband",
+                "show_title": "Tales from the Crypt",
+                "tmdb_id": 2391,
+                "year": 1989,
+            },
         ]
-        playall_res = bridge.consult({
-            "task": "media_disambiguation",
-            "item": {"filename": "TALES FROM THE CRYPT SEASON 7 DISC 1-B1.mkv", "probed_runtime_min": 132.0, "dialogue_fragments": ["Fatal Caper"]},
-            "candidates": cands_s07,
-        })
+        playall_res = bridge.consult(
+            {
+                "task": "media_disambiguation",
+                "item": {
+                    "filename": "TALES FROM THE CRYPT SEASON 7 DISC 1-B1.mkv",
+                    "probed_runtime_min": 132.0,
+                    "dialogue_fragments": ["Fatal Caper"],
+                },
+                "candidates": cands_s07,
+            }
+        )
         self.assertEqual(playall_res["matched_id"], "Unknown")
         self.assertIn("Play-All", playall_res["reasoning"])
 
-        no_ev_res = bridge.consult({
-            "task": "media_disambiguation",
-            "item": {"filename": "mystery.mkv", "probed_runtime_min": 26.0, "dialogue_fragments": []},
-            "candidates": cands_s07,
-        })
+        no_ev_res = bridge.consult(
+            {
+                "task": "media_disambiguation",
+                "item": {"filename": "mystery.mkv", "probed_runtime_min": 26.0, "dialogue_fragments": []},
+                "candidates": cands_s07,
+            }
+        )
         self.assertEqual(no_ev_res["matched_id"], "Unknown")
 
         # 2. Poisoned .staged_meta.json (S07E00 @ 50% verified=True) is downgraded to is_verified=False on load
@@ -739,7 +841,13 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         c3_src.write_bytes(b"c3 video")
         b1_src.write_bytes(b"b1 playall")
 
-        poisoned_dir = self.config.staging_dir / "TV Shows" / "Mummies (1996)" / "Season 07" / "Mummies (1996) - S07E00 [work-aa11bb]"
+        poisoned_dir = (
+            self.config.staging_dir
+            / "TV Shows"
+            / "Mummies (1996)"
+            / "Season 07"
+            / "Mummies (1996) - S07E00 [work-aa11bb]"
+        )
         poisoned_dir.mkdir(parents=True, exist_ok=True)
         poisoned_mkv = poisoned_dir / "Mummies (1996) - S07E00 - DVD (Original) [work-aa11bb].mkv"
         poisoned_mkv.write_bytes(b"c3 staged")
@@ -774,26 +882,52 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
 
         # 3. refresh_candidates_for_item self-heals C3 -> S07E03 (>=98%) and flags B1 (132m) as unsplit compilation
         raw_tmdb_eps = [
-            {"id": 179292, "season_number": 7, "episode_number": 1, "name": "Fatal Caper", "runtime": 26, "overview": "elderly lord inheritance murder"},
-            {"id": 179293, "season_number": 7, "episode_number": 2, "name": "Last Respects", "runtime": 26, "overview": "monkey paw three sisters"},
-            {"id": 179294, "season_number": 7, "episode_number": 3, "name": "A Slight Case of Murder", "runtime": 26, "overview": "mystery novelist jealous husband"},
+            {
+                "id": 179292,
+                "season_number": 7,
+                "episode_number": 1,
+                "name": "Fatal Caper",
+                "runtime": 26,
+                "overview": "elderly lord inheritance murder",
+            },
+            {
+                "id": 179293,
+                "season_number": 7,
+                "episode_number": 2,
+                "name": "Last Respects",
+                "runtime": 26,
+                "overview": "monkey paw three sisters",
+            },
+            {
+                "id": 179294,
+                "season_number": 7,
+                "episode_number": 3,
+                "name": "A Slight Case of Murder",
+                "runtime": 26,
+                "overview": "mystery novelist jealous husband",
+            },
         ]
-        with patch.object(
-            pipeline.tmdb,
-            "search_tv_resilient",
-            return_value=[{"id": 2391, "name": "Tales from the Crypt", "first_air_date": "1989-06-10"}],
-        ), patch.object(
-            pipeline.tmdb,
-            "search_movie_resilient",
-            return_value=[],
-        ), patch.object(
-            pipeline.tmdb,
-            "get_tv_external_ids",
-            return_value={"tvdb_id": 70726},
-        ), patch.object(
-            pipeline.tmdb,
-            "get_tv_season",
-            return_value={"season_number": 7, "episodes": raw_tmdb_eps},
+        with (
+            patch.object(
+                pipeline.tmdb,
+                "search_tv_resilient",
+                return_value=[{"id": 2391, "name": "Tales from the Crypt", "first_air_date": "1989-06-10"}],
+            ),
+            patch.object(
+                pipeline.tmdb,
+                "search_movie_resilient",
+                return_value=[],
+            ),
+            patch.object(
+                pipeline.tmdb,
+                "get_tv_external_ids",
+                return_value={"tvdb_id": 70726},
+            ),
+            patch.object(
+                pipeline.tmdb,
+                "get_tv_season",
+                return_value={"season_number": 7, "episodes": raw_tmdb_eps},
+            ),
         ):
             healed = pipeline.refresh_candidates_for_item(loaded[0])
             self.assertFalse(healed["is_unsplit_compilation"])
@@ -817,7 +951,9 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
             self.assertEqual(b1_ref["estimated_episodes"], 5)
 
     def test_ai_escalation_mode_config_roundtrip_and_manual_gate(self):
-        """Verifies ai_escalation_mode persistence ('tiered'|'micro'|'manual') and 'manual' auto-escalation suppression."""
+        """Verifies ai_escalation_mode persistence ('tiered'|'micro'|'manual') and 'manual' auto-escalation
+        suppression.
+        """
         cfg_file = self.config.scratch_dir / "ai_mode_config.json"
         self.config.set_ai_escalation_mode("micro", persist=False)
         self.assertEqual(self.config.ai_escalation_mode, "micro")
@@ -847,18 +983,44 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
             subtitle_tracks=[],
         )
         raw_eps = [
-            {"id": 179292, "season_number": 1, "episode_number": 1, "name": "Ep One", "runtime": 26, "overview": "alpha"},
-            {"id": 179293, "season_number": 1, "episode_number": 2, "name": "Ep Two", "runtime": 26, "overview": "beta"},
+            {
+                "id": 179292,
+                "season_number": 1,
+                "episode_number": 1,
+                "name": "Ep One",
+                "runtime": 26,
+                "overview": "alpha",
+            },
+            {
+                "id": 179293,
+                "season_number": 1,
+                "episode_number": 2,
+                "name": "Ep Two",
+                "runtime": 26,
+                "overview": "beta",
+            },
         ]
         pipeline = MediaPipeline(config=self.config)
-        with patch.object(pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(pipeline.prober, "probe", return_value=probe), \
-             patch.object(pipeline.tmdb, "search_tv_resilient", return_value=[{"id": 2391, "name": "Tales from the Crypt", "first_air_date": "1989-06-10"}]), \
-             patch.object(pipeline.tmdb, "search_movie_resilient", return_value=[]), \
-             patch.object(pipeline.tmdb, "get_tv_details", return_value={"id": 2391, "name": "Tales from the Crypt", "number_of_seasons": 1}), \
-             patch.object(pipeline.tmdb, "get_tv_external_ids", return_value={"tvdb_id": 70726}), \
-             patch.object(pipeline.tmdb, "get_tv_season", return_value={"season_number": 1, "episodes": raw_eps}), \
-             patch.object(pipeline.antigravity, "consult", return_value={"matched_id": "Unknown", "confidence": 0.25}) as mock_consult:
+        with (
+            patch.object(pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(pipeline.prober, "probe", return_value=probe),
+            patch.object(
+                pipeline.tmdb,
+                "search_tv_resilient",
+                return_value=[{"id": 2391, "name": "Tales from the Crypt", "first_air_date": "1989-06-10"}],
+            ),
+            patch.object(pipeline.tmdb, "search_movie_resilient", return_value=[]),
+            patch.object(
+                pipeline.tmdb,
+                "get_tv_details",
+                return_value={"id": 2391, "name": "Tales from the Crypt", "number_of_seasons": 1},
+            ),
+            patch.object(pipeline.tmdb, "get_tv_external_ids", return_value={"tvdb_id": 70726}),
+            patch.object(pipeline.tmdb, "get_tv_season", return_value={"season_number": 1, "episodes": raw_eps}),
+            patch.object(
+                pipeline.antigravity, "consult", return_value={"matched_id": "Unknown", "confidence": 0.25}
+            ) as mock_consult,
+        ):
             staged = pipeline.process_file(rip)
             self.assertIsNotNone(staged)
             self.assertFalse(staged.match_result.is_verified)
@@ -883,7 +1045,9 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
                 mock_consult.assert_called_once()
 
     def test_tiered_ai_escalation_ladder_token_preservation_and_early_halt(self):
-        """Verifies Tier 1 -> Tier 2 -> Tier 3 token-preserving escalation halts immediately upon reaching target certainty."""
+        """Verifies Tier 1 -> Tier 2 -> Tier 3 token-preserving escalation halts immediately upon reaching target
+        certainty.
+        """
         from redroom.core.antigravity_bridge import AntigravityBridge
 
         self.config.confidence_threshold = 0.98
@@ -893,12 +1057,30 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         bridge.antigravity_bin = None
 
         cands = [
-            {"id": "179292", "tmdb_id": 2391, "season_number": 7, "episode_number": 1, "title": "Fatal Caper", "expected_min": 26.0},
-            {"id": "179293", "tmdb_id": 2391, "season_number": 7, "episode_number": 2, "title": "Last Respects", "expected_min": 26.0},
+            {
+                "id": "179292",
+                "tmdb_id": 2391,
+                "season_number": 7,
+                "episode_number": 1,
+                "title": "Fatal Caper",
+                "expected_min": 26.0,
+            },
+            {
+                "id": "179293",
+                "tmdb_id": 2391,
+                "season_number": 7,
+                "episode_number": 2,
+                "title": "Last Respects",
+                "expected_min": 26.0,
+            },
         ]
         brief = {
             "task": "media_disambiguation",
-            "item": {"filename": "TALES_DISC1_C2.mkv", "probed_runtime_min": 26.0, "dialogue_fragments": ["hello crypt"]},
+            "item": {
+                "filename": "TALES_DISC1_C2.mkv",
+                "probed_runtime_min": 26.0,
+                "dialogue_fragments": ["hello crypt"],
+            },
             "candidates": cands,
         }
 
@@ -937,7 +1119,12 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
             tier_calls.append(tier)
             if tier == 1:
                 return {"matched_id": "179293", "confidence": 0.76, "reasoning": "Need full SRT", "tokens_used": 380}
-            return {"matched_id": "179293", "confidence": 0.99, "reasoning": "Verified in full SRT credits", "tokens_used": 2400}
+            return {
+                "matched_id": "179293",
+                "confidence": 0.99,
+                "reasoning": "Verified in full SRT credits",
+                "tokens_used": 2400,
+            }
 
         with patch.object(bridge, "_consult_via_sdk_tier", side_effect=_t2_hit):
             res_t2 = bridge.consult(brief, escalation_mode="tiered", target_confidence=0.98)
@@ -952,10 +1139,25 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         def _t3_hit(_brief, _key, tier=1, **_kw):
             tier_calls.append(tier)
             if tier == 1:
-                return {"matched_id": "Unknown", "confidence": 0.35, "reasoning": "Truncated snippet", "tokens_used": 400}
+                return {
+                    "matched_id": "Unknown",
+                    "confidence": 0.35,
+                    "reasoning": "Truncated snippet",
+                    "tokens_used": 400,
+                }
             if tier == 2:
-                return {"matched_id": "179293", "confidence": 0.83, "reasoning": "Probable match, checking web script", "tokens_used": 2600}
-            return {"matched_id": "179293", "confidence": 0.99, "reasoning": "Confirmed quote via web episode script", "tokens_used": 5100}
+                return {
+                    "matched_id": "179293",
+                    "confidence": 0.83,
+                    "reasoning": "Probable match, checking web script",
+                    "tokens_used": 2600,
+                }
+            return {
+                "matched_id": "179293",
+                "confidence": 0.99,
+                "reasoning": "Confirmed quote via web episode script",
+                "tokens_used": 5100,
+            }
 
         with patch.object(bridge, "_consult_via_sdk_tier", side_effect=_t3_hit):
             res_t3 = bridge.consult(brief, escalation_mode="tiered", target_confidence=0.98)
@@ -990,7 +1192,9 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         for idx in range(1, 21):
             line_txt = "Generic spooky laughter in the hallway."
             if idx == 19:
-                line_txt = 'Tonight\'s special bonus tale is titled "The Cryptkeeper\'s Holiday Haunt" starring Sir Arthur!'
+                line_txt = (
+                    "Tonight's special bonus tale is titled \"The Cryptkeeper's Holiday Haunt\" starring Sir Arthur!"
+                )
             srt_blocks.append(f"{idx}\n00:{idx:02d}:00,000 --> 00:{idx:02d}:04,000\n{line_txt}\n")
         srt_path.write_text("\n".join(srt_blocks), encoding="utf-8")
 
@@ -999,10 +1203,24 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         self.assertEqual(len(srt_entries), 20)
 
         mock_tmdb = MagicMock()
-        mock_tmdb.search_tv_resilient.return_value = [{"id": 2391, "name": "Tales from the Crypt", "first_air_date": "1989-06-10"}]
-        mock_tmdb.search_movie_resilient.return_value = [{"id": 9901, "title": "Demon Knight", "release_date": "1995-01-13", "runtime": 92}]
-        mock_tmdb.get_movie_details.return_value = {"id": 9901, "title": "Demon Knight", "release_date": "1995-01-13", "runtime": 92, "overview": "Cryptkeeper movie"}
-        mock_tmdb.get_tv_details.return_value = {"id": 2391, "name": "Tales from the Crypt", "first_air_date": "1989-06-10"}
+        mock_tmdb.search_tv_resilient.return_value = [
+            {"id": 2391, "name": "Tales from the Crypt", "first_air_date": "1989-06-10"}
+        ]
+        mock_tmdb.search_movie_resilient.return_value = [
+            {"id": 9901, "title": "Demon Knight", "release_date": "1995-01-13", "runtime": 92}
+        ]
+        mock_tmdb.get_movie_details.return_value = {
+            "id": 9901,
+            "title": "Demon Knight",
+            "release_date": "1995-01-13",
+            "runtime": 92,
+            "overview": "Cryptkeeper movie",
+        }
+        mock_tmdb.get_tv_details.return_value = {
+            "id": 2391,
+            "name": "Tales from the Crypt",
+            "first_air_date": "1989-06-10",
+        }
         mock_tmdb.get_tv_external_ids.return_value = {"tvdb_id": 70726}
 
         def _get_season(tid, s_num):
@@ -1055,10 +1273,33 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
         self.assertIn("999001", pool)
         self.assertIn("S00E01", pool)
 
-        # 2. Verify end-to-end Tier 2 offline full-SRT + Season 0 Specials escalation when Tier 1 only had Season 7 candidates
+        # 2. Verify end-to-end Tier 2 offline full-SRT + Season 0 Specials escalation when Tier 1 only had Season 7
+        # candidates
         initial_s7_cands = [
-            {"id": "179292", "tmdb_id": 2391, "tvdb_id": 70726, "show_title": "Tales from the Crypt", "year": 1989, "season_number": 7, "episode_number": 1, "title": "Fatal Caper", "expected_min": 26.0, "synopsis_sample": "elderly lord"},
-            {"id": "179293", "tmdb_id": 2391, "tvdb_id": 70726, "show_title": "Tales from the Crypt", "year": 1989, "season_number": 7, "episode_number": 2, "title": "Last Respects", "expected_min": 26.0, "synopsis_sample": "monkey paw"},
+            {
+                "id": "179292",
+                "tmdb_id": 2391,
+                "tvdb_id": 70726,
+                "show_title": "Tales from the Crypt",
+                "year": 1989,
+                "season_number": 7,
+                "episode_number": 1,
+                "title": "Fatal Caper",
+                "expected_min": 26.0,
+                "synopsis_sample": "elderly lord",
+            },
+            {
+                "id": "179293",
+                "tmdb_id": 2391,
+                "tvdb_id": 70726,
+                "show_title": "Tales from the Crypt",
+                "year": 1989,
+                "season_number": 7,
+                "episode_number": 2,
+                "title": "Last Respects",
+                "expected_min": 26.0,
+                "synopsis_sample": "monkey paw",
+            },
         ]
         brief = {
             "task": "media_disambiguation",
@@ -1130,14 +1371,37 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
             (p_dir / ".staged_meta.json").write_text(json.dumps(it.to_dict(), indent=2), encoding="utf-8")
             return it
 
-        item_c3 = _make_poisoned_staged(c3_src, "877c56", 26.07, 'Tonight\'s nasty nugget I call, "A Slight Case Of Murder."')
+        item_c3 = _make_poisoned_staged(
+            c3_src, "877c56", 26.07, 'Tonight\'s nasty nugget I call, "A Slight Case Of Murder."'
+        )
         item_b1 = _make_poisoned_staged(b1_src, "0dbb85", 131.95, 'Tonight I prefer, "Fatal Caper."')
         item_c5 = _make_poisoned_staged(c5_src, "ee55ff", 26.10, "Ambiguous cold open without title card.")
 
         raw_tmdb_eps = [
-            {"id": 179292, "season_number": 7, "episode_number": 1, "name": "Fatal Caper", "runtime": 26, "overview": "elderly lord"},
-            {"id": 179294, "season_number": 7, "episode_number": 3, "name": "A Slight Case of Murder", "runtime": 26, "overview": "mystery novelist"},
-            {"id": 179296, "season_number": 7, "episode_number": 5, "name": "Horror in the Night", "runtime": 26, "overview": "jewel thief hotel"},
+            {
+                "id": 179292,
+                "season_number": 7,
+                "episode_number": 1,
+                "name": "Fatal Caper",
+                "runtime": 26,
+                "overview": "elderly lord",
+            },
+            {
+                "id": 179294,
+                "season_number": 7,
+                "episode_number": 3,
+                "name": "A Slight Case of Murder",
+                "runtime": 26,
+                "overview": "mystery novelist",
+            },
+            {
+                "id": 179296,
+                "season_number": 7,
+                "episode_number": 5,
+                "name": "Horror in the Night",
+                "runtime": 26,
+                "overview": "jewel thief hotel",
+            },
         ]
 
         with patch("redroom.ui.gui.ensure_windows_shortcuts"):
@@ -1150,24 +1414,30 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
                 item_b1 = by_src[b1_src.name]
                 item_c5 = by_src[c5_src.name]
 
-                with patch.object(
-                    app.pipeline.tmdb,
-                    "search_tv_resilient",
-                    return_value=[{"id": 2391, "name": "Tales from the Crypt", "first_air_date": "1989-06-10"}],
-                ), patch.object(
-                    app.pipeline.tmdb,
-                    "search_movie_resilient",
-                    return_value=[],
-                ), patch.object(
-                    app.pipeline.tmdb,
-                    "get_tv_external_ids",
-                    return_value={"tvdb_id": 70726},
-                ), patch.object(
-                    app.pipeline.tmdb,
-                    "get_tv_season",
-                    return_value={"season_number": 7, "episodes": raw_tmdb_eps},
+                with (
+                    patch.object(
+                        app.pipeline.tmdb,
+                        "search_tv_resilient",
+                        return_value=[{"id": 2391, "name": "Tales from the Crypt", "first_air_date": "1989-06-10"}],
+                    ),
+                    patch.object(
+                        app.pipeline.tmdb,
+                        "search_movie_resilient",
+                        return_value=[],
+                    ),
+                    patch.object(
+                        app.pipeline.tmdb,
+                        "get_tv_external_ids",
+                        return_value={"tvdb_id": 70726},
+                    ),
+                    patch.object(
+                        app.pipeline.tmdb,
+                        "get_tv_season",
+                        return_value={"season_number": 7, "episodes": raw_tmdb_eps},
+                    ),
                 ):
-                    # Branch 1: Self-Healed Episode (C3 -> S07E03 Verified + old Mummies parent folder pruned when empty)
+                    # Branch 1: Self-Healed Episode (C3 -> S07E03 Verified + old Mummies parent folder pruned when
+                    # empty)
                     t1 = app._consult_item(item_c3)
                     t1.join(timeout=5.0)
                     app.update_idletasks()
@@ -1188,7 +1458,9 @@ class TestV100RC1ReleaseSuite(unittest.TestCase):
                     # Branch 3: Full Tiered Antigravity Consultation with live _consult_progress callback
                     def _fake_tiered_consult(brief, progress_callback=None, current_pct=60.0, **_kw):
                         if progress_callback:
-                            progress_callback("[Step 3/5 • AI Tier 2/3 (Deep Local + TMDB)] Inspecting full SRT...", 63.0)
+                            progress_callback(
+                                "[Step 3/5 • AI Tier 2/3 (Deep Local + TMDB)] Inspecting full SRT...", 63.0
+                            )
                         return {
                             "matched_id": "179296",
                             "tmdb_id": 2391,

@@ -1,4 +1,5 @@
 """Unit tests for the progressive multi-window dialogue-to-synopsis matcher."""
+
 import unittest
 from pathlib import Path
 
@@ -30,7 +31,7 @@ class TestMatcher(unittest.TestCase):
             filename="Doctor Who - DVD-B3.mkv",
             size_bytes=1000000,
             duration_seconds=2700.0,  # 45 min
-            disc_tag="B3"
+            disc_tag="B3",
         )
 
         candidates = [
@@ -38,20 +39,29 @@ class TestMatcher(unittest.TestCase):
                 "episode_number": 1,
                 "name": "Rose",
                 "runtime": 45.0,
-                "overview": "Rose Tyler meets a mysterious traveller known as the Doctor as London is invaded by living mannequins."
+                "overview": (
+                    "Rose Tyler meets a mysterious traveller known as the Doctor as London is invaded by living "
+                    "mannequins."
+                ),
             },
             {
                 "episode_number": 2,
                 "name": "The End of the World",
                 "runtime": 45.0,
-                "overview": "The Doctor takes Rose on her first voyage through time to the year 5 billion to witness Platform One."
+                "overview": (
+                    "The Doctor takes Rose on her first voyage through time to the year 5 billion to witness "
+                    "Platform One."
+                ),
             },
             {
                 "episode_number": 3,
                 "name": "The Unquiet Dead",
                 "runtime": 45.0,
-                "overview": "The Doctor and Rose travel to Cardiff on Christmas Eve 1869, teaming up with Charles Dickens against the ghostly Gelth."
-            }
+                "overview": (
+                    "The Doctor and Rose travel to Cardiff on Christmas Eve 1869, teaming up with Charles "
+                    "Dickens against the ghostly Gelth."
+                ),
+            },
         ]
 
         # Samples partitioned into opening, middle, climax
@@ -59,7 +69,10 @@ class TestMatcher(unittest.TestCase):
             "opening": "Welcome to Cardiff on Christmas Eve, Mr. Dickens.",
             "middle": "The Gelth are entering through the rift into the gas lamps.",
             "climax": "We must close the rift before the gaseous creatures take over London and Earth.",
-            "all": "Welcome to Cardiff on Christmas Eve, Mr. Dickens. The Gelth are entering through the rift into the gas lamps. We must close the rift."
+            "all": (
+                "Welcome to Cardiff on Christmas Eve, Mr. Dickens. The Gelth are entering through the rift into "
+                "the gas lamps. We must close the rift."
+            ),
         }
 
         result = self.matcher.match_episode(
@@ -69,7 +82,7 @@ class TestMatcher(unittest.TestCase):
             year=2005,
             season_num=1,
             candidates=candidates,
-            file_index=3
+            file_index=3,
         )
 
         self.assertTrue(result.matched)

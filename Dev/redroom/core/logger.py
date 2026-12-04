@@ -2,7 +2,8 @@
 # @purpose: Thread-safe rotating and daily file logger backed by Foundation SDK RollingLogSink & CrashDumper
 # @depends-on: collections, json, logging, re, sys, threading, traceback, datetime, pathlib, foundation_core
 # @exports: RedroomLogger, sanitize_crash_text
-"""Thread-safe persistent rotating and daily file logger with Zero-PII crash bundle telemetry for Redroom."""
+"""Thread-safe rotating and daily file logger with Zero-PII crash bundle telemetry."""
+
 import json
 import logging
 import re
@@ -13,7 +14,7 @@ from collections import deque
 from datetime import date, datetime, timedelta
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from foundation_core.crash_dumper import CrashDumper
 from foundation_core.logging import RollingLogSink
@@ -35,7 +36,7 @@ def sanitize_crash_text(text: str) -> str:
 class _MillisecondFormatter(logging.Formatter):
     """Formats log records with YYYY-MM-DD HH:MM:SS.mmm [LEVEL] message."""
 
-    def formatTime(self, record: logging.LogRecord, datefmt: Optional[str] = None) -> str:
+    def formatTime(self, record: logging.LogRecord, datefmt: str | None = None) -> str:
         dt = datetime.fromtimestamp(record.created)
         return dt.strftime("%Y-%m-%d %H:%M:%S.") + f"{int(record.msecs):03d}"
 
@@ -44,7 +45,7 @@ class RedroomLogger:
     """Manages rotating master log (logs/redroom.log), daily log (logs/redroom_YYYY-MM-DD.log),
     50-line in-memory ring buffer, and Zero-PII crash bundle dumps (`logs/crashes/`)."""
 
-    def __init__(self, log_dir: Path, retention_days: int = 30, fallback_dir: Optional[Path] = None):
+    def __init__(self, log_dir: Path, retention_days: int = 30, fallback_dir: Path | None = None):
         self._lock = threading.Lock()
         self.log_dir = Path(log_dir)
         self.retention_days = max(1, int(retention_days))
@@ -56,8 +57,8 @@ class RedroomLogger:
         self._initialized = False
         self._ring_buffer: deque[str] = deque(maxlen=50)
         self._hooks_installed = False
-        self._foundation_sink: Optional[RollingLogSink] = None
-        self._foundation_crash_dumper: Optional[CrashDumper] = None
+        self._foundation_sink: RollingLogSink | None = None
+        self._foundation_crash_dumper: CrashDumper | None = None
         self._setup_handlers()
 
     def _setup_handlers(self):
@@ -154,7 +155,7 @@ class RedroomLogger:
             self._logger.removeHandler(h)
         self._initialized = False
 
-    def reconfigure(self, new_log_dir: Path, retention_days: Optional[int] = None):
+    def reconfigure(self, new_log_dir: Path, retention_days: int | None = None):
         """Switches the active log directory and re-opens file handlers cleanly."""
         self.log_dir = Path(new_log_dir)
         if retention_days is not None:
@@ -166,13 +167,15 @@ class RedroomLogger:
         with self._lock:
             self._prune_old_daily_logs_unlocked(self.log_dir)
 
-    def get_recent_lines(self) -> List[str]:
+    def get_recent_lines(self) -> list[str]:
         """Returns a copy of the 50-line in-memory ring buffer."""
         with self._lock:
             return list(self._ring_buffer)
 
     def write(self, msg: str, level: str = "INFO"):
-        """Writes a message (splitting multi-line messages) to redroom.log, today's daily log, and the 50-line ring buffer."""
+        """Writes a message (splitting multi-line messages) to redroom.log, today's daily log, and the 50-line ring
+        buffer.
+        """
         if not msg:
             return
         today_str = date.today().isoformat()
@@ -201,8 +204,8 @@ class RedroomLogger:
         exc_type: Any,
         exc_val: Any,
         exc_tb: Any,
-        extra_context: Optional[Dict[str, Any]] = None,
-    ) -> Optional[Path]:
+        extra_context: dict[str, Any] | None = None,
+    ) -> Path | None:
         """Writes a sanitized Zero-PII JSON crash bundle (`logs/crashes/crash_YYYYMMDD_HHMMSS_v<Version>.json`)."""
         try:
             from redroom import __version__ as app_version
@@ -223,7 +226,7 @@ class RedroomLogger:
         sanitized_tb = [sanitize_crash_text(line.rstrip("\r\n")) for line in tb_lines]
         recent_lines = [sanitize_crash_text(line) for line in self.get_recent_lines()]
 
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "application": "Redroom",
             "version": app_version,
             "timestamp": now_utc.isoformat(),
@@ -232,10 +235,7 @@ class RedroomLogger:
             "exception_message": sanitize_crash_text(str(exc_val or "")),
             "traceback": sanitized_tb,
             "recent_logs": recent_lines,
-            "context": {
-                str(k): sanitize_crash_text(str(v))
-                for k, v in (extra_context or {}).items()
-            },
+            "context": {str(k): sanitize_crash_text(str(v)) for k, v in (extra_context or {}).items()},
         }
         try:
             crash_file.write_text(json.dumps(payload, indent=2), encoding="utf-8")

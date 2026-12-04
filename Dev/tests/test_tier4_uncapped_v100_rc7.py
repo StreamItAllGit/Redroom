@@ -1,16 +1,26 @@
 """Comprehensive end-to-end test suite for Redroom v1.0.0-rc.7:
-- Version stamp (`1.0.0-rc.7`) & optional `enable_tier4_auto` configuration / env persistence (OFF by default to conserve tokens)
-- 12-tool strictly non-destructive Tier 4 forensic arsenal (`generate_visual_contact_sheet` via real `ffmpeg` tile filter + `agy.types.Image`,
-  `inspect_makemkv_and_disc_forensics` via real `ffprobe` on MakeMKV `.mpls`/`SOURCE_ID` tags, `ocr_embedded_subtitle_stream` via real `ffmpeg`
-  demux of embedded subtitle stream, multi-audio-track `transcribe_audio_window(..., audio_track_index=1)` for Director Commentary tracks,
+- Version stamp (`1.0.0-rc.7`) & optional `enable_tier4_auto` configuration / env persistence (OFF by default to
+conserve tokens)
+- 12-tool strictly non-destructive Tier 4 forensic arsenal (`generate_visual_contact_sheet` via real `ffmpeg` tile
+filter + `agy.types.Image`,
+  `inspect_makemkv_and_disc_forensics` via real `ffprobe` on MakeMKV `.mpls`/`SOURCE_ID` tags,
+  `ocr_embedded_subtitle_stream` via real `ffmpeg`
+  demux of embedded subtitle stream, multi-audio-track `transcribe_audio_window(..., audio_track_index=1)` for
+  Director Commentary tracks,
   and live `tool_telemetry` tracking with zero mutation of source MKVs)
-- Uncapped Tier 4 SDK session architecture (`budget_config is None`, `CompactionConfig(token_threshold=80_000)`, `timeout_sec=None`,
-  `invoke_subagent` + `search_directory` allowed while `create_file`/`edit_file`/`run_command` remain denied) and persistent multi-turn
-  target-seeking `while True` loop that challenges the agent across multiple turns until certainty meets or exceeds `target_confidence`
+- Uncapped Tier 4 SDK session architecture (`budget_config is None`, `CompactionConfig(token_threshold=80_000)`,
+`timeout_sec=None`,
+  `invoke_subagent` + `search_directory` allowed while `create_file`/`edit_file`/`run_command` remain denied) and
+  persistent multi-turn
+  target-seeking `while True` loop that challenges the agent across multiple turns until certainty meets or exceeds
+  `target_confidence`
 - Sub-second user cancellation (`_run_coro_sync(..., timeout_sec=None, abort_check=...)` + `cancel_scan()`)
-- Optional `enable_tier4_auto` toggle vs. 1-click manual `POST /api/v1/items/{id}/consult` (`tier4_unleashed=true`, fast-skipping to `min_tier=4`
-  when Tier 3 already ran) and `POST /api/v1/ai/solve-folder` (`tier4_unleashed=true`, skipping already-verified items so zero tokens are wasted).
+- Optional `enable_tier4_auto` toggle vs. 1-click manual `POST /api/v1/items/{id}/consult` (`tier4_unleashed=true`,
+fast-skipping to `min_tier=4`
+  when Tier 3 already ran) and `POST /api/v1/ai/solve-folder` (`tier4_unleashed=true`, skipping already-verified
+  items so zero tokens are wasted).
 """
+
 import asyncio
 import hashlib
 import json
@@ -36,8 +46,12 @@ from redroom.web.orchestrator import RedroomWebOrchestrator
 from redroom.web.server import create_web_app
 
 
-def _synthesize_multistream_forensic_mkv(cfg: RedroomConfig, out_path: Path, srt_path: Path, duration_sec: float = 3.6) -> None:
-    """Uses real ffmpeg to synthesize an MKV with 2 audio tracks (main + commentary), 1 embedded SRT stream, and MakeMKV SOURCE_ID tags."""
+def _synthesize_multistream_forensic_mkv(
+    cfg: RedroomConfig, out_path: Path, srt_path: Path, duration_sec: float = 3.6
+) -> None:
+    """Uses real ffmpeg to synthesize an MKV with 2 audio tracks (main + commentary), 1 embedded SRT stream, and
+    MakeMKV SOURCE_ID tags.
+    """
     out_path.parent.mkdir(parents=True, exist_ok=True)
     srt_path.write_text(
         "1\n00:00:00,200 --> 00:00:01,800\n[Director Commentary] Production Code #7F09 — The Soup Nazi!\n\n"
@@ -218,7 +232,9 @@ class TestTier4UncappedV100RC7(unittest.TestCase):
     # 1. Version Stamp & Optional Auto Tier 4 Config / Env Persistence
     # ------------------------------------------------------------------
     def test_version_and_tier4_config_persistence_and_env(self):
-        expected_ver = json.loads((Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig"))["version"]
+        expected_ver = json.loads(
+            (Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig")
+        )["version"]
         self.assertEqual(redroom.__version__, expected_ver)
         self.assertFalse(self.cfg.enable_tier4_auto)
 
@@ -379,7 +395,7 @@ class TestTier4UncappedV100RC7(unittest.TestCase):
             self.skipTest("google-antigravity SDK not installed in current Python environment")
 
         synthetic_token = f"unit-fixture-{id(self)}"
-        setattr(self.cfg, "gemini_api_key", synthetic_token)
+        self.cfg.gemini_api_key = synthetic_token
         self.cfg.confidence_threshold = 0.92
         bridge = AntigravityBridge(self.cfg)
 
@@ -484,7 +500,10 @@ class TestTier4UncappedV100RC7(unittest.TestCase):
                     payload = {
                         "matched_id": "S07E06",
                         "confidence": 0.97,
-                        "reasoning": "Embedded commentary subtitle track explicitly states Production Code #7F09 — The Soup Nazi.",
+                        "reasoning": (
+                            "Embedded commentary subtitle track explicitly states Production Code #7F09 — The "
+                            "Soup Nazi."
+                        ),
                         "resolution_type": "single",
                         "is_movie": False,
                         "show_title": "Seinfeld",
@@ -512,7 +531,8 @@ class TestTier4UncappedV100RC7(unittest.TestCase):
                 max_tier_override=4,
             )
 
-        # 1. Verify Tier 4 SDK config is genuinely UNCAPPED + 80k auto-compaction + subagents + strict non-destructive policy
+        # 1. Verify Tier 4 SDK config is genuinely UNCAPPED + 80k auto-compaction + subagents + strict
+        # non-destructive policy
         agent_cfg = captured_init["config"]
         self.assertIsNone(agent_cfg.budget_config)
         self.assertIsNotNone(agent_cfg.compaction_config)
@@ -521,8 +541,7 @@ class TestTier4UncappedV100RC7(unittest.TestCase):
         self.assertGreaterEqual(agent_cfg.capabilities.max_subagent_depth, 3)
 
         enabled_builtin_vals = {
-            (t.value if hasattr(t, "value") else str(t))
-            for t in (agent_cfg.capabilities.enabled_tools or [])
+            (t.value if hasattr(t, "value") else str(t)) for t in (agent_cfg.capabilities.enabled_tools or [])
         }
         self.assertIn("search_web", enabled_builtin_vals)
         self.assertIn("read_url_content", enabled_builtin_vals)
@@ -630,7 +649,9 @@ class TestTier4UncappedV100RC7(unittest.TestCase):
             st_resp = client.get("/api/v1/state")
             self.assertEqual(st_resp.status_code, 200)
             st_data = st_resp.json()
-            expected_ver = json.loads((Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig"))["version"]
+            expected_ver = json.loads(
+                (Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig")
+            )["version"]
             self.assertEqual(st_data["version"], expected_ver)
             self.assertFalse(st_data["config"]["enable_tier4_auto"])
 
@@ -652,9 +673,7 @@ class TestTier4UncappedV100RC7(unittest.TestCase):
 
             # C. Manual Per-Item Tier 4 Consultation works even when Auto Tier 4 is OFF,
             #    and fast-skips directly to `min_tier=4` because Tier 3 already ran on Item B!
-            b_entry_id = next(
-                it["id"] for it in st_data["queue"]["items"] if it["source_name"] == "DISC2_T06.mkv"
-            )
+            b_entry_id = next(it["id"] for it in st_data["queue"]["items"] if it["source_name"] == "DISC2_T06.mkv")
             consult_calls: list[dict] = []
 
             def _mock_consult(brief, **kwargs):
@@ -675,8 +694,9 @@ class TestTier4UncappedV100RC7(unittest.TestCase):
                     "tmdb_id": 1400,
                 }
 
-            with patch.object(orch.pipeline, "refresh_candidates_for_item", return_value={}), patch.object(
-                orch.antigravity, "consult", side_effect=_mock_consult
+            with (
+                patch.object(orch.pipeline, "refresh_candidates_for_item", return_value={}),
+                patch.object(orch.antigravity, "consult", side_effect=_mock_consult),
             ):
                 m_resp = client.post(
                     f"/api/v1/items/{b_entry_id}/consult",

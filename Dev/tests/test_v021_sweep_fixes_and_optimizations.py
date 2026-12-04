@@ -1,4 +1,5 @@
 """Regression and optimization verification tests for Redroom v0.2.1."""
+
 from __future__ import annotations
 
 import json
@@ -37,6 +38,7 @@ class TestV021SweepFixesAndOptimizations(unittest.TestCase):
                 log_dir=root / "logs",
             )
             try:
+
                 def _fake_probe(_self, path: Path) -> MediaProbeResult:
                     return MediaProbeResult(path=path, filename=path.name, size_bytes=36, duration_seconds=12.0)
 

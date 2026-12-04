@@ -1,4 +1,5 @@
 """Comprehensive unit tests for Redroom v1.6.0 In-Depth Code Audit Remediations (AUD-01 through AUD-12)."""
+
 import json
 import shutil
 import tempfile
@@ -30,7 +31,7 @@ class TestAuditV160(unittest.TestCase):
             staging_dir=self.staging_dir,
             processed_dir=self.processed_dir,
             scratch_dir=self.scratch_dir,
-            log_dir=self.temp_dir / "logs"
+            log_dir=self.temp_dir / "logs",
         )
         self.pipeline = MediaPipeline(self.config)
 
@@ -43,8 +44,12 @@ class TestAuditV160(unittest.TestCase):
         raw_rip = self.source_dir / "Show_Compilation.mkv"
         raw_rip.write_text("raw compilation data", encoding="utf-8")
 
-        ep1_dir = self.staging_dir / "TV Shows" / "Adventure (2020)" / "Season 01" / "Adventure (2020) - S01E01 [work-aaa111]"
-        ep2_dir = self.staging_dir / "TV Shows" / "Adventure (2020)" / "Season 01" / "Adventure (2020) - S01E02 [work-aaa111]"
+        ep1_dir = (
+            self.staging_dir / "TV Shows" / "Adventure (2020)" / "Season 01" / "Adventure (2020) - S01E01 [work-aaa111]"
+        )
+        ep2_dir = (
+            self.staging_dir / "TV Shows" / "Adventure (2020)" / "Season 01" / "Adventure (2020) - S01E02 [work-aaa111]"
+        )
         ep1_dir.mkdir(parents=True, exist_ok=True)
         ep2_dir.mkdir(parents=True, exist_ok=True)
 
@@ -60,35 +65,56 @@ class TestAuditV160(unittest.TestCase):
             staged_dir=ep1_dir,
             staged_mkv=ep1_mkv,
             match_result=MatchResult(
-                matched=True, confidence=0.96, is_verified=True,
-                title="Adventure", year=2020, is_movie=False,
-                season_num=1, episode_num=1, episode_title="Part 1"
+                matched=True,
+                confidence=0.96,
+                is_verified=True,
+                title="Adventure",
+                year=2020,
+                is_movie=False,
+                season_num=1,
+                episode_num=1,
+                episode_title="Part 1",
             ),
             is_dual_staged=False,  # Pure TV compilation (NOT dual-staged to Movies!)
             secondary_staged_dirs=[ep2_dir],
-            working_uid="aaa111"
+            working_uid="aaa111",
         )
 
         self.pipeline.promote_staged_item(item, dest_processed_root=self.processed_dir)
 
-        final_ep1 = self.processed_dir / "TV Shows" / "Adventure (2020)" / "Season 01" / "Adventure (2020) - S01E01" / "Adventure (2020) - S01E01 - Part 1 - DVD (Original) {edition-DVD}.mkv"
-        final_ep2 = self.processed_dir / "TV Shows" / "Adventure (2020)" / "Season 01" / "Adventure (2020) - S01E02" / "Adventure (2020) - S01E02 - Part 2 - DVD (Original) {edition-DVD}.mkv"
+        final_ep1 = (
+            self.processed_dir
+            / "TV Shows"
+            / "Adventure (2020)"
+            / "Season 01"
+            / "Adventure (2020) - S01E01"
+            / "Adventure (2020) - S01E01 - Part 1 - DVD (Original) {edition-DVD}.mkv"
+        )
+        final_ep2 = (
+            self.processed_dir
+            / "TV Shows"
+            / "Adventure (2020)"
+            / "Season 01"
+            / "Adventure (2020) - S01E02"
+            / "Adventure (2020) - S01E02 - Part 2 - DVD (Original) {edition-DVD}.mkv"
+        )
         self.assertTrue(final_ep1.exists(), "Episode 1 must be promoted to Processed")
-        self.assertTrue(final_ep2.exists(), "Episode 2 must ALSO be promoted to Processed even when is_dual_staged=False")
+        self.assertTrue(
+            final_ep2.exists(), "Episode 2 must ALSO be promoted to Processed even when is_dual_staged=False"
+        )
         self.assertFalse(raw_rip.exists(), "Raw source rip purged after both split episodes promoted")
 
-    # AUD-02 & AUD-05: Prober handles num_entries=0 without TypeError, exit code 1 warnings, and ffprobe chapter fallback
+    # AUD-02 & AUD-05: Prober handles num_entries=0 without TypeError, exit code 1 warnings, and ffprobe chapter
+    # fallback
     def test_prober_zero_chapters_and_ffprobe_chapter_fallback(self):
         prober = Prober(self.config)
         dummy_mkv = self.source_dir / "test_chapters.mkv"
         dummy_mkv.write_text("mkv bytes", encoding="utf-8")
 
         # Case 1: num_entries = 0 with mkvmerge exit code 1 warning -> must NOT throw TypeError
-        mkvmerge_json_zero = json.dumps({
-            "container": {"properties": {"duration": 1500000000000}},
-            "tracks": [],
-            "chapters": [{"num_entries": 0}]
-        })
+        mkvmerge_json_zero = json.dumps(
+            {"container": {"properties": {"duration": 1500000000000}}, "tracks": [], "chapters": [{"num_entries": 0}]}
+        )
         mock_res_zero = MagicMock(returncode=1, stdout=mkvmerge_json_zero, stderr="Warning: minor tag issue")
         with patch.object(self.config, "run_cmd", return_value=mock_res_zero):
             res = prober.probe(dummy_mkv)
@@ -96,17 +122,17 @@ class TestAuditV160(unittest.TestCase):
             self.assertAlmostEqual(res.duration_seconds, 1500.0)
 
         # Case 2: num_entries = 2 without entries -> falls back to ffprobe -show_chapters
-        mkvmerge_json_two = json.dumps({
-            "container": {"properties": {"duration": 3000000000000}},
-            "tracks": [],
-            "chapters": [{"num_entries": 2}]
-        })
-        ffprobe_json = json.dumps({
-            "chapters": [
-                {"id": 0, "start_time": "0.000000", "tags": {"title": "Episode 1"}},
-                {"id": 1, "start_time": "1500.500000", "tags": {"title": "Episode 2"}}
-            ]
-        })
+        mkvmerge_json_two = json.dumps(
+            {"container": {"properties": {"duration": 3000000000000}}, "tracks": [], "chapters": [{"num_entries": 2}]}
+        )
+        ffprobe_json = json.dumps(
+            {
+                "chapters": [
+                    {"id": 0, "start_time": "0.000000", "tags": {"title": "Episode 1"}},
+                    {"id": 1, "start_time": "1500.500000", "tags": {"title": "Episode 2"}},
+                ]
+            }
+        )
 
         def side_effect_cmd(cmd, **kwargs):
             if "mkvmerge" in str(cmd[0]):
@@ -132,7 +158,7 @@ class TestAuditV160(unittest.TestCase):
                 "episode_number": 4,
                 "name": "Mystery of the Lighthouse",
                 "runtime": 22,
-                "overview": "A spooky lighthouse keeper hides smugglers gold under the spiral stairs."
+                "overview": "A spooky lighthouse keeper hides smugglers gold under the spiral stairs.",
             }
         ]
         res = matcher.match_episode(
@@ -141,24 +167,30 @@ class TestAuditV160(unittest.TestCase):
             show_title="Scooby Show",
             year=1970,
             season_num=1,
-            candidates=candidates
+            candidates=candidates,
         )
         self.assertEqual(len(res.candidates_ranked), 1)
         ranked = res.candidates_ranked[0]
         self.assertIn("lighthouse keeper", ranked.get("overview", ""))
         self.assertEqual(ranked.get("runtime"), 22)
 
-        single_brief = bridge.build_micro_prompt("Scooby Show", "ep.mkv", 1320.0, {"opening": "hello"}, res.candidates_ranked)
+        single_brief = bridge.build_micro_prompt(
+            "Scooby Show", "ep.mkv", 1320.0, {"opening": "hello"}, res.candidates_ranked
+        )
         self.assertEqual(single_brief["candidates"][0]["expected_min"], 22)
         self.assertIn("lighthouse keeper", single_brief["candidates"][0]["synopsis_sample"])
 
-        batch_brief = bridge.build_batch_micro_prompt([{
-            "key": "ep.mkv#123456",
-            "filename": "ep.mkv",
-            "runtime_seconds": 1320.0,
-            "dialogue_samples": {"opening": "hello"},
-            "candidates": res.candidates_ranked
-        }])
+        batch_brief = bridge.build_batch_micro_prompt(
+            [
+                {
+                    "key": "ep.mkv#123456",
+                    "filename": "ep.mkv",
+                    "runtime_seconds": 1320.0,
+                    "dialogue_samples": {"opening": "hello"},
+                    "candidates": res.candidates_ranked,
+                }
+            ]
+        )
         shared_cand = batch_brief["shared_candidates"]["901"]
         self.assertEqual(shared_cand["expected_min"], 22)
         self.assertIn("lighthouse keeper", shared_cand["synopsis_sample"])
@@ -170,10 +202,16 @@ class TestAuditV160(unittest.TestCase):
         self.assertEqual(sanitize_filename(' Batman / Superman: "World\'s Finest*" '), "Batman Superman World's Finest")
 
         mr = MatchResult(
-            matched=True, confidence=0.95, is_verified=True,
-            title="Star Trek: The Next Generation", year=1987, is_movie=False,
-            season_num=1, episode_num=1, episode_title="Encounter at Farpoint: Part 1?",
-            edition_tag="Director's: Cut*"
+            matched=True,
+            confidence=0.95,
+            is_verified=True,
+            title="Star Trek: The Next Generation",
+            year=1987,
+            is_movie=False,
+            season_num=1,
+            episode_num=1,
+            episode_title="Encounter at Farpoint: Part 1?",
+            edition_tag="Director's: Cut*",
         )
         for ch in '<>:"|?*':
             self.assertNotIn(ch, mr.standard_stem)
@@ -202,7 +240,9 @@ class TestAuditV160(unittest.TestCase):
         split_out.mkdir(parents=True, exist_ok=True)
         (split_out / "seg-01.mkv").write_text("s1", encoding="utf-8")
         with patch.object(self.config, "run_cmd", return_value=MagicMock(returncode=1, stdout="", stderr="Warning")):
-            res = splitter.split_by_timestamps(fake_mkv, [("00:00:00.000", "00:22:00.000")], split_out, output_prefix="seg")
+            res = splitter.split_by_timestamps(
+                fake_mkv, [("00:00:00.000", "00:22:00.000")], split_out, output_prefix="seg"
+            )
             self.assertEqual(len(res), 1)
 
     # AUD-06: Dual-staged TV compilation copies FULL unsliced SRTs to Movies\ and slices each episode cleanly
@@ -211,10 +251,12 @@ class TestAuditV160(unittest.TestCase):
         fake_mkv.write_text("dummy video", encoding="utf-8")
 
         probe = MediaProbeResult(
-            path=fake_mkv, filename=fake_mkv.name, size_bytes=2000000,
+            path=fake_mkv,
+            filename=fake_mkv.name,
+            size_bytes=2000000,
             duration_seconds=3600.0,  # 60 minutes (2 x 30m episodes)
             subtitle_tracks=[TrackInfo(0, "subtitles", "HDMV/PGS", "en", "English SDH", is_hearing_impaired=True)],
-            chapters=[]
+            chapters=[],
         )
 
         srt_blocks = []
@@ -245,20 +287,45 @@ class TestAuditV160(unittest.TestCase):
             return [(p1, 0, 1800000), (p2, 1800000, 3600000)]
 
         episodes = [
-            {"id": 1, "episode_number": 1, "name": "First Half", "runtime": 30, "overview": "First episode opening line"},
-            {"id": 2, "episode_number": 2, "name": "Second Half", "runtime": 30, "overview": "Second episode climax line"}
+            {
+                "id": 1,
+                "episode_number": 1,
+                "name": "First Half",
+                "runtime": 30,
+                "overview": "First episode opening line",
+            },
+            {
+                "id": 2,
+                "episode_number": 2,
+                "name": "Second Half",
+                "runtime": 30,
+                "overview": "Second episode climax line",
+            },
         ]
-        movies = [{"id": 99, "title": "Cartoon: Holiday Movie?", "release_date": "2010-12-01", "runtime": 60, "overview": "Unrelated"}]
+        movies = [
+            {
+                "id": 99,
+                "title": "Cartoon: Holiday Movie?",
+                "release_date": "2010-12-01",
+                "runtime": 60,
+                "overview": "Unrelated",
+            }
+        ]
 
-        with patch.object(self.pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(self.pipeline.prober, "probe", return_value=probe), \
-             patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", side_effect=fake_extract_track), \
-             patch.object(self.pipeline.splitter, "split_by_timestamps", side_effect=fake_split_by_timestamps), \
-             patch.object(self.pipeline.tmdb, "search_tv", return_value=[{"id": 10, "name": "Cartoon: Show", "first_air_date": "2010-01-01"}]), \
-             patch.object(self.pipeline.tmdb, "search_movie", return_value=movies), \
-             patch.object(self.pipeline.tmdb, "get_tv_season", return_value={"episodes": episodes}), \
-             patch.object(self.pipeline.tmdb, "get_tv_external_ids", return_value={"tvdb_id": 123}):
-
+        with (
+            patch.object(self.pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(self.pipeline.prober, "probe", return_value=probe),
+            patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", side_effect=fake_extract_track),
+            patch.object(self.pipeline.splitter, "split_by_timestamps", side_effect=fake_split_by_timestamps),
+            patch.object(
+                self.pipeline.tmdb,
+                "search_tv",
+                return_value=[{"id": 10, "name": "Cartoon: Show", "first_air_date": "2010-01-01"}],
+            ),
+            patch.object(self.pipeline.tmdb, "search_movie", return_value=movies),
+            patch.object(self.pipeline.tmdb, "get_tv_season", return_value={"episodes": episodes}),
+            patch.object(self.pipeline.tmdb, "get_tv_external_ids", return_value={"tvdb_id": 123}),
+        ):
             item = self.pipeline.process_file(fake_mkv, staging_root=self.staging_dir, auto_escalate=False)
             self.assertIsNotNone(item)
             self.assertTrue(item.is_dual_staged)
@@ -282,38 +349,56 @@ class TestAuditV160(unittest.TestCase):
             self.assertIn("Second episode climax line", ep2_srt)
             self.assertNotIn("First episode opening line", ep2_srt)
 
-    # AUD-07: Failed Master.srt falls back to Whisper ASR in single pass and records user-facing subtitle failure warnings
+    # AUD-07: Failed Master.srt falls back to Whisper ASR in single pass and records user-facing subtitle failure
+    # warnings
     def test_ocr_failure_falls_back_to_single_pass_asr_and_records_warnings(self):
         fake_mkv = self.source_dir / "Corrupt_PGS_Track.mkv"
         fake_mkv.write_text("dummy mkv", encoding="utf-8")
 
         probe = MediaProbeResult(
-            path=fake_mkv, filename=fake_mkv.name, size_bytes=1000000,
+            path=fake_mkv,
+            filename=fake_mkv.name,
+            size_bytes=1000000,
             duration_seconds=1400.0,
             subtitle_tracks=[
                 TrackInfo(0, "subtitles", "HDMV/PGS", "en", "Broken PGS", is_hearing_impaired=True),
-                TrackInfo(1, "subtitles", "HDMV/PGS", "en", "Commentary", is_commentary=True)
+                TrackInfo(1, "subtitles", "HDMV/PGS", "en", "Commentary", is_commentary=True),
             ],
-            chapters=[]
+            chapters=[],
         )
 
         def fake_transcribe_rip(mkv_p, out_srt, duration_limit_seconds=None, progress_callback=None):
             out_srt.parent.mkdir(parents=True, exist_ok=True)
-            out_srt.write_text("1\n00:00:05,000 --> 00:00:10,000\nHaunted museum black knight armor\n", encoding="utf-8")
+            out_srt.write_text(
+                "1\n00:00:05,000 --> 00:00:10,000\nHaunted museum black knight armor\n", encoding="utf-8"
+            )
             return True
 
-        episodes = [{"id": 1, "episode_number": 1, "name": "What a Night for a Knight", "runtime": 23, "overview": "Haunted museum black knight armor"}]
+        episodes = [
+            {
+                "id": 1,
+                "episode_number": 1,
+                "name": "What a Night for a Knight",
+                "runtime": 23,
+                "overview": "Haunted museum black knight armor",
+            }
+        ]
 
-        with patch.object(self.pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(self.pipeline.prober, "probe", return_value=probe), \
-             patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=False), \
-             patch.object(self.pipeline.asr, "transcribe_rip_to_srt", side_effect=fake_transcribe_rip) as mock_full_asr, \
-             patch.object(self.pipeline.asr, "extract_multi_window_asr") as mock_multi_asr, \
-             patch.object(self.pipeline.tmdb, "search_tv", return_value=[{"id": 1051, "name": "Scooby-Doo", "first_air_date": "1969-09-13"}]), \
-             patch.object(self.pipeline.tmdb, "search_movie", return_value=[]), \
-             patch.object(self.pipeline.tmdb, "get_tv_season", return_value={"episodes": episodes}), \
-             patch.object(self.pipeline.tmdb, "get_tv_external_ids", return_value={"tvdb_id": 75924}):
-
+        with (
+            patch.object(self.pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(self.pipeline.prober, "probe", return_value=probe),
+            patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=False),
+            patch.object(self.pipeline.asr, "transcribe_rip_to_srt", side_effect=fake_transcribe_rip) as mock_full_asr,
+            patch.object(self.pipeline.asr, "extract_multi_window_asr") as mock_multi_asr,
+            patch.object(
+                self.pipeline.tmdb,
+                "search_tv",
+                return_value=[{"id": 1051, "name": "Scooby-Doo", "first_air_date": "1969-09-13"}],
+            ),
+            patch.object(self.pipeline.tmdb, "search_movie", return_value=[]),
+            patch.object(self.pipeline.tmdb, "get_tv_season", return_value={"episodes": episodes}),
+            patch.object(self.pipeline.tmdb, "get_tv_external_ids", return_value={"tvdb_id": 75924}),
+        ):
             item = self.pipeline.process_file(fake_mkv, staging_root=self.staging_dir, auto_escalate=False)
             self.assertIsNotNone(item)
             # Single-pass ASR: transcribe_rip_to_srt called ONCE, extract_multi_window_asr called ZERO times!
@@ -337,24 +422,53 @@ class TestAuditV160(unittest.TestCase):
         fake_mkv.write_text("dummy", encoding="utf-8")
 
         probe = MediaProbeResult(
-            path=fake_mkv, filename=fake_mkv.name, size_bytes=1000000,
+            path=fake_mkv,
+            filename=fake_mkv.name,
+            size_bytes=1000000,
             duration_seconds=1500.0,
             subtitle_tracks=[TrackInfo(0, "subtitles", "subrip", "en", "English")],
-            chapters=[]
+            chapters=[],
         )
         s1_eps = [{"episode_number": 1, "name": "Pilot", "runtime": 25, "overview": "Unrelated city story"}]
-        s2_eps = [{"episode_number": 4, "name": "Volcano Island", "runtime": 25, "overview": "Volcano eruption lava island rescue"}]
+        s2_eps = [
+            {
+                "episode_number": 4,
+                "name": "Volcano Island",
+                "runtime": 25,
+                "overview": "Volcano eruption lava island rescue",
+            }
+        ]
 
-        with patch.object(self.pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(self.pipeline.prober, "probe", return_value=probe), \
-             patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True), \
-             patch.object(self.pipeline.sub_mgr, "extract_dialogue_samples", return_value={"opening": "Volcano Island eruption lava rescue", "all": "Volcano Island eruption lava rescue"}), \
-             patch.object(self.pipeline.tmdb, "search_tv", return_value=[{"id": 77, "name": "Adventure", "first_air_date": "2015-01-01"}]), \
-             patch.object(self.pipeline.tmdb, "search_movie", return_value=[]), \
-             patch.object(self.pipeline.tmdb, "get_tv_details", return_value={"seasons": [{"season_number": 1}, {"season_number": 2}]}), \
-             patch.object(self.pipeline.tmdb, "get_tv_season", side_effect=lambda sid, snum: {"episodes": s1_eps} if snum == 1 else {"episodes": s2_eps}), \
-             patch.object(self.pipeline.tmdb, "get_tv_external_ids", return_value={"tvdb_id": 500}):
-
+        with (
+            patch.object(self.pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(self.pipeline.prober, "probe", return_value=probe),
+            patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True),
+            patch.object(
+                self.pipeline.sub_mgr,
+                "extract_dialogue_samples",
+                return_value={
+                    "opening": "Volcano Island eruption lava rescue",
+                    "all": "Volcano Island eruption lava rescue",
+                },
+            ),
+            patch.object(
+                self.pipeline.tmdb,
+                "search_tv",
+                return_value=[{"id": 77, "name": "Adventure", "first_air_date": "2015-01-01"}],
+            ),
+            patch.object(self.pipeline.tmdb, "search_movie", return_value=[]),
+            patch.object(
+                self.pipeline.tmdb,
+                "get_tv_details",
+                return_value={"seasons": [{"season_number": 1}, {"season_number": 2}]},
+            ),
+            patch.object(
+                self.pipeline.tmdb,
+                "get_tv_season",
+                side_effect=lambda sid, snum: {"episodes": s1_eps} if snum == 1 else {"episodes": s2_eps},
+            ),
+            patch.object(self.pipeline.tmdb, "get_tv_external_ids", return_value={"tvdb_id": 500}),
+        ):
             item = self.pipeline.process_file(fake_mkv, staging_root=self.staging_dir, auto_escalate=False)
             self.assertIsNotNone(item)
             self.assertEqual(item.match_result.season_num, 2)
@@ -380,12 +494,26 @@ class TestAuditV160(unittest.TestCase):
         bridge = AntigravityBridge(self.config)
         cands = [
             {"id": "S01E01", "name": "Castle Ghost", "runtime": 22, "overview": "castle ghost armor"},
-            {"id": "S01E02", "name": "Swamp Monster", "runtime": 22, "overview": "swamp monster bayou"}
+            {"id": "S01E02", "name": "Swamp Monster", "runtime": 22, "overview": "swamp monster bayou"},
         ]
-        brief = bridge.build_batch_micro_prompt([
-            {"key": key1, "filename": f1.name, "runtime_seconds": 1320.0, "dialogue_samples": {"opening": "castle ghost armor"}, "candidates": cands},
-            {"key": key2, "filename": f2.name, "runtime_seconds": 1320.0, "dialogue_samples": {"opening": "swamp monster bayou"}, "candidates": cands}
-        ])
+        brief = bridge.build_batch_micro_prompt(
+            [
+                {
+                    "key": key1,
+                    "filename": f1.name,
+                    "runtime_seconds": 1320.0,
+                    "dialogue_samples": {"opening": "castle ghost armor"},
+                    "candidates": cands,
+                },
+                {
+                    "key": key2,
+                    "filename": f2.name,
+                    "runtime_seconds": 1320.0,
+                    "dialogue_samples": {"opening": "swamp monster bayou"},
+                    "candidates": cands,
+                },
+            ]
+        )
         bridge.antigravity_bin = None
         resolved = bridge.consult_batch(brief)
         self.assertEqual(resolved[key1]["matched_id"], "S01E01")
@@ -395,16 +523,17 @@ class TestAuditV160(unittest.TestCase):
     def test_subtitle_ass_conversion_extra_role_and_bitmap_scratch_cleanup(self):
         sub_mgr = SubtitleManager(self.config)
 
-        # 1. Word-boundary CC check ('English Accents' must NOT match 'cc') + Extra.srt assignment on optical disc tracks
+        # 1. Word-boundary CC check ('English Accents' must NOT match 'cc') + Extra.srt assignment on optical disc
+        # tracks
         tracks = [
             TrackInfo(0, "subtitles", "HDMV/PGS", "en", "English Accents"),
             TrackInfo(1, "subtitles", "HDMV/PGS", "en", "English SDH"),
-            TrackInfo(2, "subtitles", "HDMV/PGS", "es", "Spanish")
+            TrackInfo(2, "subtitles", "HDMV/PGS", "es", "Spanish"),
         ]
         roles = sub_mgr.classify_subtitle_tracks(tracks)
-        self.assertEqual(roles["Master.srt"].id, 1)   # English SDH wins Master.srt, NOT English Accents!
+        self.assertEqual(roles["Master.srt"].id, 1)  # English SDH wins Master.srt, NOT English Accents!
         self.assertEqual(roles["Regular.srt"].id, 0)  # English Accents becomes Regular.srt
-        self.assertEqual(roles["Extra.srt"].id, 2)    # Spanish becomes Extra.srt
+        self.assertEqual(roles["Extra.srt"].id, 2)  # Spanish becomes Extra.srt
 
         # 2. Pure-Python ASS/SSA -> SRT conversion & raw .ass scratch cleanup
         fake_mkv = self.source_dir / "Anime_Ep01.mkv"
@@ -445,8 +574,10 @@ class TestAuditV160(unittest.TestCase):
                 return MagicMock(returncode=0)
             return MagicMock(returncode=1)
 
-        with patch.object(self.config, "run_cmd", side_effect=fake_vob_cmd), \
-             patch.object(sub_mgr, "_ocr_bitmap", return_value=False):
+        with (
+            patch.object(self.config, "run_cmd", side_effect=fake_vob_cmd),
+            patch.object(sub_mgr, "_ocr_bitmap", return_value=False),
+        ):
             self.assertFalse(sub_mgr.extract_track_to_srt(fake_mkv, vob_track, self.temp_dir / "vob.srt"))
             self.assertEqual(list(self.scratch_dir.glob("*.sub")), [])
             self.assertEqual(list(self.scratch_dir.glob("*.idx")), [])
@@ -460,22 +591,34 @@ class TestAuditV160(unittest.TestCase):
         old_mkv.write_text("video stream", encoding="utf-8")
 
         old_match = MatchResult(
-            matched=True, confidence=0.60, is_verified=False,
-            title="Show", year=2020, is_movie=False,
-            season_num=1, episode_num=1, episode_title="Unknown"
+            matched=True,
+            confidence=0.60,
+            is_verified=False,
+            title="Show",
+            year=2020,
+            is_movie=False,
+            season_num=1,
+            episode_num=1,
+            episode_title="Unknown",
         )
         item = StagedItem(
             source_path=self.source_dir / "rip.mkv",
             staged_dir=ep_dir,
             staged_mkv=old_mkv,
             match_result=old_match,
-            working_uid=uid
+            working_uid=uid,
         )
 
         new_match = MatchResult(
-            matched=True, confidence=0.98, is_verified=True,
-            title="Show", year=2020, is_movie=False,
-            season_num=1, episode_num=1, episode_title="Pilot"
+            matched=True,
+            confidence=0.98,
+            is_verified=True,
+            title="Show",
+            year=2020,
+            is_movie=False,
+            season_num=1,
+            episode_num=1,
+            episode_title="Pilot",
         )
         updated = self.pipeline.restage_item(item, new_match)
         self.assertEqual(updated.staged_dir, ep_dir)

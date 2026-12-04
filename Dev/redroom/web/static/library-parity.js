@@ -46,11 +46,19 @@
     const progressBar = $("lib-progress-bar");
     const progressPct = $("lib-progress-pct");
 
-    if (refreshBtn) { refreshBtn.disabled = true; refreshBtn.classList.add("is-loading"); }
+    if (refreshBtn) {
+      refreshBtn.disabled = true;
+      refreshBtn.classList.add("is-loading");
+    }
     if (progressContainer) {
       progressContainer.hidden = false;
-      if (progressLabel) progressLabel.textContent = refresh ? "Scanning & updating library roots..." : "Loading media library...";
-      if (progressBar) { progressBar.style.width = "0%"; progressBar.classList.add("rr-progress-indeterminate"); }
+      if (progressLabel) {
+        progressLabel.textContent = refresh ? "Scanning & updating library roots..." : "Loading media library...";
+      }
+      if (progressBar) {
+        progressBar.style.width = "0%";
+        progressBar.classList.add("rr-progress-indeterminate");
+      }
       if (progressPct) progressPct.textContent = "0%";
     }
 
@@ -84,8 +92,13 @@
     } catch (err) {
       showToast(`Unable to load media library: ${err.message}`, "err");
     } finally {
-      if (refreshBtn) { refreshBtn.disabled = false; refreshBtn.classList.remove("is-loading"); }
-      window.setTimeout(() => { if (progressContainer && !refresh) progressContainer.hidden = true; }, 400);
+      if (refreshBtn) {
+        refreshBtn.disabled = false;
+        refreshBtn.classList.remove("is-loading");
+      }
+      window.setTimeout(() => {
+        if (progressContainer && !refresh) progressContainer.hidden = true;
+      }, 400);
     }
   }
 
@@ -224,17 +237,34 @@
     if (ptNum && it.folder) {
       const mkAct = (lbl, cls, fn) => {
         const b = document.createElement("button");
-        b.type = "button"; b.className = cls; b.textContent = lbl; b.addEventListener("click", fn);
+        b.type = "button";
+        b.className = cls;
+        b.textContent = lbl;
+        b.addEventListener("click", fn);
         actRow.appendChild(b);
       };
       mkAct("Normalize ptX", "rr-btn rr-btn-ghost rr-btn-sm", async () => {
-        const { ok } = await bridge.apiFetch(rrUrl("/api/v1/media/multipart/normalize"), { method: "POST", body: JSON.stringify({ directory: it.folder }) });
-        if (ok) { bridge.showToast?.("Normalized multi-part filenames", "ok"); loadHistory(bridge.state?.libPage || 1, true); }
+        const { ok } = await bridge.apiFetch(rrUrl("/api/v1/media/multipart/normalize"), {
+          method: "POST",
+          body: JSON.stringify({ directory: it.folder }),
+        });
+        if (ok) {
+          bridge.showToast?.("Normalized multi-part filenames", "ok");
+          loadHistory(bridge.state?.libPage || 1, true);
+        }
       });
       mkAct("Merge Parts", "rr-btn rr-btn-secondary rr-btn-sm", async () => {
-        const siblings = (bridge.state?.history || []).filter((x) => x.folder === it.folder && (x.part_num || x.partNum)).map((x) => x.path);
-        const { ok } = await bridge.apiFetch(rrUrl("/api/v1/media/multipart/merge"), { method: "POST", body: JSON.stringify({ part_paths: siblings.length ? siblings : [it.path] }) });
-        if (ok) { bridge.showToast?.("Merged multi-part group", "ok"); loadHistory(bridge.state?.libPage || 1, true); }
+        const siblings = (bridge.state?.history || [])
+          .filter((x) => x.folder === it.folder && (x.part_num || x.partNum))
+          .map((x) => x.path);
+        const { ok } = await bridge.apiFetch(rrUrl("/api/v1/media/multipart/merge"), {
+          method: "POST",
+          body: JSON.stringify({ part_paths: siblings.length ? siblings : [it.path] }),
+        });
+        if (ok) {
+          bridge.showToast?.("Merged multi-part group", "ok");
+          loadHistory(bridge.state?.libPage || 1, true);
+        }
       });
     }
     tdAct.appendChild(actRow);

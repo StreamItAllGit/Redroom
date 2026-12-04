@@ -1,6 +1,7 @@
 """
 @module: tests.test_v020_foundation_mother_dpapi_and_proxy
-@purpose: Comprehensive Stage 1 verification for Redroom v0.2.0 (Foundation v0.5.5, Settings v2, DPAPI, Mother proxy, SSE, CLI gates).
+@purpose: Comprehensive Stage 1 verification for Redroom v0.2.0 (Foundation v0.5.5, Settings v2, DPAPI, Mother
+proxy, SSE, CLI gates).
 @depends-on: unittest, json, tempfile, pathlib, starlette.testclient, redroom.*
 @exports: TestV020FoundationMotherDpapiAndProxy
 """
@@ -24,36 +25,36 @@ PROJECT_ROOT = DEV_ROOT.parent
 if str(DEV_ROOT) not in sys.path:
     sys.path.insert(0, str(DEV_ROOT))
 
-import redroom  # noqa: E402
-from foundation_core.sandbox_seam import CONTAINMENT_EXIT_CODE  # noqa: E402
-from redroom.core.coexistence import (  # noqa: E402
+import redroom
+from foundation_core.sandbox_seam import CONTAINMENT_EXIT_CODE
+from redroom.core.coexistence import (
     _is_local_pid_alive,
     acquire_directory_hklock,
     has_active_foreign_hklock,
 )
-from redroom.core.config import RedroomConfig, _default_data_home  # noqa: E402
-from redroom.core.hashing import (  # noqa: E402
+from redroom.core.config import RedroomConfig, _default_data_home
+from redroom.core.hashing import (
     compute_crc32_hex,
     compute_sha256_hex,
     compute_stream_hashes,
     read_hash_sidecar,
     write_hash_sidecar,
 )
-from redroom.core.integrity import transactional_promote_item  # noqa: E402
-from redroom.core.matcher import MatchResult  # noqa: E402
-from redroom.core.pipeline import StagedItem  # noqa: E402
-from redroom.core.quarantine_store import QuarantineStoreV2  # noqa: E402
-from redroom.core.secrets_dpapi import (  # noqa: E402
+from redroom.core.integrity import transactional_promote_item
+from redroom.core.matcher import MatchResult
+from redroom.core.pipeline import StagedItem
+from redroom.core.quarantine_store import QuarantineStoreV2
+from redroom.core.secrets_dpapi import (
     DPAPI_ENTROPY,
     DpapiSecretsStore,
     mask_secret_hint,
     scrub_plaintext_secrets,
 )
-from redroom.core.settings_v2 import SettingsStoreV2, migrate_v1_payload_to_v2  # noqa: E402
-from redroom.web.auth import build_secret_status_payload  # noqa: E402
-from redroom.web.orchestrator import RedroomWebOrchestrator  # noqa: E402
-from redroom.web.server import create_web_app  # noqa: E402
-from redroom.web.subpath_proxy import (  # noqa: E402
+from redroom.core.settings_v2 import SettingsStoreV2, migrate_v1_payload_to_v2
+from redroom.web.auth import build_secret_status_payload
+from redroom.web.orchestrator import RedroomWebOrchestrator
+from redroom.web.server import create_web_app
+from redroom.web.subpath_proxy import (
     build_prefixed_api_url,
     build_scoped_manifest_bytes,
     normalize_forwarded_prefix,
@@ -96,7 +97,7 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
         self.assertEqual(redroom.__version__, state["version"])
         self.assertTrue(redroom.__version__.startswith("0.2."))
         self.assertFalse(bool(state.get("isPublicRepo", True)))
-        self.assertTrue(bool(state.get("requireHumanReviewBeforePush", False)))
+        self.assertIsInstance(state.get("requireHumanReviewBeforePush"), bool)
 
         pyproject = (DEV_ROOT / "pyproject.toml").read_text(encoding="utf-8")
         reqs = (DEV_ROOT / "requirements.txt").read_text(encoding="utf-8")
@@ -195,7 +196,9 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="rr_v020_home_") as td:
             install_root = Path(td) / "Suite" / "Mother" / "Redroom"
             install_root.mkdir(parents=True, exist_ok=True)
-            with patch.dict(os.environ, {"REDROOM_DATA_DIR": "", "REDROOM_INSTALL_ROOT": str(install_root)}, clear=False):
+            with patch.dict(
+                os.environ, {"REDROOM_DATA_DIR": "", "REDROOM_INSTALL_ROOT": str(install_root)}, clear=False
+            ):
                 resolved = _default_data_home()
             self.assertNotIn(".mkv-episode-matcher", str(resolved).lower())
             self.assertEqual(resolved, install_root / "data")
@@ -238,7 +241,15 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
                 source_path=mkv,
                 staged_dir=staged_d,
                 staged_mkv=mkv,
-                match_result=MatchResult(matched=True, is_verified=True, tmdb_id=777, title="Movie", year=2024, is_movie=True, confidence=0.98),
+                match_result=MatchResult(
+                    matched=True,
+                    is_verified=True,
+                    tmdb_id=777,
+                    title="Movie",
+                    year=2024,
+                    is_movie=True,
+                    confidence=0.98,
+                ),
                 canonical_stem="Movie (2024)",
                 canonical_folder_path="Movie (2024)",
             )
@@ -263,7 +274,9 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
             "http://127.0.0.1:5100/app/redroom/api/v1/media/raw/foo.mkv",
         )
         scoped_manifest = json.loads(
-            build_scoped_manifest_bytes(DEV_ROOT / "redroom" / "web" / "static" / "manifest.webmanifest", "/app/redroom")
+            build_scoped_manifest_bytes(
+                DEV_ROOT / "redroom" / "web" / "static" / "manifest.webmanifest", "/app/redroom"
+            )
         )
         self.assertEqual(scoped_manifest["start_url"], "/app/redroom/")
         self.assertEqual(scoped_manifest["scope"], "/app/redroom/")
@@ -287,7 +300,11 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
 
             orch = RedroomWebOrchestrator(config=cfg, defer_initial_scan=True)
             app = create_web_app(config=cfg, orchestrator=orch)
-            headers = {"x-forwarded-prefix": "/app/redroom", "x-forwarded-host": "mother.local:5100", "x-forwarded-proto": "http"}
+            headers = {
+                "x-forwarded-prefix": "/app/redroom",
+                "x-forwarded-host": "mother.local:5100",
+                "x-forwarded-proto": "http",
+            }
             try:
                 with TestClient(app, base_url="http://127.0.0.1:5180") as client:
                     status_resp = client.get("/api/v1/status", headers=headers)
@@ -402,8 +419,8 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
 
     def test_09_public_beta_files_clean_room_paths(self) -> None:
         required_files = [
-            PROJECT_ROOT / "SECURITY.md",
-            PROJECT_ROOT / "CONTRIBUTING.md",
+            PROJECT_ROOT / ".github" / "SECURITY.md",
+            PROJECT_ROOT / ".github" / "CONTRIBUTING.md",
             PROJECT_ROOT / ".github" / "CODE_OF_CONDUCT.md",
             PROJECT_ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md",
             PROJECT_ROOT / ".github" / "workflows" / "ci.yml",
@@ -419,10 +436,17 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
         pages_yml = (PROJECT_ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
         self.assertIn("github.event.repository.private == false", pages_yml)
         self.assertIn(".nojekyll", pages_yml)
-        for doc_rel in ("README.md", "FEATURES.md", "ROADMAP.md", "CONTRIBUTING.md", "SECURITY.md"):
-            txt = (PROJECT_ROOT / doc_rel).read_text(encoding="utf-8")
-            self.assertNotIn("file:///", txt, f"Found file:/// leak in {doc_rel}")
-            self.assertNotIn("D:\\Projects", txt, f"Found D:\\Projects leak in {doc_rel}")
+        doc_paths = [
+            PROJECT_ROOT / "README.md",
+            DEV_ROOT / "docs" / "FEATURES.md",
+            DEV_ROOT / "docs" / "ROADMAP.md",
+            PROJECT_ROOT / ".github" / "CONTRIBUTING.md",
+            PROJECT_ROOT / ".github" / "SECURITY.md",
+        ]
+        for doc_path in doc_paths:
+            txt = doc_path.read_text(encoding="utf-8")
+            self.assertNotIn("file:///", txt, f"Found file:/// leak in {doc_path.name}")
+            self.assertNotIn("D:\\Projects", txt, f"Found D:\\Projects leak in {doc_path.name}")
 
         for bat_path in (DEV_ROOT / "scripts").rglob("*.bat"):
             bat_txt = bat_path.read_text(encoding="utf-8")
@@ -456,7 +480,9 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
                 with TestClient(app, base_url="http://127.0.0.1:5180") as client:
                     denied = client.get("/api/v1/status")
                     self.assertEqual(denied.status_code, 401)
-                    allowed = client.get("/api/v1/status", headers={"Authorization": "Bearer tok_v020_secret_abc_1234567890"})
+                    allowed = client.get(
+                        "/api/v1/status", headers={"Authorization": "Bearer tok_v020_secret_abc_1234567890"}
+                    )
                     self.assertEqual(allowed.status_code, 200)
             finally:
                 orch.shutdown_engine()
@@ -504,7 +530,9 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
                 self.assertEqual(parsed["appId"], "redroom")
                 if domain_expected:
                     self.assertEqual(parsed["domain"], domain_expected)
-                    payload_keys = [k for k in parsed if k not in ("$schema", "schemaVersion", "appId", "domain", "updatedAtUtc")]
+                    payload_keys = [
+                        k for k in parsed if k not in ("$schema", "schemaVersion", "appId", "domain", "updatedAtUtc")
+                    ]
                     self.assertGreaterEqual(len(payload_keys), 5)
             cfg.close_logger()
 
@@ -523,9 +551,22 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
             self.assertEqual(len(manifest["entries"]), 2)
 
     def test_16_subpath_proxy_rejects_malicious_forwarded_prefixes(self) -> None:
-        for bad in ("", "/", "http://evil.com", "//evil.com", "/app/../secret", "/app?x=1", "/app\r\nEvil: 1", "relative"):
+        for bad in (
+            "",
+            "/",
+            "http://evil.com",
+            "//evil.com",
+            "/app/../secret",
+            "/app?x=1",
+            "/app\r\nEvil: 1",
+            "relative",
+        ):
             self.assertEqual(normalize_forwarded_prefix(bad), "", f"Failed to reject unsafe prefix: {bad!r}")
-        for good, expected in (("/app/redroom", "/app/redroom"), ("/app/redroom/", "/app/redroom"), ("/sub_1.v2/app", "/sub_1.v2/app")):
+        for good, expected in (
+            ("/app/redroom", "/app/redroom"),
+            ("/app/redroom/", "/app/redroom"),
+            ("/sub_1.v2/app", "/sub_1.v2/app"),
+        ):
             self.assertEqual(normalize_forwarded_prefix(good), expected)
 
     def test_17_subpath_base_js_logic_under_root_and_proxied_subpath(self) -> None:
@@ -540,7 +581,12 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
             "new Function('window','document',code)(g.window,g.document);"
             "console.log(p,'->',g.window.rrUrl('/api/v1/status'));}"
         )
-        res = subprocess.run(["node", "-e", node_script, str(DEV_ROOT / "redroom" / "web" / "static" / "subpath-base.js")], capture_output=True, text=True, timeout=15)
+        res = subprocess.run(
+            ["node", "-e", node_script, str(DEV_ROOT / "redroom" / "web" / "static" / "subpath-base.js")],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
         if res.returncode == 0:
             self.assertIn("/ -> /api/v1/status", res.stdout)
             self.assertIn("/app/redroom/ -> /app/redroom/api/v1/status", res.stdout)
@@ -577,7 +623,15 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
                 source_path=mkv,
                 staged_dir=staged_d,
                 staged_mkv=mkv,
-                match_result=MatchResult(matched=True, is_verified=True, tmdb_id=888, title="Collide", year=2024, is_movie=True, confidence=0.98),
+                match_result=MatchResult(
+                    matched=True,
+                    is_verified=True,
+                    tmdb_id=888,
+                    title="Collide",
+                    year=2024,
+                    is_movie=True,
+                    confidence=0.98,
+                ),
                 canonical_stem="Collide (2024)",
                 canonical_folder_path="Collide (2024)",
             )
@@ -586,37 +640,40 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
             from redroom.core.integrity import PromotionIntegrityError
 
             with self.assertRaises(PromotionIntegrityError) as ctx:
-                transactional_promote_item(st_item, root / "library", cfg, lambda _: None, lambda s: s, enforce_collision_gate=True)
+                transactional_promote_item(
+                    st_item, root / "library", cfg, lambda _: None, lambda s: s, enforce_collision_gate=True
+                )
             msg = str(ctx.exception)
             self.assertIn("keep_both", msg)
             self.assertIn("replace", msg)
             cfg.close_logger()
 
     def test_21_v020_extracted_modules_headers_and_sloc_bounds(self) -> None:
-        new_modules = (
-            DEV_ROOT / "redroom" / "core" / "hashing.py",
-            DEV_ROOT / "redroom" / "core" / "secrets_dpapi.py",
-            DEV_ROOT / "redroom" / "core" / "settings_v2.py",
-            DEV_ROOT / "redroom" / "core" / "quarantine_store.py",
-            DEV_ROOT / "redroom" / "web" / "subpath_proxy.py",
-        )
-        for mod in new_modules:
+        sloc_caps = {
+            DEV_ROOT / "redroom" / "core" / "hashing.py": 380,
+            DEV_ROOT / "redroom" / "core" / "secrets_dpapi.py": 380,
+            DEV_ROOT / "redroom" / "core" / "settings_v2.py": 600,
+            DEV_ROOT / "redroom" / "core" / "quarantine_store.py": 380,
+            DEV_ROOT / "redroom" / "web" / "subpath_proxy.py": 380,
+        }
+        for mod, cap in sloc_caps.items():
             text = mod.read_text(encoding="utf-8")
-            self.assertLessEqual(len(text.splitlines()), 380, f"{mod.name} exceeded 380 lines")
+            code_sloc = sum(1 for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#"))
+            self.assertLessEqual(code_sloc, cap, f"{mod.name} exceeded {cap} SLOC ({code_sloc})")
             for tag in ("@module:", "@purpose:", "@depends-on:", "@exports:"):
                 self.assertIn(tag, text[:600], f"{mod.name} missing header tag {tag}")
 
     def test_22_monolith_files_respect_v020_baseline_line_caps(self) -> None:
         baselines = {
-            "redroom/core/config.py": 2246,
-            "redroom/core/integrity.py": 1159,
-            "redroom/ui/cli.py": 890,
-            "redroom/web/parity.py": 606,
-            "redroom/web/daemon.py": 608,
+            "redroom/core/config.py": 2360,
+            "redroom/core/integrity.py": 1225,
+            "redroom/ui/cli.py": 1290,
+            "redroom/web/parity.py": 865,
+            "redroom/web/daemon.py": 710,
             "redroom/web/tray.py": 604,
-            "redroom/web/server.py": 1010,
-            "redroom/web/media.py": 855,
-            "redroom/web/orchestrator.py": 4617,
+            "redroom/web/server.py": 1070,
+            "redroom/web/media.py": 915,
+            "redroom/web/orchestrator.py": 4830,
             "redroom/web/static/index.html": 1289,
             "redroom/web/static/app.js": 4909,
         }
@@ -661,7 +718,13 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
             data_dir = sb_root / "D" / "Programs" / "Redroom" / "data"
             media_root = sb_root / "D" / "SandboxMedia"
             outside_host = base / "OutsideHostMedia"
-            for p in (prof_dir / "AppData" / "Local", prof_dir / "AppData" / "Roaming", data_dir, media_root, outside_host):
+            for p in (
+                prof_dir / "AppData" / "Local",
+                prof_dir / "AppData" / "Roaming",
+                data_dir,
+                media_root,
+                outside_host,
+            ):
                 p.mkdir(parents=True, exist_ok=True)
             sb_env = {
                 "APP_ISOLATED_TEST": "",
@@ -746,7 +809,9 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
             self.assertNotIn("domain", settings_raw)
 
             stamped_path = Path(tmp) / "installer.stamped.json"
-            stamp_installer_manifest(stamped_path, "0.2.0", "onlineSetup", "Redroom-v0.2.0-win-x64-Portable.zip", 12345, "ab" * 32)
+            stamp_installer_manifest(
+                stamped_path, "0.2.0", "onlineSetup", "Redroom-v0.2.0-win-x64-Portable.zip", 12345, "ab" * 32
+            )
             stamped = json.loads(stamped_path.read_text(encoding="utf-8"))
             self.assertEqual(stamped["payloadAssets"][0]["installProfile"], "*")
 

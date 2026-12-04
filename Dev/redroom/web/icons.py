@@ -1,7 +1,11 @@
-"""PWA & Sister-App icon asset generator for Redroom Web Dashboard."""
+# @module: redroom.web.icons
+# @purpose: PWA and Sister-App icon asset generator for Redroom Web Dashboard.
+# @depends-on: pathlib, shutil, PIL, redroom.core.shortcuts
+# @exports: get_static_dir, get_icons_dir, ensure_pwa_icons
+"""PWA and Sister-App icon asset generator for Redroom Web Dashboard."""
+
 import shutil
 from pathlib import Path
-from typing import Dict
 
 from PIL import Image, ImageDraw
 
@@ -46,7 +50,7 @@ def _render_fallback_logo(size: int = 512) -> Image.Image:
     return img
 
 
-def ensure_pwa_icons(force: bool = False) -> Dict[str, Path]:
+def ensure_pwa_icons(force: bool = False) -> dict[str, Path]:
     """Ensures all WebAPK / iOS standalone PWA icons exist with exact pixel dimensions."""
     icons_dir = get_icons_dir()
     icons_dir.mkdir(parents=True, exist_ok=True)
@@ -69,7 +73,7 @@ def ensure_pwa_icons(force: bool = False) -> Dict[str, Path]:
                 need_build = True
                 break
 
-    out_paths: Dict[str, Path] = {k: icons_dir / k for k in targets}
+    out_paths: dict[str, Path] = {k: icons_dir / k for k in targets}
     out_paths["favicon.ico"] = favicon_target
     if not need_build:
         return out_paths
@@ -90,7 +94,7 @@ def ensure_pwa_icons(force: bool = False) -> Dict[str, Path]:
         dst = icons_dir / fname
         if maskable:
             canvas = Image.new("RGBA", (px, px), bg_rgb)
-            inner_px = int(round(px * 0.74))
+            inner_px = round(px * 0.74)
             resized = base_img.resize((inner_px, inner_px), Image.Resampling.LANCZOS)
             offset = (px - inner_px) // 2
             canvas.paste(resized, (offset, offset), resized)

@@ -1,4 +1,9 @@
-"""Thread-Safe Pipeline Orchestrator & Real-Time SSE Event Hub for Redroom Web Dashboard."""
+# @module: redroom.web.orchestrator
+# @purpose: Thread-safe pipeline orchestrator, queue manager, and real-time SSE event hub.
+# @depends-on: asyncio, collections, concurrent.futures, dataclasses, pathlib, threading, redroom.core.pipeline
+# @exports: format_subtitle_suite_badge, concise_stage_badge, QueueEntry, ProgressTrack, SSEHub, RedroomWebOrchestrator
+"""Thread-safe pipeline orchestrator and real-time SSE event hub."""
+
 import asyncio
 import hashlib
 import json
@@ -8,11 +13,12 @@ import shutil
 import threading
 import time
 from collections import deque
+from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any
 
 from redroom import __version__
 from redroom.core.antigravity_bridge import AntigravityBridge, clean_ai_episode_title
@@ -23,17 +29,26 @@ from redroom.core.pipeline import MediaPipeline, StagedItem
 from redroom.core.watcher import MediaWatcher
 from redroom.web.parity import ParityServiceManager
 
-_ROLE_DISPLAY_ORDER = ("Master.srt", "Regular.srt", "Auto.srt", "Translation.srt", "Forced.srt", "Commentary.srt", "JPN.srt", "Extra.srt")
+_ROLE_DISPLAY_ORDER = (
+    "Master.srt",
+    "Regular.srt",
+    "Auto.srt",
+    "Translation.srt",
+    "Forced.srt",
+    "Commentary.srt",
+    "JPN.srt",
+    "Extra.srt",
+)
 
 
-def format_subtitle_suite_badge(subtitles_generated: Optional[List[str]]) -> str:
+def format_subtitle_suite_badge(subtitles_generated: list[str] | None) -> str:
     """Formats generated subtitle suite role names concisely for Staging Queue displays."""
     if not subtitles_generated:
         return "None"
     present = list(dict.fromkeys(r for r in subtitles_generated if r))
     if not present:
         return "None"
-    ordered: List[str] = [r for r in _ROLE_DISPLAY_ORDER if r in present]
+    ordered: list[str] = [r for r in _ROLE_DISPLAY_ORDER if r in present]
     for r in present:
         if r not in ordered:
             ordered.append(r)
@@ -165,16 +180,17 @@ def concise_stage_badge(raw_msg: str, pct: float) -> str:
 @dataclass
 class QueueEntry:
     """Represents a live item in the Redroom Processing Queue & Staging Table."""
+
     source_path: Path
     size_gb: float = 0.0
     state: str = "queued"  # queued | processing | staged | promoted | skipped | failed
     stage_text: str = "⏳ Queued"
     pct: float = 0.0
-    staged_item: Optional[StagedItem] = None
+    staged_item: StagedItem | None = None
     error_reason: str = ""
     preview_title: str = ""
     preview_conf_text: str = ""
-    preview_verified: Optional[bool] = None
+    preview_verified: bool | None = None
     preview_evidence: str = ""
     live_sub_status: str = ""
     consulting: bool = False
@@ -184,6 +200,7 @@ class QueueEntry:
 @dataclass
 class ProgressTrack:
     """Isolated execution progress track preventing cross-subsystem race conditions."""
+
     channel: str  # "pipeline" | "promotion" | "solver"
     active: bool = False
     text: str = "Ready."
@@ -192,7 +209,7 @@ class ProgressTrack:
     speed_str: str = ""
     updated_at: float = 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "channel": self.channel,
             "active": self.active,
@@ -209,9 +226,9 @@ class SSEHub:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._subscribers: Set[Tuple[asyncio.AbstractEventLoop, asyncio.Queue]] = set()
+        self._subscribers: set[tuple[asyncio.AbstractEventLoop, asyncio.Queue]] = set()
 
-    def subscribe(self) -> Tuple[asyncio.AbstractEventLoop, asyncio.Queue]:
+    def subscribe(self) -> tuple[asyncio.AbstractEventLoop, asyncio.Queue]:
         loop = asyncio.get_running_loop()
         q: asyncio.Queue = asyncio.Queue(maxsize=256)
         sub = (loop, q)
@@ -219,11 +236,11 @@ class SSEHub:
             self._subscribers.add(sub)
         return sub
 
-    def unsubscribe(self, sub: Tuple[asyncio.AbstractEventLoop, asyncio.Queue]) -> None:
+    def unsubscribe(self, sub: tuple[asyncio.AbstractEventLoop, asyncio.Queue]) -> None:
         with self._lock:
             self._subscribers.discard(sub)
 
-    def publish(self, event_type: str, data: Dict[str, Any]) -> None:
+    def publish(self, event_type: str, data: dict[str, Any]) -> None:
         payload = {"event": event_type, "data": json.dumps(data)}
         with self._lock:
             subs = list(self._subscribers)
@@ -232,7 +249,7 @@ class SSEHub:
                 self.unsubscribe((loop, q))
                 continue
 
-            def _put_safe(target_q: asyncio.Queue = q, item: Dict[str, str] = payload) -> None:
+            def _put_safe(target_q: asyncio.Queue = q, item: dict[str, str] = payload) -> None:
                 if target_q.full():
                     try:
                         target_q.get_nowait()
@@ -254,23 +271,23 @@ class RedroomWebOrchestrator:
 
     def __init__(
         self,
-        config: Optional[RedroomConfig] = None,
+        config: RedroomConfig | None = None,
         defer_initial_scan: bool = False,
     ) -> None:
         self.config: RedroomConfig = config or RedroomConfig.load()
         self._lock = threading.RLock()
         self._promotion_lock = threading.Lock()
         self._promotion_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="RedroomPromo")
-        self._promoting_keys: Set[str] = set()
-        self._promotion_futures: List[Future[Any]] = []
+        self._promoting_keys: set[str] = set()
+        self._promotion_futures: list[Future[Any]] = []
         self.sse = SSEHub()
         self._log_seq = 0
-        self._logs: Deque[Dict[str, Any]] = deque(maxlen=1500)
+        self._logs: deque[dict[str, Any]] = deque(maxlen=1500)
         self.started_at = time.time()
 
         # STRICT RULE: Auto Watcher MUST ALWAYS start OFF on every daemon/app launch!
         self._watcher_lock = threading.Lock()
-        self.watcher: Optional[MediaWatcher] = None
+        self.watcher: MediaWatcher | None = None
         self.watcher_active: bool = False
         self.auto_promote: bool = bool(getattr(self.config, "auto_promote_default", False))
 
@@ -279,7 +296,7 @@ class RedroomWebOrchestrator:
         self.progress_text: str = "Ready."
         self.progress_pct: float = 0.0
         self.batch_label: str = "Queue: Idle"
-        self._progress_tracks: Dict[str, ProgressTrack] = {
+        self._progress_tracks: dict[str, ProgressTrack] = {
             "pipeline": ProgressTrack(channel="pipeline", text="Ready.", batch_label="Queue: Idle"),
             "promotion": ProgressTrack(channel="promotion", text="Idle.", batch_label="Transfers: Idle"),
             "solver": ProgressTrack(channel="solver", text="Idle.", batch_label="AI Solver: Idle"),
@@ -294,17 +311,17 @@ class RedroomWebOrchestrator:
         self.antigravity = AntigravityBridge(self.config, log_callback=self.log)
         self.pipeline.antigravity.log_callback = self.log
 
-        self.staged_items: List[StagedItem] = []
-        self.queue_entries: Dict[str, QueueEntry] = {}
-        self._id_to_key: Dict[str, str] = {}
-        self._dismissed_session_sources: List[Path] = []
-        self._history_cache: Tuple[float, List[Dict[str, Any]]] = (0.0, [])
-        self._unified_library_cache: Tuple[float, List[Dict[str, Any]]] = (0.0, [])
+        self.staged_items: list[StagedItem] = []
+        self.queue_entries: dict[str, QueueEntry] = {}
+        self._id_to_key: dict[str, str] = {}
+        self._dismissed_session_sources: list[Path] = []
+        self._history_cache: tuple[float, list[dict[str, Any]]] = (0.0, [])
+        self._unified_library_cache: tuple[float, list[dict[str, Any]]] = (0.0, [])
         self._last_queue_broadcast: float = 0.0
-        self._shutdown_callbacks: List[Callable[[], None]] = []
+        self._shutdown_callbacks: list[Callable[[], None]] = []
         self._is_shutting_down = threading.Event()
         self._hydration_done_event = threading.Event()
-        self._hydration_thread: Optional[threading.Thread] = None
+        self._hydration_thread: threading.Thread | None = None
         self.parity = ParityServiceManager(self.config, self.log)
 
         self.log(f"Redroom Engine v{__version__} initialized (Port :{self.config.web_port} • Auto Watcher: OFF).")
@@ -326,12 +343,11 @@ class RedroomWebOrchestrator:
     def _is_pipeline_busy_for_scheduler(self) -> bool:
         with self._lock:
             active_entries = any(
-                e.state == "processing" or e.consulting or e.promoting
-                for e in self.queue_entries.values()
+                e.state == "processing" or e.consulting or e.promoting for e in self.queue_entries.values()
             )
             return bool(self.scan_running or self.folder_solver_running or active_entries)
 
-    def _execute_scheduled_job(self, job: Dict[str, Any]) -> None:
+    def _execute_scheduled_job(self, job: dict[str, Any]) -> None:
         jid = str(job.get("id") or "").strip()
         jname = str(job.get("name") or jid)
         jprio = str(job.get("task_priority") or "below_normal").strip().lower()
@@ -363,16 +379,16 @@ class RedroomWebOrchestrator:
             except Exception:
                 pass
             try:
-                due_jobs = self.parity.evaluate_and_pop_due_jobs(
-                    pipeline_busy=self._is_pipeline_busy_for_scheduler()
-                )
+                due_jobs = self.parity.evaluate_and_pop_due_jobs(pipeline_busy=self._is_pipeline_busy_for_scheduler())
                 for job in due_jobs:
                     self._execute_scheduled_job(job)
             except Exception:
                 pass
 
     def start_async_hydration(self, include_fast_local_scan: bool = True) -> None:
-        """Spawns background daemon hydration so Uvicorn binds port :5180 immediately without blocking on disk/NAS scans."""
+        """Spawns background daemon hydration so Uvicorn binds port :5180 immediately without blocking on disk/NAS
+        scans.
+        """
         if self._hydration_thread is not None and self._hydration_thread.is_alive():
             return
         self._hydration_done_event.clear()
@@ -391,7 +407,10 @@ class RedroomWebOrchestrator:
                 time.sleep(0.05)
                 self.reload_staged_from_disk(broadcast=True, check_library_index=False)
             try:
-                if getattr(self.pipeline.library_index, "_loaded", False) or self.pipeline.library_index.cache_path.exists():
+                if (
+                    getattr(self.pipeline.library_index, "_loaded", False)
+                    or self.pipeline.library_index.cache_path.exists()
+                ):
                     self.pipeline.library_index.load_from_cache_or_refresh(root_timeout_seconds=3.0)
                 else:
                     self.pipeline.library_index.refresh(root_timeout_seconds=3.0)
@@ -436,13 +455,15 @@ class RedroomWebOrchestrator:
     def register_shutdown_callback(self, cb: Callable[[], None]) -> None:
         self._shutdown_callbacks.append(cb)
 
-    def set_tray_notifier(self, fn: Optional[Callable[[str, str, bool], None]]) -> None:
+    def set_tray_notifier(self, fn: Callable[[str, str, bool], None] | None) -> None:
         self.parity.set_tray_notifier(fn)
 
-    def get_tray_status(self) -> Dict[str, Any]:
+    def get_tray_status(self) -> dict[str, Any]:
         with self._lock:
             has_failed = any(e.state == "failed" for e in self.queue_entries.values())
-            active_n = sum(1 for e in self.queue_entries.values() if e.state == "processing" or e.consulting or e.promoting)
+            active_n = sum(
+                1 for e in self.queue_entries.values() if e.state == "processing" or e.consulting or e.promoting
+            )
             busy = bool(self.scan_running or self.folder_solver_running or active_n > 0)
             mode = "error" if (has_failed and not busy) else ("busy" if busy else "idle")
             detail = self.progress_text if busy else ("Attention Needed" if mode == "error" else "Idle")
@@ -483,7 +504,7 @@ class RedroomWebOrchestrator:
             return "OK"
         return "INFO"
 
-    def log(self, msg: str, level: Optional[str] = None, write_file: bool = True) -> None:
+    def log(self, msg: str, level: str | None = None, write_file: bool = True) -> None:
         raw = str(msg or "").rstrip()
         if not raw:
             return
@@ -507,17 +528,11 @@ class RedroomWebOrchestrator:
         # MediaPipeline.log() already wrote `msg` to disk; avoid duplicate log file lines.
         self.log(msg, write_file=False)
 
-    def _build_active_activity_locked(self) -> Dict[str, Any]:
+    def _build_active_activity_locked(self) -> dict[str, Any]:
         subprocs = self.config.get_active_subprocesses()
-        consulting_files = [
-            e.source_path.name for e in self.queue_entries.values() if e.consulting
-        ]
-        promoting_files = [
-            e.source_path.name for e in self.queue_entries.values() if e.promoting
-        ]
-        processing_files = [
-            e.source_path.name for e in self.queue_entries.values() if e.state == "processing"
-        ]
+        consulting_files = [e.source_path.name for e in self.queue_entries.values() if e.consulting]
+        promoting_files = [e.source_path.name for e in self.queue_entries.values() if e.promoting]
+        processing_files = [e.source_path.name for e in self.queue_entries.values() if e.state == "processing"]
         busy = bool(
             self.scan_running
             or self.folder_solver_running
@@ -554,9 +569,9 @@ class RedroomWebOrchestrator:
         channel: str,
         text: str,
         pct: float,
-        batch_label: Optional[str] = None,
+        batch_label: str | None = None,
         speed_str: str = "",
-        active: Optional[bool] = None,
+        active: bool | None = None,
     ) -> None:
         """Sets progress for an isolated execution track and broadcasts partitioned SSE telemetry."""
         now = time.monotonic()
@@ -577,7 +592,9 @@ class RedroomWebOrchestrator:
                 track.batch_label = batch_label
             if speed_str:
                 track.speed_str = speed_str
-            is_pipeline_active = self.scan_running or any(ent.state == "processing" for ent in self.queue_entries.values())
+            is_pipeline_active = self.scan_running or any(
+                ent.state == "processing" for ent in self.queue_entries.values()
+            )
             if active is not None:
                 track.active = active
             else:
@@ -618,7 +635,7 @@ class RedroomWebOrchestrator:
             }
         self.sse.publish("progress", payload)
 
-    def _set_progress(self, text: str, pct: float, batch_label: Optional[str] = None) -> None:
+    def _set_progress(self, text: str, pct: float, batch_label: str | None = None) -> None:
         """Sets progress on the primary pipeline track."""
         self._set_track_progress("pipeline", text, pct, batch_label=batch_label)
 
@@ -690,17 +707,17 @@ class RedroomWebOrchestrator:
                 sz = 0.0
                 if it.staged_mkv.exists() and (it.is_split_child or it.additional_source_paths):
                     try:
-                        sz = round(it.staged_mkv.stat().st_size / (1024 ** 3), 2)
+                        sz = round(it.staged_mkv.stat().st_size / (1024**3), 2)
                     except OSError:
                         sz = 0.0
                 elif it.source_path.exists():
                     try:
-                        sz = round(it.source_path.stat().st_size / (1024 ** 3), 2)
+                        sz = round(it.source_path.stat().st_size / (1024**3), 2)
                     except OSError:
                         sz = 0.0
                 elif it.staged_mkv.exists():
                     try:
-                        sz = round(it.staged_mkv.stat().st_size / (1024 ** 3), 2)
+                        sz = round(it.staged_mkv.stat().st_size / (1024**3), 2)
                     except OSError:
                         sz = 0.0
 
@@ -779,8 +796,8 @@ class RedroomWebOrchestrator:
         self.batch_label = " • ".join(parts) if parts else "Queue: Idle"
 
     @staticmethod
-    def _compact_candidate(cand: Any) -> Dict[str, Any]:
-        """Strips bulky TMDB crew/guest_stars arrays from serialized queue candidates to keep HTTP/SSE snapshots lean."""
+    def _compact_candidate(cand: Any) -> dict[str, Any]:
+        """Strips bulky TMDB crew/guest_stars arrays from serialized queue candidates."""
         if not isinstance(cand, dict):
             return {}
         keep_keys = (
@@ -806,13 +823,13 @@ class RedroomWebOrchestrator:
             "ai_recommended",
             "reasoning",
         )
-        out: Dict[str, Any] = {k: cand[k] for k in keep_keys if k in cand}
+        out: dict[str, Any] = {k: cand[k] for k in keep_keys if k in cand}
         overview = str(cand.get("overview") or cand.get("synopsis_sample") or "").strip()
         if overview:
             out["overview"] = overview[:360]
         return out
 
-    def _serialize_entry(self, entry: QueueEntry) -> Dict[str, Any]:
+    def _serialize_entry(self, entry: QueueEntry) -> dict[str, Any]:
         it = entry.staged_item
         w_uid = (it.working_uid if it is not None else "") or ""
         item_id = self.compute_entry_id(entry.source_path, w_uid)
@@ -859,7 +876,7 @@ class RedroomWebOrchestrator:
                 "is_redundant_playall": is_redundant_playall,
                 "secondary_count": len(it.secondary_staged_dirs or []),
                 "confidence": round(float(res.confidence or 0.0), 4),
-                "confidence_pct": int(round(float(res.confidence or 0.0) * 100)),
+                "confidence_pct": round(float(res.confidence or 0.0) * 100),
                 "title": res.title,
                 "year": res.year,
                 "season_num": res.season_num,
@@ -888,7 +905,9 @@ class RedroomWebOrchestrator:
                 "error_reason": entry.error_reason,
             }
 
-        disp_title = entry.preview_title if (entry.state == "processing" and entry.preview_title) else entry.source_path.name
+        disp_title = (
+            entry.preview_title if (entry.state == "processing" and entry.preview_title) else entry.source_path.name
+        )
         sub_txt = entry.live_sub_status if (entry.state == "processing" and entry.live_sub_status) else default_sub_txt
         return {
             "id": item_id,
@@ -939,7 +958,7 @@ class RedroomWebOrchestrator:
             "error_reason": entry.error_reason,
         }
 
-    def serialize_queue(self) -> Dict[str, Any]:
+    def serialize_queue(self) -> dict[str, Any]:
         with self._lock:
             self.staged_items = [it for it in self.staged_items if it.staged_dir.exists()]
             for key in list(self.queue_entries.keys()):
@@ -953,7 +972,10 @@ class RedroomWebOrchestrator:
                 self.queue_entries.values(),
                 key=lambda e: (
                     state_order.get(e.state, 9),
-                    0 if self.compute_entry_id(e.source_path, e.staged_item.working_uid if e.staged_item else "") in prio_set else 1,
+                    0
+                    if self.compute_entry_id(e.source_path, e.staged_item.working_uid if e.staged_item else "")
+                    in prio_set
+                    else 1,
                     0 if (e.staged_item and not e.staged_item.match_result.is_verified) else 1,
                     e.source_path.name.lower(),
                     (e.staged_item.working_uid.lower() if e.staged_item and e.staged_item.working_uid else ""),
@@ -983,7 +1005,7 @@ class RedroomWebOrchestrator:
                     "active": active_n,
                     "queued": queued_n,
                     "session_promoted": self.session_promoted_count,
-                    "session_promoted_gb": round(self.session_promoted_bytes / (1024 ** 3), 2),
+                    "session_promoted_gb": round(self.session_promoted_bytes / (1024**3), 2),
                 },
                 "batch_label": self.batch_label,
                 "scan_running": self.scan_running,
@@ -1005,7 +1027,7 @@ class RedroomWebOrchestrator:
         self._last_queue_broadcast = now
         self.sse.publish("queue_update", self.serialize_queue())
 
-    def serialize_config(self) -> Dict[str, Any]:
+    def serialize_config(self) -> dict[str, Any]:
         from redroom.web.auth import build_secret_status_payload
 
         c = self.config
@@ -1021,7 +1043,7 @@ class RedroomWebOrchestrator:
             "cache_dir": str(c.cache_dir),
             "log_dir": str(c.log_dir),
             "confidence_threshold": round(float(c.confidence_threshold), 4),
-            "confidence_threshold_pct": int(round(float(c.confidence_threshold) * 100)),
+            "confidence_threshold_pct": round(float(c.confidence_threshold) * 100),
             "subtitle_mode": c.subtitle_mode,
             "process_priority_name": c.process_priority_name,
             "ai_escalation_mode": c.ai_escalation_mode,
@@ -1065,7 +1087,7 @@ class RedroomWebOrchestrator:
             "dry_run_mode": self.parity.dry_run_mode,
         }
 
-    def get_snapshot(self, include_logs: bool = True, max_logs: Optional[int] = None) -> Dict[str, Any]:
+    def get_snapshot(self, include_logs: bool = True, max_logs: int | None = None) -> dict[str, Any]:
         q_data = self.serialize_queue()
         with self._lock:
             if include_logs:
@@ -1082,7 +1104,7 @@ class RedroomWebOrchestrator:
             "logs": logs_list,
         }
 
-    def update_config(self, patch_data: Dict[str, Any]) -> Dict[str, Any]:
+    def update_config(self, patch_data: dict[str, Any]) -> dict[str, Any]:
         source_changed = False
         libraries_changed = False
         prev_auto_promote = bool(self.auto_promote)
@@ -1090,7 +1112,9 @@ class RedroomWebOrchestrator:
             if "source_dir" in patch_data and str(patch_data["source_dir"]).strip():
                 new_src = Path(str(patch_data["source_dir"]).strip())
                 try:
-                    changed_src = self._queue_key(new_src.resolve()) != self._queue_key(self.config.source_dir.resolve())
+                    changed_src = self._queue_key(new_src.resolve()) != self._queue_key(
+                        self.config.source_dir.resolve()
+                    )
                 except OSError:
                     changed_src = self._queue_key(new_src) != self._queue_key(self.config.source_dir)
                 if changed_src:
@@ -1116,31 +1140,31 @@ class RedroomWebOrchestrator:
                 self.config.set_scratch_dir(Path(str(patch_data["scratch_dir"]).strip()), persist=False)
             if "confidence_threshold" in patch_data and patch_data["confidence_threshold"] is not None:
                 self.config.set_confidence_threshold(float(patch_data["confidence_threshold"]), persist=False)
-            if "subtitle_mode" in patch_data and patch_data["subtitle_mode"]:
+            if patch_data.get("subtitle_mode"):
                 self.config.set_subtitle_mode(str(patch_data["subtitle_mode"]), persist=False)
-            if "process_priority_name" in patch_data and patch_data["process_priority_name"]:
+            if patch_data.get("process_priority_name"):
                 self.config.set_process_priority(str(patch_data["process_priority_name"]), persist=False)
-            if "ai_escalation_mode" in patch_data and patch_data["ai_escalation_mode"]:
+            if patch_data.get("ai_escalation_mode"):
                 self.config.set_ai_escalation_mode(str(patch_data["ai_escalation_mode"]), persist=False)
             if "auto_stitch_parts" in patch_data and patch_data["auto_stitch_parts"] is not None:
                 self.config.auto_stitch_parts = bool(patch_data["auto_stitch_parts"])
             elif "autoStitchParts" in patch_data and patch_data["autoStitchParts"] is not None:
                 self.config.auto_stitch_parts = bool(patch_data["autoStitchParts"])
-            if "multipart_handling_mode" in patch_data and patch_data["multipart_handling_mode"]:
+            if patch_data.get("multipart_handling_mode"):
                 self.config.set_multipart_handling_mode(str(patch_data["multipart_handling_mode"]), persist=False)
-            elif "multipartHandlingMode" in patch_data and patch_data["multipartHandlingMode"]:
+            elif patch_data.get("multipartHandlingMode"):
                 self.config.set_multipart_handling_mode(str(patch_data["multipartHandlingMode"]), persist=False)
             if "inject_srt_into_mkv" in patch_data and patch_data["inject_srt_into_mkv"] is not None:
                 self.config.inject_srt_into_mkv = bool(patch_data["inject_srt_into_mkv"])
             elif "injectSrtIntoMkv" in patch_data and patch_data["injectSrtIntoMkv"] is not None:
                 self.config.inject_srt_into_mkv = bool(patch_data["injectSrtIntoMkv"])
-            if "subtitle_delivery_mode" in patch_data and patch_data["subtitle_delivery_mode"]:
+            if patch_data.get("subtitle_delivery_mode"):
                 self.config.set_subtitle_delivery_mode(str(patch_data["subtitle_delivery_mode"]), persist=False)
-            elif "subtitleDeliveryMode" in patch_data and patch_data["subtitleDeliveryMode"]:
+            elif patch_data.get("subtitleDeliveryMode"):
                 self.config.set_subtitle_delivery_mode(str(patch_data["subtitleDeliveryMode"]), persist=False)
-            if "tv_episode_ordering_source" in patch_data and patch_data["tv_episode_ordering_source"]:
+            if patch_data.get("tv_episode_ordering_source"):
                 self.config.set_tv_episode_ordering_source(str(patch_data["tv_episode_ordering_source"]), persist=False)
-            elif "tvEpisodeOrderingSource" in patch_data and patch_data["tvEpisodeOrderingSource"]:
+            elif patch_data.get("tvEpisodeOrderingSource"):
                 self.config.set_tv_episode_ordering_source(str(patch_data["tvEpisodeOrderingSource"]), persist=False)
             for bool_field in (
                 "enable_tier4_auto",
@@ -1180,7 +1204,7 @@ class RedroomWebOrchestrator:
                 if val > 1.0:
                     val /= 100.0
                 self.config.tv_runtime_tolerance_pct = max(0.02, min(0.50, val))
-            if "ui_density" in patch_data and patch_data["ui_density"]:
+            if patch_data.get("ui_density"):
                 d_val = str(patch_data["ui_density"]).strip().lower()
                 if d_val in ("compact", "comfortable", "touch"):
                     self.config.ui_density = d_val
@@ -1188,13 +1212,21 @@ class RedroomWebOrchestrator:
             if tmdb_in and str(tmdb_in).strip():
                 self.config.tmdb_api_key = str(tmdb_in).strip()
                 self.pipeline.tmdb.api_key = self.config.tmdb_api_key
-            osub_in = patch_data.get("open_subtitles_api_key") if "open_subtitles_api_key" in patch_data else patch_data.get("openSubtitlesApiKey")
+            osub_in = (
+                patch_data.get("open_subtitles_api_key")
+                if "open_subtitles_api_key" in patch_data
+                else patch_data.get("openSubtitlesApiKey")
+            )
             if osub_in is not None and str(osub_in).strip():
                 self.config.open_subtitles_api_key = str(osub_in).strip()
             if patch_data.get("clear_gemini_api_key") or patch_data.get("clearGeminiApiKey"):
                 self.config.clear_gemini_api_key(persist=False)
             elif "gemini_api_key" in patch_data or "geminiApiKey" in patch_data:
-                gem_in = patch_data.get("gemini_api_key") if "gemini_api_key" in patch_data else patch_data.get("geminiApiKey")
+                gem_in = (
+                    patch_data.get("gemini_api_key")
+                    if "gemini_api_key" in patch_data
+                    else patch_data.get("geminiApiKey")
+                )
                 if gem_in is not None and str(gem_in).strip():
                     self.config.gemini_api_key = str(gem_in).strip()
             if "antigravity_cli_path" in patch_data and patch_data["antigravity_cli_path"] is not None:
@@ -1219,6 +1251,7 @@ class RedroomWebOrchestrator:
             self.config.save()
             try:
                 from redroom.core.coexistence import sync_coexistence_manifest
+
                 sync_coexistence_manifest(self.config)
             except Exception:
                 pass
@@ -1254,7 +1287,9 @@ class RedroomWebOrchestrator:
 
         cfg_out = self.serialize_config()
         try:
-            self.parity.record_config_snapshot(cfg_out, reason=str(patch_data.get("_snapshot_reason") or "Settings Updated"))
+            self.parity.record_config_snapshot(
+                cfg_out, reason=str(patch_data.get("_snapshot_reason") or "Settings Updated")
+            )
         except Exception:
             pass
         self.sse.publish("config_updated", cfg_out)
@@ -1267,7 +1302,7 @@ class RedroomWebOrchestrator:
         state: str,
         stage_text: str,
         pct: float = 0.0,
-        staged_item: Optional[StagedItem] = None,
+        staged_item: StagedItem | None = None,
         raw_msg: str = "",
         force_broadcast: bool = False,
         working_uid: str = "",
@@ -1278,30 +1313,30 @@ class RedroomWebOrchestrator:
             entry = self.queue_entries.get(key)
             if entry is None:
                 sz = 0.0
-                if staged_item is not None and staged_item.staged_mkv.exists() and (
-                    staged_item.is_split_child or staged_item.additional_source_paths
+                if (
+                    staged_item is not None
+                    and staged_item.staged_mkv.exists()
+                    and (staged_item.is_split_child or staged_item.additional_source_paths)
                 ):
                     try:
-                        sz = round(staged_item.staged_mkv.stat().st_size / (1024 ** 3), 2)
+                        sz = round(staged_item.staged_mkv.stat().st_size / (1024**3), 2)
                     except OSError:
                         sz = 0.0
                 elif source_path.exists():
                     try:
-                        sz = round(source_path.stat().st_size / (1024 ** 3), 2)
+                        sz = round(source_path.stat().st_size / (1024**3), 2)
                     except OSError:
                         sz = 0.0
                 elif staged_item is not None and staged_item.staged_mkv.exists():
                     try:
-                        sz = round(staged_item.staged_mkv.stat().st_size / (1024 ** 3), 2)
+                        sz = round(staged_item.staged_mkv.stat().st_size / (1024**3), 2)
                     except OSError:
                         sz = 0.0
                 entry = QueueEntry(source_path=source_path, size_gb=sz)
                 self.queue_entries[key] = entry
                 self._id_to_key[self.compute_entry_id(source_path, eff_uid)] = key
 
-            has_existing_staged = (
-                entry.staged_item is not None and entry.staged_item.staged_dir.exists()
-            )
+            has_existing_staged = entry.staged_item is not None and entry.staged_item.staged_dir.exists()
             if state == "queued" and entry.state == "staged" and has_existing_staged:
                 # Never overwrite or hide an already-finished staged item when Auto Watcher scans the directory!
                 return
@@ -1334,7 +1369,7 @@ class RedroomWebOrchestrator:
                     staged_item.is_split_child or staged_item.additional_source_paths
                 ):
                     try:
-                        entry.size_gb = round(staged_item.staged_mkv.stat().st_size / (1024 ** 3), 2)
+                        entry.size_gb = round(staged_item.staged_mkv.stat().st_size / (1024**3), 2)
                     except OSError:
                         pass
                 elif entry.size_gb <= 0:
@@ -1343,7 +1378,7 @@ class RedroomWebOrchestrator:
                             try:
                                 st_sz = cand_p.stat().st_size
                                 if st_sz > 0:
-                                    entry.size_gb = round(st_sz / (1024 ** 3), 2)
+                                    entry.size_gb = round(st_sz / (1024**3), 2)
                                     break
                             except OSError:
                                 pass
@@ -1357,13 +1392,13 @@ class RedroomWebOrchestrator:
                     ]
             elif entry.size_gb <= 0 and source_path.exists():
                 try:
-                    entry.size_gb = round(source_path.stat().st_size / (1024 ** 3), 2)
+                    entry.size_gb = round(source_path.stat().st_size / (1024**3), 2)
                 except OSError:
                     pass
 
         self.broadcast_queue(force=force_broadcast or (state != prev_state) or state in ("staged", "failed", "skipped"))
 
-    def start_scan(self) -> Dict[str, Any]:
+    def start_scan(self) -> dict[str, Any]:
         """Launches a full Scan & Stage batch run in a background worker thread."""
         with self._lock:
             if self.scan_running:
@@ -1395,13 +1430,13 @@ class RedroomWebOrchestrator:
                     covered_source_keys: set[str] = set()
                     for it_act in active_staged_items:
                         covered_source_keys.add(self._queue_key(it_act.source_path))
-                        for add_p in (it_act.additional_source_paths or []):
+                        for add_p in it_act.additional_source_paths or []:
                             covered_source_keys.add(self._queue_key(add_p))
                         e_key = self._entry_key(it_act.source_path, it_act.working_uid)
                         self._id_to_key[self.compute_entry_id(it_act.source_path, it_act.working_uid)] = e_key
                         if e_key not in self.queue_entries:
                             sz_st = (
-                                round(it_act.staged_mkv.stat().st_size / (1024 ** 3), 2)
+                                round(it_act.staged_mkv.stat().st_size / (1024**3), 2)
                                 if it_act.staged_mkv.exists()
                                 else 0.0
                             )
@@ -1414,13 +1449,13 @@ class RedroomWebOrchestrator:
                                 staged_item=it_act,
                             )
 
-                    files_to_process: List[Path] = []
+                    files_to_process: list[Path] = []
                     for f in files:
                         base_key = self._queue_key(f)
                         if base_key in covered_source_keys:
                             continue
                         self._id_to_key[self.compute_item_id(f)] = base_key
-                        sz = round(f.stat().st_size / (1024 ** 3), 2) if f.exists() else 0.0
+                        sz = round(f.stat().st_size / (1024**3), 2) if f.exists() else 0.0
                         files_to_process.append(f)
                         self.queue_entries[base_key] = QueueEntry(
                             source_path=f,
@@ -1433,7 +1468,8 @@ class RedroomWebOrchestrator:
 
                 if not files_to_process:
                     self.log(
-                        f"[Scan & Stage] All {len(covered_source_keys)} source MKV rip(s) are already staged in queue (0 new rips to process)."
+                        f"[Scan & Stage] All {len(covered_source_keys)} source MKV rip(s) are already staged in "
+                        "queue (0 new rips to process)."
                     )
                     self._set_progress("All source rips are already staged.", 100.0)
                     return
@@ -1441,10 +1477,10 @@ class RedroomWebOrchestrator:
                 from redroom.core.pipeline import _is_probable_compilation_file
 
                 total = len(files_to_process)
-                staged_batch: List[StagedItem] = []
+                staged_batch: list[StagedItem] = []
 
-                standalone_pass: List[Path] = []
-                compilation_pass: List[Path] = []
+                standalone_pass: list[Path] = []
+                compilation_pass: list[Path] = []
                 if total > 1:
                     for f in files_to_process:
                         if _is_probable_compilation_file(f, sibling_paths=files_to_process):
@@ -1452,7 +1488,7 @@ class RedroomWebOrchestrator:
                         else:
                             standalone_pass.append(f)
                 if not standalone_pass or not compilation_pass:
-                    passes: List[List[Path]] = [files_to_process]
+                    passes: list[list[Path]] = [files_to_process]
                 else:
                     passes = [standalone_pass, compilation_pass]
                     with self._lock:
@@ -1465,8 +1501,8 @@ class RedroomWebOrchestrator:
                 global_idx = 0
                 cfg_ai_mode = str(getattr(self.config, "ai_escalation_mode", "tiered") or "tiered").strip().lower()
 
-                for pass_idx, pass_files in enumerate(passes, start=1):
-                    pass_staged: List[StagedItem] = []
+                for _pass_idx, pass_files in enumerate(passes, start=1):
+                    pass_staged: list[StagedItem] = []
                     for f in pass_files:
                         if self.pipeline.cancel_requested:
                             self.log("[Scan & Stage] Cancelled by user.")
@@ -1474,7 +1510,11 @@ class RedroomWebOrchestrator:
                         global_idx += 1
                         idx = global_idx
 
-                        self._set_progress(f"Processing [{idx}/{total}] {f.name}", ((idx - 1) / total) * 100.0, f"File {idx} of {total}")
+                        self._set_progress(
+                            f"Processing [{idx}/{total}] {f.name}",
+                            ((idx - 1) / total) * 100.0,
+                            f"File {idx} of {total}",
+                        )
                         self._update_entry_status(f, "processing", "🔍 [1/5] Probing...", 5.0, force_broadcast=True)
 
                         def _file_progress(msg: str, pct: float, cur_idx: int = idx, cur_file: Path = f) -> None:
@@ -1515,27 +1555,37 @@ class RedroomWebOrchestrator:
                         else:
                             self._update_entry_status(f, "skipped", "🔒 Skipped (Locked)", 0.0, force_broadcast=True)
 
-                    # Batch AI Escalation for eligible unverified items in this pass (so standalone tracks verify before compilation pass)
+                    # Batch AI Escalation for eligible unverified items in this pass (so standalone tracks verify
+                    # before compilation pass)
                     unverified = [
-                        it for it in pass_staged
+                        it
+                        for it in pass_staged
                         if (not it.match_result.is_verified or it.match_result.requires_escalation)
                         and "play-all" not in (it.match_result.method or "").lower()
                     ]
-                    if unverified and not self.pipeline.cancel_requested and cfg_ai_mode not in ("manual", "off", "none", "disabled"):
-                        self.log(f"[Batch Escalation] Escalating {len(unverified)} unverified item(s) to Antigravity...")
+                    if (
+                        unverified
+                        and not self.pipeline.cancel_requested
+                        and cfg_ai_mode not in ("manual", "off", "none", "disabled")
+                    ):
+                        self.log(
+                            f"[Batch Escalation] Escalating {len(unverified)} unverified item(s) to Antigravity..."
+                        )
                         self._set_progress(f"Escalating {len(unverified)} item(s) via Batch Micro-Brief...", 92.0)
                         items_payload = []
                         for it in unverified:
                             clean_t, _ = self.pipeline.clean_title_from_path(it.source_path)
                             b_key = f"{it.source_path.name}#{it.working_uid}" if it.working_uid else it.source_path.name
-                            items_payload.append({
-                                "key": b_key,
-                                "hint": clean_t,
-                                "filename": it.source_path.name,
-                                "runtime_seconds": it.runtime_seconds,
-                                "dialogue_samples": it.dialogue_samples,
-                                "candidates": it.match_result.candidates_ranked,
-                            })
+                            items_payload.append(
+                                {
+                                    "key": b_key,
+                                    "hint": clean_t,
+                                    "filename": it.source_path.name,
+                                    "runtime_seconds": it.runtime_seconds,
+                                    "dialogue_samples": it.dialogue_samples,
+                                    "candidates": it.match_result.candidates_ranked,
+                                }
+                            )
                         batch_brief = self.pipeline.antigravity.build_batch_micro_prompt(items_payload)
                         try:
                             batch_responses = self.pipeline.antigravity.consult_batch(batch_brief)
@@ -1547,28 +1597,37 @@ class RedroomWebOrchestrator:
                             b_key = f"{it.source_path.name}#{it.working_uid}" if it.working_uid else it.source_path.name
                             resp = batch_responses.get(b_key) or batch_responses.get(it.source_path.name)
                             if resp and float(resp.get("confidence", 0) or 0) >= self.config.confidence_threshold:
-                                self._apply_ai_resolution_to_item(it, resp, default_label="Antigravity Batch Micro-Brief")
+                                self._apply_ai_resolution_to_item(
+                                    it, resp, default_label="Antigravity Batch Micro-Brief"
+                                )
 
-                        # Tier 2 -> Tier 3 deep escalation for remaining items when ai_escalation_mode in ('tiered', 'tier4')
+                        # Tier 2 -> Tier 3 deep escalation for remaining items when ai_escalation_mode in ('tiered',
+                        # 'tier4')
                         still_unverified = [it for it in unverified if not it.match_result.is_verified]
-                        if still_unverified and cfg_ai_mode in ("tiered", "tier4") and not self.pipeline.cancel_requested:
+                        if (
+                            still_unverified
+                            and cfg_ai_mode in ("tiered", "tier4")
+                            and not self.pipeline.cancel_requested
+                        ):
                             for it in still_unverified:
                                 if self.pipeline.cancel_requested:
                                     break
                                 self._run_consult_worker(it, max_tier_cap=3)
 
-                # Optional Auto Tier 4 Uncapped Deep Forensics Pass (`enable_tier4_auto` or `ai_escalation_mode == 'tier4'`)
+                # Optional Auto Tier 4 Uncapped Deep Forensics Pass (`enable_tier4_auto` or `ai_escalation_mode ==
+                # 'tier4'`)
                 tier4_holdouts = [
-                    it for it in staged_batch
-                    if not it.match_result.is_verified
-                    and "play-all" not in (it.match_result.method or "").lower()
+                    it
+                    for it in staged_batch
+                    if not it.match_result.is_verified and "play-all" not in (it.match_result.method or "").lower()
                 ]
                 auto_t4_enabled = cfg_ai_mode == "tier4" or (
                     cfg_ai_mode == "tiered" and bool(getattr(self.config, "enable_tier4_auto", False))
                 )
                 if tier4_holdouts and auto_t4_enabled and not self.pipeline.cancel_requested:
                     self.log(
-                        f"🔬 [Auto Tier 4 Uncapped] {len(tier4_holdouts)} holdout item(s) still < {int(self.config.confidence_threshold * 100)}% "
+                        f"🔬 [Auto Tier 4 Uncapped] {len(tier4_holdouts)} holdout item(s) still < "
+                        f"{int(self.config.confidence_threshold * 100)}% "
                         f"after Tiers 1-3 — launching uncapped non-destructive deep forensics..."
                     )
                     self.solve_folder_with_ai(wait=True, tier4_unleashed=True)
@@ -1597,8 +1656,10 @@ class RedroomWebOrchestrator:
         threading.Thread(target=_scan_worker, daemon=True, name="rr-scan-worker").start()
         return {"ok": True, "scan_running": True}
 
-    def cancel_scan(self) -> Dict[str, Any]:
-        """Cancels any running batch scan, folder solver, or item consultation and terminates active child media subprocesses immediately."""
+    def cancel_scan(self) -> dict[str, Any]:
+        """Cancels any running batch scan, folder solver, or item consultation and terminates active child media
+        subprocesses immediately.
+        """
         self.pipeline.cancel_requested = True
         killed = self.config.terminate_active_subprocesses()
         with self._lock:
@@ -1620,7 +1681,7 @@ class RedroomWebOrchestrator:
         self.broadcast_queue(force=True)
         return {"ok": True, "subprocesses_terminated": killed}
 
-    def stop_all_activity(self) -> Dict[str, Any]:
+    def stop_all_activity(self) -> dict[str, Any]:
         """Universal emergency kill-switch: stops Auto Watcher, cancels all active scans/AI consultations,
         and terminates all active child subprocesses (`ffmpeg`, `mkvmerge`, `mkvextract`, `whisper`, `agy`)."""
         self.pipeline.cancel_requested = True
@@ -1658,7 +1719,7 @@ class RedroomWebOrchestrator:
             "folder_solver_running": self.folder_solver_running,
         }
 
-    def force_clear_staging(self, soft_delete: bool = True) -> Dict[str, Any]:
+    def force_clear_staging(self, soft_delete: bool = True) -> dict[str, Any]:
         """Atomically stops active work, validates fail-closed `.staging` boundaries, snapshots `.staged_meta.json`
         and sidecar `.srt` files into rotatable Quarantine (`scratch/quarantine`), purges `.staging`
         subdirectories/files while leaving raw source `.mkv` rips 100% untouched, and resets the queue."""
@@ -1682,20 +1743,23 @@ class RedroomWebOrchestrator:
             resolved_staging == resolved_source or resolved_staging in resolved_source.parents
         ):
             raise ValueError(
-                f"Fail-closed staging purge blocked: staging_dir '{resolved_staging}' overlaps or contains source_dir '{resolved_source}'."
+                f"Fail-closed staging purge blocked: staging_dir '{resolved_staging}' overlaps or contains "
+                f"source_dir '{resolved_source}'."
             )
         if resolved_processed is not None and (
             resolved_staging == resolved_processed or resolved_staging in resolved_processed.parents
         ):
             raise ValueError(
-                f"Fail-closed staging purge blocked: staging_dir '{resolved_staging}' overlaps or contains processed_dir '{resolved_processed}'."
+                f"Fail-closed staging purge blocked: staging_dir '{resolved_staging}' overlaps or contains "
+                f"processed_dir '{resolved_processed}'."
             )
         if resolved_staging.name.lower() != ".staging" and "staging" not in resolved_staging.name.lower():
             raise ValueError(
-                f"Fail-closed staging purge blocked: directory name '{resolved_staging.name}' is not a dedicated '.staging' directory."
+                f"Fail-closed staging purge blocked: directory name '{resolved_staging.name}' is not a dedicated "
+                "'.staging' directory."
             )
 
-        quarantine_path: Optional[Path] = None
+        quarantine_path: Path | None = None
         if soft_delete and resolved_staging.exists():
             try:
                 quarantine_path = self.parity.snapshot_staging_to_quarantine(resolved_staging)
@@ -1731,7 +1795,8 @@ class RedroomWebOrchestrator:
 
         reloaded_n = self.reload_staged_from_disk(broadcast=True)
         self.log(
-            f"🧹 [Clear & Reload Staging] Purged {removed_dirs} staged folder(s) and {removed_files} file(s) from '{resolved_staging}'. "
+            f"🧹 [Clear & Reload Staging] Purged {removed_dirs} staged folder(s) and {removed_files} file(s) from "
+            f"'{resolved_staging}'. "
             f"Raw source rips in '{self.config.source_dir}' are 100% untouched."
         )
         self._set_progress("🧹 Staging cleared & reloaded (raw source rips untouched).", 0.0)
@@ -1746,7 +1811,7 @@ class RedroomWebOrchestrator:
             "quarantine_path": str(quarantine_path) if quarantine_path else "",
         }
 
-    def set_watcher(self, enabled: bool) -> Dict[str, Any]:
+    def set_watcher(self, enabled: bool) -> dict[str, Any]:
         """Toggles the background folder watcher ON or OFF (always starts OFF on daemon launch)."""
         with self._watcher_lock:
             if enabled:
@@ -1766,7 +1831,7 @@ class RedroomWebOrchestrator:
                     self.config.reset_abort_flag()
                     self.pipeline.cancel_requested = False
                     watch_path = self.config.source_dir
-                    already_handled_paths: List[Path] = list(self._dismissed_session_sources)
+                    already_handled_paths: list[Path] = list(self._dismissed_session_sources)
                     for it in self.staged_items:
                         if it.staged_dir.exists():
                             already_handled_paths.append(it.source_path)
@@ -1824,7 +1889,7 @@ class RedroomWebOrchestrator:
                         st: str,
                         stage_txt: str,
                         pct: float = 0.0,
-                        staged_it: Optional[StagedItem] = None,
+                        staged_it: StagedItem | None = None,
                     ) -> None:
                         if st == "promoted":
                             w_uid = staged_it.working_uid if staged_it is not None else ""
@@ -1843,10 +1908,11 @@ class RedroomWebOrchestrator:
                         badge = concise_stage_badge(raw_msg, pct) if st == "processing" else raw_msg
                         self._update_entry_status(src_p, st, badge, pct, staged_item=staged_it, raw_msg=raw_msg)
 
-                    def _on_watcher_promote(st_item: StagedItem) -> Union[bool, str]:
+                    def _on_watcher_promote(st_item: StagedItem) -> bool | str:
                         if not self._is_eligible_for_auto_promote(st_item):
                             self.log(
-                                f"⏸️ [Watcher Auto-Promote] Deferred '{st_item.source_path.name}' due to existing library master collision ({st_item.collision_type})."
+                                f"⏸️ [Watcher Auto-Promote] Deferred '{st_item.source_path.name}' due to "
+                                f"existing library master collision ({st_item.collision_type})."
                             )
                             return False
                         key = self._entry_key(st_item.source_path, st_item.working_uid)
@@ -1868,7 +1934,10 @@ class RedroomWebOrchestrator:
                                     preclaimed=True,
                                 )
                             except Exception as exc:
-                                self.log(f"[Watcher Auto-Promote] Failed promoting '{target_item.canonical_stem}': {exc}", level="ERROR")
+                                self.log(
+                                    f"[Watcher Auto-Promote] Failed promoting '{target_item.canonical_stem}': {exc}",
+                                    level="ERROR",
+                                )
 
                         try:
                             fut = self._promotion_executor.submit(_bg_promote)
@@ -1938,7 +2007,7 @@ class RedroomWebOrchestrator:
             self.broadcast_queue(force=True)
             return {"ok": True, "watcher_active": False}
 
-    def _find_entry_by_id(self, item_id: str) -> Optional[QueueEntry]:
+    def _find_entry_by_id(self, item_id: str) -> QueueEntry | None:
         with self._lock:
             key = self._id_to_key.get(item_id)
             if key and key in self.queue_entries:
@@ -1956,13 +2025,13 @@ class RedroomWebOrchestrator:
         if ts_val is None:
             return 0
         if isinstance(ts_val, (int, float)):
-            return max(0, int(round(float(ts_val) * 1000.0)))
+            return max(0, round(float(ts_val) * 1000.0))
         s = str(ts_val).strip().replace(",", ".")
         if not s:
             return 0
         if ":" not in s:
             try:
-                return max(0, int(round(float(s) * 1000.0)))
+                return max(0, round(float(s) * 1000.0))
             except ValueError:
                 return 0
         parts = s.split(":")
@@ -1973,7 +2042,7 @@ class RedroomWebOrchestrator:
                 sec_total = int(parts[0]) * 60.0 + float(parts[1])
             else:
                 sec_total = float(parts[0])
-            return max(0, int(round(sec_total * 1000.0)))
+            return max(0, round(sec_total * 1000.0))
         except ValueError:
             return 0
 
@@ -2002,13 +2071,15 @@ class RedroomWebOrchestrator:
     def _collect_verified_or_promoted_episodes(
         self,
         show_title: str,
-        tmdb_id: Optional[int] = None,
-        exclude_key: Optional[str] = None,
-    ) -> Dict[Tuple[int, int], Dict[str, Any]]:
-        """Returns `{(season_num, episode_num): info}` across verified staged items AND promoted files in `processed_dir`."""
+        tmdb_id: int | None = None,
+        exclude_key: str | None = None,
+    ) -> dict[tuple[int, int], dict[str, Any]]:
+        """Returns `{(season_num, episode_num): info}` across verified staged items AND promoted files in
+        `processed_dir`.
+        """
         norm_target = self._normalize_show_key(show_title)
         target_tid = int(tmdb_id) if (tmdb_id is not None and str(tmdb_id).isdigit() and int(tmdb_id) > 0) else None
-        found: Dict[Tuple[int, int], Dict[str, Any]] = {}
+        found: dict[tuple[int, int], dict[str, Any]] = {}
 
         with self._lock:
             staged_snapshot = list(self.staged_items)
@@ -2072,13 +2143,15 @@ class RedroomWebOrchestrator:
                     if not norm_dir:
                         continue
                     if norm_dir != norm_target and not (
-                        len(norm_target) >= 6 and len(norm_dir) >= 6 and (norm_target in norm_dir or norm_dir in norm_target)
+                        len(norm_target) >= 6
+                        and len(norm_dir) >= 6
+                        and (norm_target in norm_dir or norm_dir in norm_target)
                     ):
                         continue
                     m_yr = re.search(r"\((\d{4})\)", show_dir.name)
                     dir_yr = int(m_yr.group(1)) if m_yr else None
                     dir_show_clean = re.sub(r"\s*\(\d{4}\)\s*$", "", show_dir.name).strip() or show_title
-                    candidate_mkvs: List[Path] = []
+                    candidate_mkvs: list[Path] = []
                     for child in show_dir.iterdir():
                         if child.is_file() and child.suffix.lower() == ".mkv":
                             candidate_mkvs.append(child)
@@ -2115,21 +2188,22 @@ class RedroomWebOrchestrator:
 
         return found
 
-    def _build_folder_context_payload(self, target_source_path: Path) -> List[Dict[str, Any]]:
+    def _build_folder_context_payload(self, target_source_path: Path) -> list[dict[str, Any]]:
         """Builds a complete holistic folder dossier across staged siblings AND already-promoted season episodes."""
         parent_key = self._queue_key(target_source_path.parent)
         with self._lock:
             siblings = [
-                it for it in self.staged_items
+                it
+                for it in self.staged_items
                 if it.staged_dir.exists() and self._queue_key(it.source_path.parent) == parent_key
             ]
         siblings.sort(key=lambda it: (it.source_path.name.lower(), (it.working_uid or "").lower()))
-        payload: List[Dict[str, Any]] = []
+        payload: list[dict[str, Any]] = []
         hint_show = ""
-        hint_tmdb: Optional[int] = None
-        hint_season: Optional[int] = None
-        hint_year: Optional[int] = None
-        staged_verified_se: set[Tuple[int, int]] = set()
+        hint_tmdb: int | None = None
+        hint_season: int | None = None
+        hint_year: int | None = None
+        staged_verified_se: set[tuple[int, int]] = set()
 
         for it in siblings:
             mr = it.match_result
@@ -2149,29 +2223,29 @@ class RedroomWebOrchestrator:
 
             diag = it.dialogue_samples or {}
             b_key = f"{it.source_path.name}#{it.working_uid}" if it.working_uid else it.source_path.name
-            payload.append({
-                "key": b_key,
-                "filename": it.source_path.name,
-                "source_path": str(it.source_path),
-                "staged_dir": str(it.staged_dir),
-                "staged_mkv": str(it.staged_mkv),
-                "working_uid": it.working_uid,
-                "runtime_seconds": float(it.runtime_seconds or 0.0),
-                "probed_runtime_min": round(float(it.runtime_seconds or 0.0) / 60.0, 2),
-                "is_verified": bool(it.match_result.is_verified),
-                "claimed_match": it.canonical_stem if it.match_result.is_verified else "",
-                "confidence": round(float(it.match_result.confidence or 0.0), 3),
-                "show_title": it.match_result.title,
-                "year": it.match_result.year,
-                "season_number": it.match_result.season_num,
-                "episode_number": it.match_result.episode_num,
-                "opening_line": str(diag.get("opening") or ""),
-                "middle_line": str(diag.get("middle") or ""),
-                "closing_line": str(diag.get("climax") or ""),
-                "dialogue_fragments": [
-                    str(diag[k]) for k in ("opening", "middle", "climax") if diag.get(k)
-                ],
-            })
+            payload.append(
+                {
+                    "key": b_key,
+                    "filename": it.source_path.name,
+                    "source_path": str(it.source_path),
+                    "staged_dir": str(it.staged_dir),
+                    "staged_mkv": str(it.staged_mkv),
+                    "working_uid": it.working_uid,
+                    "runtime_seconds": float(it.runtime_seconds or 0.0),
+                    "probed_runtime_min": round(float(it.runtime_seconds or 0.0) / 60.0, 2),
+                    "is_verified": bool(it.match_result.is_verified),
+                    "claimed_match": it.canonical_stem if it.match_result.is_verified else "",
+                    "confidence": round(float(it.match_result.confidence or 0.0), 3),
+                    "show_title": it.match_result.title,
+                    "year": it.match_result.year,
+                    "season_number": it.match_result.season_num,
+                    "episode_number": it.match_result.episode_num,
+                    "opening_line": str(diag.get("opening") or ""),
+                    "middle_line": str(diag.get("middle") or ""),
+                    "closing_line": str(diag.get("climax") or ""),
+                    "dialogue_fragments": [str(diag[k]) for k in ("opening", "middle", "climax") if diag.get(k)],
+                }
+            )
 
         if not hint_show or hint_show == "Unknown":
             t_cands, inf_yr = self.pipeline.extract_title_candidates_from_path(target_source_path)
@@ -2180,9 +2254,8 @@ class RedroomWebOrchestrator:
             if inf_yr and hint_year is None:
                 hint_year = inf_yr
         if hint_season is None:
-            m_s = (
-                re.search(r"\bS(\d{1,2})(?:E\d+\b|\b)", target_source_path.name, re.IGNORECASE)
-                or re.search(r"\bSeason\s*(\d{1,2})\b", str(target_source_path), re.IGNORECASE)
+            m_s = re.search(r"\bS(\d{1,2})(?:E\d+\b|\b)", target_source_path.name, re.IGNORECASE) or re.search(
+                r"\bSeason\s*(\d{1,2})\b", str(target_source_path), re.IGNORECASE
             )
             if m_s:
                 hint_season = int(m_s.group(1))
@@ -2196,37 +2269,39 @@ class RedroomWebOrchestrator:
                     continue
                 if (s_no, ep_no) in staged_verified_se:
                     continue
-                payload.append({
-                    "key": f"PROMOTED::S{s_no:02d}E{ep_no:02d}",
-                    "filename": f"{info['stem']}.mkv",
-                    "source_path": "",
-                    "staged_dir": "",
-                    "staged_mkv": "",
-                    "working_uid": "",
-                    "runtime_seconds": 0.0,
-                    "probed_runtime_min": 0.0,
-                    "is_verified": True,
-                    "is_promoted_anchor": True,
-                    "claimed_match": info["stem"],
-                    "confidence": 1.0,
-                    "show_title": info.get("show_title") or hint_show,
-                    "year": info.get("year") or hint_year,
-                    "season_number": s_no,
-                    "episode_number": ep_no,
-                    "opening_line": "",
-                    "middle_line": "",
-                    "closing_line": "",
-                    "dialogue_fragments": [],
-                })
+                payload.append(
+                    {
+                        "key": f"PROMOTED::S{s_no:02d}E{ep_no:02d}",
+                        "filename": f"{info['stem']}.mkv",
+                        "source_path": "",
+                        "staged_dir": "",
+                        "staged_mkv": "",
+                        "working_uid": "",
+                        "runtime_seconds": 0.0,
+                        "probed_runtime_min": 0.0,
+                        "is_verified": True,
+                        "is_promoted_anchor": True,
+                        "claimed_match": info["stem"],
+                        "confidence": 1.0,
+                        "show_title": info.get("show_title") or hint_show,
+                        "year": info.get("year") or hint_year,
+                        "season_number": s_no,
+                        "episode_number": ep_no,
+                        "opening_line": "",
+                        "middle_line": "",
+                        "closing_line": "",
+                        "dialogue_fragments": [],
+                    }
+                )
         return payload
 
     def _disambiguate_colliding_verified_parts(self) -> int:
         """Detects multiple verified staged items targeting the exact same movie or TV episode with `part_num is None`
-        and assigns sequential `part_num = 1, 2, ...` in filename order so they can be stitched or promoted without collision."""
+        and assigns sequential `part_num = 1, 2, ...` in filename order without collision."""
         with self._lock:
             active_items = [it for it in list(self.staged_items) if it.staged_dir.exists() and it.staged_mkv.exists()]
 
-        collision_groups: Dict[Tuple[Any, ...], List[StagedItem]] = {}
+        collision_groups: dict[tuple[Any, ...], list[StagedItem]] = {}
         for it in active_items:
             mr = it.match_result
             if not mr.is_verified or mr.extra_category:
@@ -2241,7 +2316,7 @@ class RedroomWebOrchestrator:
             collision_groups.setdefault(g_key, []).append(it)
 
         disambiguated = 0
-        for g_key, grp in collision_groups.items():
+        for _g_key, grp in collision_groups.items():
             if len(grp) < 2:
                 continue
             if any(it.match_result.part_num is None for it in grp):
@@ -2284,7 +2359,7 @@ class RedroomWebOrchestrator:
         with self._lock:
             active_items = [it for it in list(self.staged_items) if it.staged_dir.exists() and it.staged_mkv.exists()]
 
-        part_groups: Dict[Tuple[Any, ...], List[StagedItem]] = {}
+        part_groups: dict[tuple[Any, ...], list[StagedItem]] = {}
         for it in active_items:
             mr = it.match_result
             if not mr.is_verified or mr.extra_category or mr.part_num is None or int(mr.part_num) < 1:
@@ -2299,10 +2374,10 @@ class RedroomWebOrchestrator:
             part_groups.setdefault(g_key, []).append(it)
 
         stitched_count = 0
-        for g_key, grp in part_groups.items():
+        for _g_key, grp in part_groups.items():
             if len(grp) < 2:
                 continue
-            by_part: Dict[int, StagedItem] = {}
+            by_part: dict[int, StagedItem] = {}
             for p_it in sorted(grp, key=lambda x: (int(x.match_result.part_num or 99), x.source_path.name.lower())):
                 p_no = int(p_it.match_result.part_num or 0)
                 if p_no >= 1 and p_no not in by_part:
@@ -2367,7 +2442,7 @@ class RedroomWebOrchestrator:
 
             # Collect all unique raw source paths referenced by any merged part
             primary_src = primary.source_path
-            extra_srcs: List[Path] = []
+            extra_srcs: list[Path] = []
             for p_it in ordered_parts:
                 for sp in [p_it.source_path, *(p_it.additional_source_paths or [])]:
                     if self._queue_key(sp) != self._queue_key(primary_src) and not any(
@@ -2393,7 +2468,8 @@ class RedroomWebOrchestrator:
                 pass
 
             merged_subs = [
-                r for r in self.config.suite_roles
+                r
+                for r in self.config.suite_roles
                 if (stitched_dir / r).exists() and (stitched_dir / r).stat().st_size > 0
             ]
             merged_diag = primary.dialogue_samples
@@ -2414,17 +2490,14 @@ class RedroomWebOrchestrator:
             primary.additional_source_paths = extra_srcs
             primary.is_split_child = True
 
-            (stitched_dir / ".staged_meta.json").write_text(
-                json.dumps(primary.to_dict(), indent=2), encoding="utf-8"
-            )
+            (stitched_dir / ".staged_meta.json").write_text(json.dumps(primary.to_dict(), indent=2), encoding="utf-8")
 
             with self._lock:
                 for sec_part in ordered_parts[1:]:
                     sec_key = self._entry_key(sec_part.source_path, sec_part.working_uid)
                     self.queue_entries.pop(sec_key, None)
                     self.staged_items = [
-                        it for it in self.staged_items
-                        if self._entry_key(it.source_path, it.working_uid) != sec_key
+                        it for it in self.staged_items if self._entry_key(it.source_path, it.working_uid) != sec_key
                     ]
 
             self._update_entry_status(
@@ -2444,7 +2517,7 @@ class RedroomWebOrchestrator:
 
         return stitched_count
 
-    def stitch_staged_group(self, item_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+    def stitch_staged_group(self, item_ids: list[str] | None = None) -> dict[str, Any]:
         """On-demand stitches staged multi-part items (either all staged part groups or a filtered set of item_ids)."""
         self._disambiguate_colliding_verified_parts()
         if not item_ids:
@@ -2467,7 +2540,7 @@ class RedroomWebOrchestrator:
             self.config.multipart_handling_mode = prev_mode
         return {"ok": True, "stitched_count": cnt, "stitchedCount": cnt}
 
-    def set_staging_multipart_mode(self, mode: str, stitch_now: bool = False) -> Dict[str, Any]:
+    def set_staging_multipart_mode(self, mode: str, stitch_now: bool = False) -> dict[str, Any]:
         """Updates `multipart_handling_mode` ('merge' | 'keep_ptx') and optionally stitches existing staged parts."""
         eff_mode = self.config.set_multipart_handling_mode(mode, persist=True)
         stitched_n = 0
@@ -2489,12 +2562,12 @@ class RedroomWebOrchestrator:
     def _execute_ai_split_segments(
         self,
         cur_item: StagedItem,
-        res: Dict[str, Any],
+        res: dict[str, Any],
         tier_lbl: str,
         tok_str: str,
-        auto_stitch: Optional[bool] = None,
+        auto_stitch: bool | None = None,
         force_split: bool = False,
-    ) -> List[StagedItem]:
+    ) -> list[StagedItem]:
         """Executes lossless MKV + multi-role SRT splitting for an AI `split_segments` topology resolution."""
         if auto_stitch is None:
             auto_stitch = getattr(self.config, "multipart_handling_mode", "merge") == "merge"
@@ -2512,18 +2585,24 @@ class RedroomWebOrchestrator:
         probe = self.pipeline.prober.probe(input_mkv)
         total_dur_ms = max(
             1000,
-            int(round((probe.duration_seconds or cur_item.runtime_seconds or 0.0) * 1000.0)),
+            round((probe.duration_seconds or cur_item.runtime_seconds or 0.0) * 1000.0),
         )
 
-        base_uid = (
-            re.sub(r"_s\d+$", "", str(cur_item.working_uid or "")).strip()
-            or self.pipeline.compute_working_uid(cur_item.source_path)
+        base_uid = re.sub(r"_s\d+$", "", str(cur_item.working_uid or "")).strip() or self.pipeline.compute_working_uid(
+            cur_item.source_path
         )
         base_show = (
-            sanitize_filename(str(res.get("show_title") or cur_item.match_result.title or res.get("title") or "Unknown"))
+            sanitize_filename(
+                str(res.get("show_title") or cur_item.match_result.title or res.get("title") or "Unknown")
+            )
             or "Unknown"
         )
-        if "/" in str(res.get("title") or "") and not res.get("show_title") and cur_item.match_result.title and cur_item.match_result.title != "Unknown":
+        if (
+            "/" in str(res.get("title") or "")
+            and not res.get("show_title")
+            and cur_item.match_result.title
+            and cur_item.match_result.title != "Unknown"
+        ):
             base_show = sanitize_filename(str(cur_item.match_result.title)) or base_show
         base_year = int(res.get("year") or cur_item.match_result.year or 2000)
         base_tmdb = res.get("tmdb_id") if res.get("tmdb_id") is not None else cur_item.match_result.tmdb_id
@@ -2537,10 +2616,10 @@ class RedroomWebOrchestrator:
         reasoning = str(res.get("reasoning", "") or "Split multi-segment track via Antigravity")
 
         raw_bounds_sec = [self.antigravity._extract_segment_bounds_sec(seg) for seg in raw_segments]
-        resolved_raw_ms: List[Tuple[int, int]] = []
+        resolved_raw_ms: list[tuple[int, int]] = []
         for idx, (s_opt, e_opt) in enumerate(raw_bounds_sec):
             if s_opt is not None:
-                s_ms = max(0, int(round(s_opt * 1000.0)))
+                s_ms = max(0, round(s_opt * 1000.0))
             elif idx == 0 and (
                 e_opt is not None
                 or (len(raw_bounds_sec) > 1 and raw_bounds_sec[1][0] is not None and raw_bounds_sec[1][0] > 0.0)
@@ -2555,9 +2634,9 @@ class RedroomWebOrchestrator:
                 return []
 
             if e_opt is not None:
-                e_ms = max(0, int(round(e_opt * 1000.0)))
+                e_ms = max(0, round(e_opt * 1000.0))
             elif (idx + 1) < len(raw_bounds_sec) and raw_bounds_sec[idx + 1][0] is not None:
-                e_ms = max(0, int(round(float(raw_bounds_sec[idx + 1][0]) * 1000.0)))
+                e_ms = max(0, round(float(raw_bounds_sec[idx + 1][0]) * 1000.0))
             elif idx == len(raw_bounds_sec) - 1 and len(raw_segments) >= 2:
                 e_ms = total_dur_ms
             else:
@@ -2579,12 +2658,15 @@ class RedroomWebOrchestrator:
 
         if len(resolved_raw_ms) >= 2 and len(set(resolved_raw_ms)) < len(resolved_raw_ms):
             self.log(
-                f"⚠️ [AI Split] Rejecting degenerate duplicate segment ranges {resolved_raw_ms} for '{cur_item.source_path.name}'.",
+                (
+                    f"⚠️ [AI Split] Rejecting degenerate duplicate segment ranges {resolved_raw_ms} for "
+                    f"'{cur_item.source_path.name}'."
+                ),
                 level="WARN",
             )
             return []
 
-        existing_eps: Dict[Tuple[int, int], Dict[str, Any]] = {}
+        existing_eps: dict[tuple[int, int], dict[str, Any]] = {}
         if not force_split:
             existing_eps = self._collect_verified_or_promoted_episodes(
                 base_show,
@@ -2592,17 +2674,19 @@ class RedroomWebOrchestrator:
                 exclude_key=old_entry_key,
             )
 
-        segment_targets: List[Dict[str, Any]] = []
-        segment_specs_built: List[Tuple[str, str, str, Path, Path, MatchResult, int, int]] = []
-        time_ranges_ms: List[Tuple[int, int]] = []
-        skipped_existing: List[str] = []
+        segment_targets: list[dict[str, Any]] = []
+        segment_specs_built: list[tuple[str, str, str, Path, Path, MatchResult, int, int]] = []
+        time_ranges_ms: list[tuple[int, int]] = []
+        skipped_existing: list[str] = []
 
         for idx, seg in enumerate(raw_segments):
             s_ms, e_ms = resolved_raw_ms[idx]
             extra_cat = str(seg.get("extra_category") or "").strip() or None
             if extra_cat:
                 s_num, e_num, e_end, p_num = None, None, None, None
-                ep_title = sanitize_filename(str(seg.get("title") or f"Bonus Segment {idx + 1}")) or f"Bonus Segment {idx + 1}"
+                ep_title = (
+                    sanitize_filename(str(seg.get("title") or f"Bonus Segment {idx + 1}")) or f"Bonus Segment {idx + 1}"
+                )
             else:
                 s_num = int(seg.get("season_number") if seg.get("season_number") is not None else base_season)
                 e_num = int(seg.get("episode_number") if seg.get("episode_number") is not None else (idx + 1))
@@ -2620,13 +2704,7 @@ class RedroomWebOrchestrator:
                     or f"Episode {e_num}"
                 )
 
-            if (
-                not force_split
-                and not extra_cat
-                and p_num is None
-                and s_num is not None
-                and e_num is not None
-            ):
+            if not force_split and not extra_cat and p_num is None and s_num is not None and e_num is not None:
                 ep_span = list(range(int(e_num), max(int(e_num), int(e_end or e_num)) + 1))
                 if ep_span and all((int(s_num), ep_i) in existing_eps for ep_i in ep_span):
                     hit_info = existing_eps[(int(s_num), ep_span[0])]
@@ -2678,12 +2756,14 @@ class RedroomWebOrchestrator:
                 seg_mr, self.config.staging_dir, uid_suffix
             )
             rel_dir_str = str(target_dir.relative_to(self.config.staging_dir))
-            segment_targets.append({
-                "rel_dir": rel_dir_str,
-                "stem": target_mkv.stem,
-                "start_ms": s_ms,
-                "end_ms": e_ms,
-            })
+            segment_targets.append(
+                {
+                    "rel_dir": rel_dir_str,
+                    "stem": target_mkv.stem,
+                    "start_ms": s_ms,
+                    "end_ms": e_ms,
+                }
+            )
             time_ranges_ms.append((s_ms, e_ms))
             segment_specs_built.append((seg_uid, can_rel, can_stem, target_dir, target_mkv, seg_mr, s_ms, e_ms))
 
@@ -2715,8 +2795,10 @@ class RedroomWebOrchestrator:
                 working_uid=cur_item.working_uid,
             )
             self.log(
-                f"ℹ️ [Split Dedupe] All {len(skipped_existing)} episode(s) ({', '.join(skipped_existing)}) inside "
-                f"'{cur_item.source_path.name}' are already verified or promoted; holding Play-All without duplicate extraction."
+                f"\u2139\ufe0f [Split Dedupe] All {len(skipped_existing)} episode(s) "
+                f"({', '.join(skipped_existing)}) inside "
+                f"'{cur_item.source_path.name}' are already verified or promoted; holding Play-All without "
+                "duplicate extraction."
             )
             return []
 
@@ -2724,7 +2806,7 @@ class RedroomWebOrchestrator:
             return []
 
         # If input_mkv is inside old_staged_dir and matches one of the new target_mkvs, stage via scratch copy first
-        temp_split_src: Optional[Path] = None
+        temp_split_src: Path | None = None
         if input_mkv == old_staged_mkv and any(t[4] == old_staged_mkv for t in segment_specs_built):
             self.config.scratch_dir.mkdir(parents=True, exist_ok=True)
             temp_split_src = self.config.scratch_dir / f"split_input_{base_uid}_{os.getpid()}.mkv"
@@ -2748,8 +2830,8 @@ class RedroomWebOrchestrator:
         if len(produced_files) < 1:
             return []
 
-        new_target_dirs = {spec[3] for spec in segment_specs_built[:len(produced_files)]}
-        new_target_mkvs = {spec[4] for spec in segment_specs_built[:len(produced_files)]}
+        new_target_dirs = {spec[3] for spec in segment_specs_built[: len(produced_files)]}
+        new_target_mkvs = {spec[4] for spec in segment_specs_built[: len(produced_files)]}
         if old_staged_dir.exists() and old_staged_dir not in new_target_dirs:
             old_parent = old_staged_dir.parent
             shutil.rmtree(old_staged_dir, ignore_errors=True)
@@ -2760,13 +2842,12 @@ class RedroomWebOrchestrator:
         with self._lock:
             self.queue_entries.pop(old_entry_key, None)
             self.staged_items = [
-                it for it in self.staged_items
-                if self._entry_key(it.source_path, it.working_uid) != old_entry_key
+                it for it in self.staged_items if self._entry_key(it.source_path, it.working_uid) != old_entry_key
             ]
 
-        spawned_items: List[StagedItem] = []
-        for idx, (seg_uid, can_rel, can_stem, target_dir, target_mkv, seg_mr, s_ms, e_ms) in enumerate(
-            segment_specs_built[:len(produced_files)]
+        spawned_items: list[StagedItem] = []
+        for _idx, (seg_uid, can_rel, can_stem, target_dir, target_mkv, seg_mr, s_ms, e_ms) in enumerate(
+            segment_specs_built[: len(produced_files)]
         ):
             seg_dur = max(1.0, (e_ms - s_ms) / 1000.0)
             if target_mkv.exists():
@@ -2778,12 +2859,13 @@ class RedroomWebOrchestrator:
                     pass
 
             subs_gen = [
-                r for r in self.config.suite_roles
-                if (target_dir / r).exists() and (target_dir / r).stat().st_size > 0
+                r for r in self.config.suite_roles if (target_dir / r).exists() and (target_dir / r).stat().st_size > 0
             ]
-            seg_diag: Dict[str, str] = {}
-            srt_for_diag = (target_dir / "Master.srt") if (target_dir / "Master.srt").exists() else (
-                (target_dir / subs_gen[0]) if subs_gen else None
+            seg_diag: dict[str, str] = {}
+            srt_for_diag = (
+                (target_dir / "Master.srt")
+                if (target_dir / "Master.srt").exists()
+                else ((target_dir / subs_gen[0]) if subs_gen else None)
             )
             if srt_for_diag and srt_for_diag.exists():
                 try:
@@ -2805,9 +2887,7 @@ class RedroomWebOrchestrator:
                 additional_source_paths=list(cur_item.additional_source_paths or []),
                 is_split_child=True,
             )
-            (target_dir / ".staged_meta.json").write_text(
-                json.dumps(new_st.to_dict(), indent=2), encoding="utf-8"
-            )
+            (target_dir / ".staged_meta.json").write_text(json.dumps(new_st.to_dict(), indent=2), encoding="utf-8")
             self._update_entry_status(
                 new_st.source_path,
                 "staged",
@@ -2831,15 +2911,15 @@ class RedroomWebOrchestrator:
         self,
         raw_title: str,
         show_title: str,
-        season_num: Optional[int],
-        episode_num: Optional[int],
-        candidates: Sequence[Dict[str, Any]],
-        tmdb_id: Optional[int] = None,
-    ) -> Optional[str]:
+        season_num: int | None,
+        episode_num: int | None,
+        candidates: Sequence[dict[str, Any]],
+        tmdb_id: int | None = None,
+    ) -> str | None:
 
         cleaned = clean_ai_episode_title(str(raw_title or ""), str(show_title or ""))
         if not cleaned and season_num is not None and episode_num is not None:
-            for c in (candidates or []):
+            for c in candidates or []:
                 if (
                     c.get("season_number") is not None
                     and c.get("episode_number") is not None
@@ -2873,9 +2953,9 @@ class RedroomWebOrchestrator:
     def _apply_ai_resolution_to_item(
         self,
         cur_item: StagedItem,
-        res: Dict[str, Any],
+        res: dict[str, Any],
         default_label: str,
-        auto_stitch: Optional[bool] = None,
+        auto_stitch: bool | None = None,
         force_split: bool = False,
     ) -> bool:
         if auto_stitch is None:
@@ -2915,9 +2995,10 @@ class RedroomWebOrchestrator:
         if rtype == "extra_featurette":
             extra_cat = str(res.get("extra_category") or "Featurettes").strip()
             raw_extra_title = str(res.get("title") or cur_item.source_path.stem or "Featurette").strip()
-            parent_title = sanitize_filename(
-                str(res.get("show_title") or cur_item.match_result.title or raw_extra_title)
-            ) or "Unknown"
+            parent_title = (
+                sanitize_filename(str(res.get("show_title") or cur_item.match_result.title or raw_extra_title))
+                or "Unknown"
+            )
             if res.get("is_movie") is not None:
                 cur_item.match_result.is_movie = bool(res["is_movie"])
             cur_item.match_result.title = parent_title
@@ -2957,16 +3038,20 @@ class RedroomWebOrchestrator:
             )
             return True
 
-        # Topologies 3–5: `single`, `multi_episode`, `part_continuation`
+        # Topologies 3-5: `single`, `multi_episode`, `part_continuation`
         selected_cand = None
         matched_by_title = False
         if res.get("title"):
             from redroom.core.antigravity_bridge import clean_ai_episode_title
 
-            norm_t = clean_ai_episode_title(
-                str(res.get("title") or ""),
-                str(res.get("show_title") or cur_item.match_result.title or ""),
-            ).strip().lower()
+            norm_t = (
+                clean_ai_episode_title(
+                    str(res.get("title") or ""),
+                    str(res.get("show_title") or cur_item.match_result.title or ""),
+                )
+                .strip()
+                .lower()
+            )
             if norm_t:
                 for c in cur_item.match_result.candidates_ranked:
                     if c.get("ai_recommended"):
@@ -2998,9 +3083,8 @@ class RedroomWebOrchestrator:
                     break
 
         if selected_cand is None:
-            has_explicit_tv = (
-                res.get("episode_number") is not None
-                and bool(res.get("show_title") or cur_item.match_result.title)
+            has_explicit_tv = res.get("episode_number") is not None and bool(
+                res.get("show_title") or cur_item.match_result.title
             )
             has_explicit_movie = bool(res.get("is_movie")) and bool(res.get("title"))
             if has_explicit_tv or has_explicit_movie:
@@ -3008,7 +3092,8 @@ class RedroomWebOrchestrator:
                     matched_id
                     if matched_id not in ("", "Unknown", "NONE", "null", "None")
                     else (
-                        f"S{int(res.get('season_number') or cur_item.match_result.season_num or 1):02d}E{int(res['episode_number']):02d}"
+                        f"S{int(res.get('season_number') or cur_item.match_result.season_num or 1):02d}"
+                        f"E{int(res['episode_number']):02d}"
                         if has_explicit_tv
                         else "AI_MOVIE"
                     )
@@ -3094,8 +3179,12 @@ class RedroomWebOrchestrator:
                 else None
             )
 
-        cur_item.match_result.tmdb_id = res.get("tmdb_id") or selected_cand.get("tmdb_id") or cur_item.match_result.tmdb_id
-        cur_item.match_result.tvdb_id = res.get("tvdb_id") or selected_cand.get("tvdb_id") or cur_item.match_result.tvdb_id
+        cur_item.match_result.tmdb_id = (
+            res.get("tmdb_id") or selected_cand.get("tmdb_id") or cur_item.match_result.tmdb_id
+        )
+        cur_item.match_result.tvdb_id = (
+            res.get("tvdb_id") or selected_cand.get("tvdb_id") or cur_item.match_result.tvdb_id
+        )
         cur_item.match_result.confidence = res_conf
         cur_item.match_result.is_verified = True
         cur_item.match_result.requires_escalation = False
@@ -3125,9 +3214,9 @@ class RedroomWebOrchestrator:
         cur_item: StagedItem,
         force_split: bool = False,
         tier4_unleashed: bool = False,
-        max_tier_cap: Optional[int] = None,
+        max_tier_cap: int | None = None,
         force_recheck: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         key = self._entry_key(cur_item.source_path, cur_item.working_uid)
         was_already_verified = bool(cur_item.match_result.is_verified)
         prev_conf = float(cur_item.match_result.confidence or 0.0)
@@ -3142,7 +3231,7 @@ class RedroomWebOrchestrator:
             subs_n = len(cur_item.subtitles_generated or [])
             self.log(
                 f"{consult_banner} Starting evaluation on '{cur_item.source_path.name}' "
-                f"({cur_item.runtime_seconds / 60.0:.1f}m | Current={int(round(prev_conf * 100))}% "
+                f"({cur_item.runtime_seconds / 60.0:.1f}m | Current={round(prev_conf * 100)}% "
                 f"{'Verified' if was_already_verified else 'Unverified'} | Subs={subs_n} | "
                 f"SplitOverride={bool(force_split or tier4_unleashed)} | ForceRecheck={force_recheck})..."
             )
@@ -3153,15 +3242,16 @@ class RedroomWebOrchestrator:
                 batch_label=f"{consult_banner}: {cur_item.source_path.name}",
                 active=True,
             )
-            refreshed: Dict[str, Any] = {}
+            refreshed: dict[str, Any] = {}
             try:
                 refreshed = self.pipeline.refresh_candidates_for_item(cur_item) or {}
             except Exception as ref_err:
-                self.log(f"[Warning] Candidate refresh skipped for {cur_item.source_path.name}: {ref_err}", level="WARN")
+                self.log(
+                    f"[Warning] Candidate refresh skipped for {cur_item.source_path.name}: {ref_err}", level="WARN"
+                )
 
             est_eps_check = int(
-                refreshed.get("estimated_episodes")
-                or max(2, round(float(cur_item.runtime_seconds or 0.0) / 1500.0))
+                refreshed.get("estimated_episodes") or max(2, round(float(cur_item.runtime_seconds or 0.0) / 1500.0))
             )
             has_redundant_c_siblings = self.pipeline.has_individual_disc_episode_siblings(
                 cur_item.source_path,
@@ -3175,7 +3265,12 @@ class RedroomWebOrchestrator:
                 f"unsplit_compilation={bool(refreshed.get('is_unsplit_compilation'))}, "
                 f"c_siblings={has_redundant_c_siblings}."
             )
-            if refreshed.get("is_unsplit_compilation") and has_redundant_c_siblings and not force_split and not tier4_unleashed:
+            if (
+                refreshed.get("is_unsplit_compilation")
+                and has_redundant_c_siblings
+                and not force_split
+                and not tier4_unleashed
+            ):
                 est_eps = int(refreshed.get("estimated_episodes") or 2)
                 if refreshed.get("clean_title"):
                     cur_item.match_result.title = refreshed["clean_title"]
@@ -3199,7 +3294,8 @@ class RedroomWebOrchestrator:
                     working_uid=cur_item.working_uid,
                 )
                 self.log(
-                    f"⚠️ {consult_banner} '{cur_item.source_path.name}' ({cur_item.runtime_seconds / 60.0:.1f}m) is a redundant "
+                    f"⚠️ {consult_banner} '{cur_item.source_path.name}' ({cur_item.runtime_seconds / 60.0:.1f}m) "
+                    "is a redundant "
                     f"Play-All compilation (~{est_eps} eps) with C1..Cn siblings already present on disc.",
                     level="WARN",
                 )
@@ -3269,7 +3365,7 @@ class RedroomWebOrchestrator:
             cfg_ai_mode = str(getattr(self.config, "ai_escalation_mode", "tiered") or "tiered").strip().lower()
             if tier4_unleashed:
                 manual_mode = "tier4"
-                eff_max_override: Optional[int] = 4
+                eff_max_override: int | None = 4
                 eff_min_tier = 4
             else:
                 manual_mode = "micro" if cfg_ai_mode == "micro" else ("tier4" if cfg_ai_mode == "tier4" else "tiered")
@@ -3299,7 +3395,9 @@ class RedroomWebOrchestrator:
                 res,
                 refreshed.get("candidates") or cur_item.match_result.candidates_ranked,
             )
-            default_lbl = "Antigravity Tier 4 Uncapped Forensics" if tier4_unleashed else "Antigravity Manual Consultation"
+            default_lbl = (
+                "Antigravity Tier 4 Uncapped Forensics" if tier4_unleashed else "Antigravity Manual Consultation"
+            )
             if self._apply_ai_resolution_to_item(cur_item, res, default_label=default_lbl, force_split=force_split):
                 is_ver = not bool(res.get("_deduped_all_redundant"))
                 if is_ver and not self.folder_solver_running:
@@ -3314,10 +3412,14 @@ class RedroomWebOrchestrator:
             reasoning = str(res.get("reasoning", "") or "Insufficient evidence")
             res_conf = float(res.get("confidence", 0.0) or 0.0)
             tier_tag = str(res.get("tier_label") or ("Tier 4 Uncapped" if tier4_unleashed else "Antigravity"))
-            if was_already_verified and force_recheck and str(res.get("matched_id") or "") in ("", "Unknown", "NONE", "null", "None"):
+            if (
+                was_already_verified
+                and force_recheck
+                and str(res.get("matched_id") or "") in ("", "Unknown", "NONE", "null", "None")
+            ):
                 self.log(
-                    f"ℹ️ {consult_banner} Re-check returned no overriding match ({reasoning}); "
-                    f"preserving verified identity '{cur_item.canonical_stem}' ({int(round(prev_conf * 100))}%)."
+                    f"\u2139\ufe0f {consult_banner} Re-check returned no overriding match ({reasoning}); "
+                    f"preserving verified identity '{cur_item.canonical_stem}' ({round(prev_conf * 100)}%)."
                 )
                 return {"ok": True, "verified": True, "preserved_verified": True, "result": res}
             cur_item.match_result.confidence = min(float(cur_item.match_result.confidence or 0.0), max(0.25, res_conf))
@@ -3346,7 +3448,8 @@ class RedroomWebOrchestrator:
                 working_uid=cur_item.working_uid,
             )
             self.log(
-                f"⚠️ {consult_banner} Held '{cur_item.source_path.name}' below {int(self.config.confidence_threshold * 100)}% "
+                f"⚠️ {consult_banner} Held '{cur_item.source_path.name}' below "
+                f"{int(self.config.confidence_threshold * 100)}% "
                 f"threshold ({int(res_conf * 100)}%): {reasoning}",
                 level="WARN",
             )
@@ -3375,7 +3478,7 @@ class RedroomWebOrchestrator:
         force_split: bool = False,
         tier4_unleashed: bool = False,
         force_recheck: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         entry = self._find_entry_by_id(item_id)
         if entry is None or entry.staged_item is None:
             return {"ok": False, "error": f"Staged item '{item_id}' not found."}
@@ -3406,7 +3509,7 @@ class RedroomWebOrchestrator:
             "force_recheck": force_recheck,
         }
 
-    def test_ai_connection(self) -> Dict[str, Any]:
+    def test_ai_connection(self) -> dict[str, Any]:
         """Executes a live Antigravity runtime & credential health check (`POST /api/v1/ai/test`)."""
         with self._lock:
             any_consulting = any(ent.consulting for ent in self.queue_entries.values())
@@ -3420,17 +3523,17 @@ class RedroomWebOrchestrator:
             or "AI Backend"
         )
         if res.get("ok"):
-            self.log(
-                f"✅ [AI Connection Test] {lbl} verified in {res.get('latency_ms', 0)}ms — {res.get('message')}"
-            )
+            self.log(f"✅ [AI Connection Test] {lbl} verified in {res.get('latency_ms', 0)}ms — {res.get('message')}")
         else:
             self.log(f"⚠️ [AI Connection Test] {lbl}: {res.get('message')}", level="WARN")
         return res
 
-    def solve_folder_with_ai(self, wait: bool = False, tier4_unleashed: bool = False) -> Dict[str, Any]:
-        """Launches the holistic Antigravity Folder Topology Solver (Tier 3 or Uncapped Tier 4) across staged folders with unverified items.
+    def solve_folder_with_ai(self, wait: bool = False, tier4_unleashed: bool = False) -> dict[str, Any]:
+        """Launches the holistic Antigravity Folder Topology Solver (Tier 3 or Uncapped Tier 4) across staged
+        folders with unverified items.
 
-        Already-verified items (`is_verified == True`, i.e. >= threshold) are NEVER re-solved — zero tokens wasted on solved items;
+        Already-verified items (`is_verified == True`, i.e. >= threshold) are NEVER re-solved — zero tokens wasted
+        on solved items;
         they are passed only as read-only fixed anchors to deduce ordering and missing episode gaps.
         """
         with self._lock:
@@ -3440,7 +3543,7 @@ class RedroomWebOrchestrator:
                 self.config.reset_abort_flag()
                 self.pipeline.cancel_requested = False
 
-            folders_map: Dict[str, List[StagedItem]] = {}
+            folders_map: dict[str, list[StagedItem]] = {}
             for it in self.staged_items:
                 if it.staged_dir.exists():
                     try:
@@ -3450,10 +3553,11 @@ class RedroomWebOrchestrator:
                     f_key = self._queue_key(resolved_parent)
                     folders_map.setdefault(f_key, []).append(it)
 
-            target_folders: List[Tuple[str, List[StagedItem], List[StagedItem]]] = []
+            target_folders: list[tuple[str, list[StagedItem], list[StagedItem]]] = []
             for f_key, f_items in folders_map.items():
                 unresolved = [
-                    it for it in f_items
+                    it
+                    for it in f_items
                     if (not it.match_result.is_verified)
                     and "already verified/promoted" not in (it.match_result.method or "").lower()
                     and not (
@@ -3488,7 +3592,7 @@ class RedroomWebOrchestrator:
         solver_badge = "Tier 4 Deep Scan" if tier4_unleashed else "Folder AI Solver"
         solver_icon = "🔬" if tier4_unleashed else "🧠"
 
-        def _folder_worker() -> Dict[str, Any]:
+        def _folder_worker() -> dict[str, Any]:
             resolved_count = 0
             total_stitched = 0
             total_tokens = 0
@@ -3505,8 +3609,10 @@ class RedroomWebOrchestrator:
                     if not folder_name or folder_name in (".", "Unknown"):
                         folder_name = f_items[0].staged_dir.parent.name or "Staged Folder"
                     self.log(
-                        f"{solver_icon} [{solver_badge}] Analyzing folder [{idx_f}/{len(target_folders)}] '{folder_name}' "
-                        f"({len(unres_list)} unresolved / {len(f_items)} total tracks — skipping {len(f_items) - len(unres_list)} already-verified anchor(s))..."
+                        f"{solver_icon} [{solver_badge}] Analyzing folder [{idx_f}/{len(target_folders)}] "
+                        f"'{folder_name}' "
+                        f"({len(unres_list)} unresolved / {len(f_items)} total tracks — skipping "
+                        f"{len(f_items) - len(unres_list)} already-verified anchor(s))..."
                     )
                     self._set_track_progress(
                         "solver",
@@ -3516,11 +3622,14 @@ class RedroomWebOrchestrator:
                         active=True,
                     )
 
-                    shared_cands: List[Dict[str, Any]] = []
+                    shared_cands: list[dict[str, Any]] = []
                     seen_c_ids: set[str] = set()
                     for it_c in f_items:
-                        for c in (it_c.match_result.candidates_ranked or []):
-                            cid = str(c.get("id") or f"S{(c.get('season_number') or 0):02d}E{(c.get('episode_number') or 0):02d}")
+                        for c in it_c.match_result.candidates_ranked or []:
+                            cid = str(
+                                c.get("id")
+                                or f"S{(c.get('season_number') or 0):02d}E{(c.get('episode_number') or 0):02d}"
+                            )
                             if cid not in seen_c_ids:
                                 seen_c_ids.add(cid)
                                 shared_cands.append(c)
@@ -3542,7 +3651,9 @@ class RedroomWebOrchestrator:
                         folder_items_payload=folder_payload,
                         shared_candidates=shared_cands,
                         tmdb_client=self.pipeline.tmdb,
-                        progress_callback=lambda msg, pct: self._set_track_progress("solver", msg, pct, batch_label=solver_badge, active=True),
+                        progress_callback=lambda msg, pct: self._set_track_progress(
+                            "solver", msg, pct, batch_label=solver_badge, active=True
+                        ),
                         target_confidence=self.config.confidence_threshold,
                         unleashed_tier4=tier4_unleashed,
                     )
@@ -3556,18 +3667,29 @@ class RedroomWebOrchestrator:
                     else:
                         lbl = "Antigravity Tier 3 Folder Solver"
 
-                    # Sort unresolved tracks so standalone items are applied BEFORE split_segments Play-All compilations,
+                    # Sort unresolved tracks so standalone items are applied BEFORE split_segments Play-All
+                    # compilations,
                     # ensuring newly-verified standalone episodes are recognized and deduped during Play-All splitting.
-                    def _resolution_order_key(item_obj: StagedItem) -> Tuple[int, str]:
-                        bk = f"{item_obj.source_path.name}#{item_obj.working_uid}" if item_obj.working_uid else item_obj.source_path.name
-                        ro = res_map.get(bk) or res_map.get(item_obj.source_path.name) or {}
-                        rt = str(ro.get("resolution_type") or "single").strip().lower() if isinstance(ro, dict) else "single"
+                    def _resolution_order_key(item_obj: StagedItem, rmap: dict[str, Any] = res_map) -> tuple[int, str]:
+                        bk = (
+                            f"{item_obj.source_path.name}#{item_obj.working_uid}"
+                            if item_obj.working_uid
+                            else item_obj.source_path.name
+                        )
+                        ro = rmap.get(bk) or rmap.get(item_obj.source_path.name) or {}
+                        rt = (
+                            str(ro.get("resolution_type") or "single").strip().lower()
+                            if isinstance(ro, dict)
+                            else "single"
+                        )
                         return (1 if rt == "split_segments" else 0, item_obj.source_path.name.lower())
 
                     ordered_unres = sorted(unres_list, key=_resolution_order_key)
                     tok_attached = False
                     for u_it in ordered_unres:
-                        b_key = f"{u_it.source_path.name}#{u_it.working_uid}" if u_it.working_uid else u_it.source_path.name
+                        b_key = (
+                            f"{u_it.source_path.name}#{u_it.working_uid}" if u_it.working_uid else u_it.source_path.name
+                        )
                         r_obj = res_map.get(b_key) or res_map.get(u_it.source_path.name)
                         if not isinstance(r_obj, dict):
                             continue
@@ -3578,10 +3700,16 @@ class RedroomWebOrchestrator:
                         if self._apply_ai_resolution_to_item(u_it, r_copy, default_label=lbl, auto_stitch=False):
                             resolved_count += 1
 
-                    # In Uncapped Tier 4 mode, run dedicated per-item Tier 4 forensic loop on any holdouts still < threshold
-                    if tier4_unleashed and not self.pipeline.cancel_requested and not getattr(self.config, "abort_subprocesses", False):
+                    # In Uncapped Tier 4 mode, run dedicated per-item Tier 4 forensic loop on any holdouts still <
+                    # threshold
+                    if (
+                        tier4_unleashed
+                        and not self.pipeline.cancel_requested
+                        and not getattr(self.config, "abort_subprocesses", False)
+                    ):
                         remaining_holdouts = [
-                            u_it for u_it in unres_list
+                            u_it
+                            for u_it in unres_list
                             if u_it.staged_dir.exists()
                             and not u_it.match_result.is_verified
                             and "already verified/promoted" not in (u_it.match_result.method or "").lower()
@@ -3653,8 +3781,10 @@ class RedroomWebOrchestrator:
             "folders_queued": len(target_folders),
         }
 
-    def manual_override_item(self, item_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Re-stages an item to an explicit user-confirmed TMDB Movie, TV Episode / Special, or Featurette at 100% confidence."""
+    def manual_override_item(self, item_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Re-stages an item to an explicit user-confirmed TMDB Movie, TV Episode / Special, or Featurette at 100%
+        confidence.
+        """
         entry = self._find_entry_by_id(item_id)
         if entry is None or entry.staged_item is None:
             return {"ok": False, "error": f"Staged item '{item_id}' not found."}
@@ -3665,21 +3795,38 @@ class RedroomWebOrchestrator:
         year = int(payload.get("year") or item.match_result.year or 2000)
         tmdb_id = payload.get("tmdb_id") if payload.get("tmdb_id") is not None else item.match_result.tmdb_id
         tvdb_id = payload.get("tvdb_id") if payload.get("tvdb_id") is not None else item.match_result.tvdb_id
-        edition_tag = str(payload.get("edition_tag") if payload.get("edition_tag") is not None else (item.match_result.edition_tag or "")).strip() or None
+        edition_tag = (
+            str(
+                payload.get("edition_tag")
+                if payload.get("edition_tag") is not None
+                else (item.match_result.edition_tag or "")
+            ).strip()
+            or None
+        )
         source_type = str(payload.get("source_type") or item.match_result.source_type or "BR").strip()
         extra_category = str(payload.get("extra_category") or "").strip() or None
         episode_end_num = int(payload["episode_end_num"]) if payload.get("episode_end_num") is not None else None
         part_num = int(payload["part_num"]) if payload.get("part_num") is not None else None
 
-        season_num: Optional[int] = None
-        episode_num: Optional[int] = None
-        episode_title: Optional[str] = None
+        season_num: int | None = None
+        episode_num: int | None = None
+        episode_title: str | None = None
         if extra_category:
-            raw_ep_title = str(payload.get("episode_title") or item.match_result.episode_title or item.source_path.stem).strip()
+            raw_ep_title = str(
+                payload.get("episode_title") or item.match_result.episode_title or item.source_path.stem
+            ).strip()
             episode_title = sanitize_filename(raw_ep_title) or "Featurette"
         elif not is_movie:
-            season_num = int(payload.get("season_num") if payload.get("season_num") is not None else (item.match_result.season_num or 1))
-            episode_num = int(payload.get("episode_num") if payload.get("episode_num") is not None else (item.match_result.episode_num or 1))
+            season_num = int(
+                payload.get("season_num")
+                if payload.get("season_num") is not None
+                else (item.match_result.season_num or 1)
+            )
+            episode_num = int(
+                payload.get("episode_num")
+                if payload.get("episode_num") is not None
+                else (item.match_result.episode_num or 1)
+            )
             raw_ep_title = str(payload.get("episode_title") or item.match_result.episode_title or "").strip()
             episode_title = (
                 self._resolve_clean_episode_title(
@@ -3736,7 +3883,9 @@ class RedroomWebOrchestrator:
             force_broadcast=True,
             working_uid=restaged.working_uid,
         )
-        self.log(f"🎯 [Manual Override] Matched '{restaged.source_path.name}' -> {restaged.canonical_stem} (100% Verified)")
+        self.log(
+            f"🎯 [Manual Override] Matched '{restaged.source_path.name}' -> {restaged.canonical_stem} (100% Verified)"
+        )
         e_key = self._entry_key(restaged.source_path, restaged.working_uid)
         serialized_item = self._serialize_entry(self.queue_entries[e_key])
         self._promote_verified_if_auto_enabled(f"Manual Override: {restaged.canonical_stem}")
@@ -3747,8 +3896,8 @@ class RedroomWebOrchestrator:
         query: str,
         media_type: str = "tv",
         season_num: int = 1,
-        year: Optional[int] = None,
-    ) -> Dict[str, Any]:
+        year: int | None = None,
+    ) -> dict[str, Any]:
         """Interactive TMDB search for the Match Inspector & Manual Override tab."""
         q = (query or "").strip()
         if not q:
@@ -3763,14 +3912,16 @@ class RedroomWebOrchestrator:
                 details = self.pipeline.tmdb.get_movie_details(m_id) if m_id else {}
                 rel = str(m.get("release_date") or details.get("release_date") or "")
                 yr = int(rel.split("-")[0]) if rel and rel.split("-")[0].isdigit() else (year or 2000)
-                out_movies.append({
-                    "is_movie": True,
-                    "tmdb_id": m_id,
-                    "title": m.get("title") or m.get("original_title") or q,
-                    "year": yr,
-                    "runtime_min": details.get("runtime") or m.get("runtime") or 0,
-                    "overview": m.get("overview") or details.get("overview") or "",
-                })
+                out_movies.append(
+                    {
+                        "is_movie": True,
+                        "tmdb_id": m_id,
+                        "title": m.get("title") or m.get("original_title") or q,
+                        "year": yr,
+                        "runtime_min": details.get("runtime") or m.get("runtime") or 0,
+                        "overview": m.get("overview") or details.get("overview") or "",
+                    }
+                )
             return {"ok": True, "media_type": "movie", "results": out_movies}
 
         shows = self.pipeline.tmdb.search_tv_resilient([q], first_air_date_year=year, required_season=season_num)[:5]
@@ -3791,35 +3942,41 @@ class RedroomWebOrchestrator:
             )
             eps = []
             for ep in exp_eps:
-                eps.append({
-                    "id": ep.get("id"),
-                    "season_num": int(ep.get("season_number") if ep.get("season_number") is not None else season_num),
-                    "episode_num": int(ep.get("episode_number") or 0),
-                    "episode_title": ep.get("name") or f"Episode {ep.get('episode_number')}",
-                    "runtime_min": ep.get("runtime") or 0,
-                    "overview": ep.get("overview") or "",
-                })
-            out_shows.append({
-                "is_movie": False,
-                "tmdb_id": sh_id,
-                "tvdb_id": ext.get("tvdb_id"),
-                "title": sh.get("name") or q,
-                "year": yr,
-                "season_num": int(season_num),
-                "overview": sh.get("overview") or "",
-                "episodes": eps,
-            })
+                eps.append(
+                    {
+                        "id": ep.get("id"),
+                        "season_num": int(
+                            ep.get("season_number") if ep.get("season_number") is not None else season_num
+                        ),
+                        "episode_num": int(ep.get("episode_number") or 0),
+                        "episode_title": ep.get("name") or f"Episode {ep.get('episode_number')}",
+                        "runtime_min": ep.get("runtime") or 0,
+                        "overview": ep.get("overview") or "",
+                    }
+                )
+            out_shows.append(
+                {
+                    "is_movie": False,
+                    "tmdb_id": sh_id,
+                    "tvdb_id": ext.get("tvdb_id"),
+                    "title": sh.get("name") or q,
+                    "year": yr,
+                    "season_num": int(season_num),
+                    "overview": sh.get("overview") or "",
+                    "episodes": eps,
+                }
+            )
         return {"ok": True, "media_type": "tv", "season_num": int(season_num), "results": out_shows}
 
     def _promote_staged_item_internal(
         self,
         item: StagedItem,
         dest_root: Path,
-        conflict_resolution: Optional[str] = None,
+        conflict_resolution: str | None = None,
         enforce_collision_gate: bool = False,
         preclaimed: bool = False,
         refresh_index: bool = True,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         key = self._entry_key(item.source_path, item.working_uid)
         with self._lock:
             entry = self.queue_entries.get(key)
@@ -3875,7 +4032,9 @@ class RedroomWebOrchestrator:
                         if ent is not None:
                             ent.stage_text = msg[:68]
                             ent.pct = max(0.0, min(100.0, float(pct)))
-                    self._set_track_progress("promotion", msg, pct, batch_label=f"Promoting {item.staged_mkv.name}", active=True)
+                    self._set_track_progress(
+                        "promotion", msg, pct, batch_label=f"Promoting {item.staged_mkv.name}", active=True
+                    )
                     self.broadcast_queue(force=False)
 
                 self.log(f"[Promote] Promoting {item.staged_mkv.name} -> {dest_root}...")
@@ -3896,13 +4055,17 @@ class RedroomWebOrchestrator:
                             ent.state = "staged"
                             ent.stage_text = "⚠️ Promote Retry Failed (Staged Safe)"
                             ent.error_reason = str(exc)
-                    self.log(f"❌ [Promote Rollback] {exc} (Staged files & source rip preserved safely.)", level="ERROR")
+                    self.log(
+                        f"❌ [Promote Rollback] {exc} (Staged files & source rip preserved safely.)", level="ERROR"
+                    )
                     self.broadcast_queue(force=True)
                     raise
 
                 rep = getattr(self.pipeline, "last_promotion_report", None)
                 crc_badge = f" [CRC32: {rep.primary_mkv_crc32}]" if (rep and rep.primary_mkv_crc32) else ""
-                healed_badge = f" (auto-healed {rep.repaired_files} file(s))" if (rep and rep.repaired_files > 0) else ""
+                healed_badge = (
+                    f" (auto-healed {rep.repaired_files} file(s))" if (rep and rep.repaired_files > 0) else ""
+                )
                 purged_badge = (
                     f" (purged {len(rep.purged_replaced_files)} superseded master/MP4/SRT file(s))"
                     if (rep and rep.purged_replaced_files)
@@ -3911,12 +4074,12 @@ class RedroomWebOrchestrator:
 
                 with self._lock:
                     self.staged_items = [
-                        it for it in self.staged_items
-                        if self._entry_key(it.source_path, it.working_uid) != key
+                        it for it in self.staged_items if self._entry_key(it.source_path, it.working_uid) != key
                     ]
                     self.queue_entries.pop(key, None)
                     still_referenced = any(
-                        self._queue_key(item.source_path) in {
+                        self._queue_key(item.source_path)
+                        in {
                             self._queue_key(other.source_path),
                             *(self._queue_key(ap) for ap in (other.additional_source_paths or [])),
                         }
@@ -3933,9 +4096,15 @@ class RedroomWebOrchestrator:
                     self._history_cache = (0.0, [])
                     self._unified_library_cache = (0.0, [])
                 if self.config.keep_source_on_promote:
-                    self.log(f"✅ Promoted {item.canonical_stem}.mkv{crc_badge}{healed_badge}{purged_badge} (raw source preserved).")
+                    self.log(
+                        f"✅ Promoted {item.canonical_stem}.mkv{crc_badge}{healed_badge}{purged_badge} (raw "
+                        "source preserved)."
+                    )
                 else:
-                    self.log(f"✅ Promoted {item.canonical_stem}.mkv{crc_badge}{healed_badge}{purged_badge} & cleaned unreferenced raw source rip(s).")
+                    self.log(
+                        f"✅ Promoted {item.canonical_stem}.mkv{crc_badge}{healed_badge}{purged_badge} & cleaned "
+                        "unreferenced raw source rip(s)."
+                    )
                 self.broadcast_queue(force=True)
                 return {
                     "crc32": rep.primary_mkv_crc32 if rep else "",
@@ -3949,7 +4118,9 @@ class RedroomWebOrchestrator:
                 self._promoting_keys.discard(key)
                 still_promoting = bool(self._promoting_keys)
             if not still_promoting:
-                self._set_track_progress("promotion", "Promotion complete.", 100.0, batch_label="Transfers: Idle", active=False)
+                self._set_track_progress(
+                    "promotion", "Promotion complete.", 100.0, batch_label="Transfers: Idle", active=False
+                )
 
     def wait_for_promotions(self, timeout: float = 30.0) -> bool:
         """Waits for all background Watcher auto-promotions queued on `_promotion_executor` to finish."""
@@ -3967,8 +4138,8 @@ class RedroomWebOrchestrator:
         self,
         item_id: str,
         force: bool = True,
-        conflict_resolution: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        conflict_resolution: str | None = None,
+    ) -> dict[str, Any]:
         entry = self._find_entry_by_id(item_id)
         if entry is None or entry.staged_item is None:
             return {"ok": False, "error": f"Staged item '{item_id}' not found."}
@@ -3989,7 +4160,10 @@ class RedroomWebOrchestrator:
             item.conflict_resolution = res_clean
 
         effective_res = (item.conflict_resolution or "").strip().lower()
-        if (item.collision_type or "none") in ("same_edition", "cross_edition") and effective_res not in ("keep_both", "replace"):
+        if (item.collision_type or "none") in ("same_edition", "cross_edition") and effective_res not in (
+            "keep_both",
+            "replace",
+        ):
             return {
                 "ok": False,
                 "collision_type": item.collision_type,
@@ -4017,7 +4191,7 @@ class RedroomWebOrchestrator:
         item_id: str,
         resolution: str,
         promote_now: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Records or executes a master collision resolution ('keep_both', 'replace', or 'skip')."""
         res_clean = (resolution or "").strip().lower()
         if res_clean not in ("keep_both", "replace", "skip"):
@@ -4053,8 +4227,10 @@ class RedroomWebOrchestrator:
             "item": self._serialize_entry(entry),
         }
 
-    def _promote_verified_if_auto_enabled(self, context_msg: str = "") -> Dict[str, Any]:
-        """When `auto_promote` is enabled, stitches any multi-part episodes (when in 'merge' mode) and promotes all verified staged items."""
+    def _promote_verified_if_auto_enabled(self, context_msg: str = "") -> dict[str, Any]:
+        """When `auto_promote` is enabled, stitches any multi-part episodes (when in 'merge' mode) and promotes all
+        verified staged items.
+        """
         if not self.auto_promote or self.pipeline.cancel_requested or getattr(self.config, "abort_subprocesses", False):
             return {"ok": True, "promoted_count": 0, "stitched_count": 0}
         stitched_n = (
@@ -4065,13 +4241,15 @@ class RedroomWebOrchestrator:
         res = self.promote_all_verified()
         res["stitched_count"] = stitched_n
         if res.get("promoted_count", 0) > 0 and context_msg:
-            self.log(f"🚀 [Auto-Promote] ({context_msg}) Promoted {res['promoted_count']} verified item(s) to Processed.")
+            self.log(
+                f"🚀 [Auto-Promote] ({context_msg}) Promoted {res['promoted_count']} verified item(s) to Processed."
+            )
         return res
 
-    def promote_all_verified(self) -> Dict[str, Any]:
+    def promote_all_verified(self) -> dict[str, Any]:
         self._disambiguate_colliding_verified_parts()
         with self._lock:
-            to_promote: List[StagedItem] = []
+            to_promote: list[StagedItem] = []
             for it in list(self.staged_items):
                 if not self._is_eligible_for_auto_promote(it):
                     continue
@@ -4092,7 +4270,10 @@ class RedroomWebOrchestrator:
         if not to_promote:
             if deferred_collisions > 0:
                 self.log(
-                    f"⚠️ [Promote All] Deferred {deferred_collisions} verified item(s) with unresolved library master collisions.",
+                    (
+                        f"⚠️ [Promote All] Deferred {deferred_collisions} verified item(s) with unresolved "
+                        "library master collisions."
+                    ),
                     level="WARN",
                 )
             return {
@@ -4104,10 +4285,16 @@ class RedroomWebOrchestrator:
         self.broadcast_queue(force=True)
         total = len(to_promote)
         promoted_count = 0
-        failures: List[str] = []
+        failures: list[str] = []
         self.log(f"[Promote All] Promoting {total} verified item(s) to {self.config.processed_dir}...")
         for idx, it in enumerate(to_promote, start=1):
-            self._set_track_progress("promotion", f"Promoting [{idx}/{total}] {it.canonical_stem}", (idx / total) * 100.0, batch_label=f"Promote {idx}/{total}", active=True)
+            self._set_track_progress(
+                "promotion",
+                f"Promoting [{idx}/{total}] {it.canonical_stem}",
+                (idx / total) * 100.0,
+                batch_label=f"Promote {idx}/{total}",
+                active=True,
+            )
             try:
                 res_meta = self._promote_staged_item_internal(
                     it,
@@ -4143,7 +4330,7 @@ class RedroomWebOrchestrator:
             "errors": failures,
         }
 
-    def remove_item(self, item_id: str, delete_source: bool = False) -> Dict[str, Any]:
+    def remove_item(self, item_id: str, delete_source: bool = False) -> dict[str, Any]:
         """Removes a queued or staged item from `.staging` (preserving raw source rip unless `delete_source=True`)."""
         entry = self._find_entry_by_id(item_id)
         if entry is None:
@@ -4165,11 +4352,11 @@ class RedroomWebOrchestrator:
         with self._lock:
             self.queue_entries.pop(key, None)
             self.staged_items = [
-                it for it in self.staged_items
-                if self._entry_key(it.source_path, it.working_uid) != key
+                it for it in self.staged_items if self._entry_key(it.source_path, it.working_uid) != key
             ]
             other_refs = any(
-                self._queue_key(src_path) in {
+                self._queue_key(src_path)
+                in {
                     self._queue_key(other.source_path),
                     *(self._queue_key(ap) for ap in (other.additional_source_paths or [])),
                 }
@@ -4192,9 +4379,9 @@ class RedroomWebOrchestrator:
         self.broadcast_queue(force=True)
         return {"ok": True, "removed": src_path.name, "source_deleted": source_deleted}
 
-    def clean_temp_files(self, dry_run: bool = False, max_age_hours: float = 0.0) -> Dict[str, Any]:
+    def clean_temp_files(self, dry_run: bool = False, max_age_hours: float = 0.0) -> dict[str, Any]:
         stats = self.config.clean_scratch_and_orphans(max_age_hours=max_age_hours, dry_run=dry_run)
-        mb = round(float(stats.get("bytes_freed", 0) or 0) / (1024 ** 2), 2)
+        mb = round(float(stats.get("bytes_freed", 0) or 0) / (1024**2), 2)
         prefix = "[Dry-Run] " if dry_run else ""
         self.log(
             f"{prefix}[Clean Temp] Reclaimed {mb} MB ({stats.get('scratch_files_removed', 0)} scratch files, "
@@ -4202,19 +4389,19 @@ class RedroomWebOrchestrator:
         )
         return {"ok": True, "dry_run": dry_run, "mb_freed": mb, **stats}
 
-    def clean_scratch(self, max_age_hours: float = 12.0) -> Dict[str, Any]:
-        """Scheduled cleanup entrypoint (`weekly_scratch_clean`) purging aged scratch buffers and orphan staging dirs."""
+    def clean_scratch(self, max_age_hours: float = 12.0) -> dict[str, Any]:
+        """Scheduled cleanup (`weekly_scratch_clean`) purging aged scratch and orphan staging dirs."""
         return self.clean_temp_files(dry_run=False, max_age_hours=max_age_hours)
 
-    def audit_library_integrity(self) -> Dict[str, Any]:
+    def audit_library_integrity(self) -> dict[str, Any]:
         """Read-only scheduled audit (`daily_integrity_audit`) verifying promoted `.mkv` existence and EBML headers."""
         records = self.integrity_ledger.load_all()
         total_item_count = 0
         verified_count = 0
         missing_count = 0
         corrupt_count = 0
-        missing_paths: List[str] = []
-        corrupt_paths: List[str] = []
+        missing_paths: list[str] = []
+        corrupt_paths: list[str] = []
 
         for key, rec in records.items():
             raw_p = str((rec or {}).get("path") or key).strip()
@@ -4236,7 +4423,7 @@ class RedroomWebOrchestrator:
                     continue
             verified_count += 1
 
-        now_utc = datetime.now(timezone.utc)
+        now_utc = datetime.now(UTC)
         verified_at_utc = f"{now_utc.strftime('%Y-%m-%dT%H:%M:%S')}.{now_utc.microsecond // 1000:03d}Z"
         level = "WARN" if (missing_count > 0 or corrupt_count > 0) else "INFO"
         self.log(
@@ -4262,8 +4449,10 @@ class RedroomWebOrchestrator:
             "verifiedAtUtc": verified_at_utc,
         }
 
-    def list_promoted_history(self, limit: int = 120) -> List[Dict[str, Any]]:
-        """Scans `config.processed_dir` for promoted MKVs with sidecar SRT badges using parallel zero-roundtrip `os.scandir`."""
+    def list_promoted_history(self, limit: int = 120) -> list[dict[str, Any]]:
+        """Scans `config.processed_dir` for promoted MKVs with sidecar SRT badges using parallel zero-roundtrip
+        `os.scandir`.
+        """
         now = time.monotonic()
         with self._lock:
             ts, cached = self._history_cache
@@ -4275,18 +4464,32 @@ class RedroomWebOrchestrator:
         from redroom.core.integrity import IntegrityLedger
 
         skip_dirs = {
-            "_trash", "temp", "photos", "music", "audiobooks", "podcasts",
-            "books", "comics", "manga", "games", "roms", "software",
-            "backups", "duplicates", "#recycle", "$recycle.bin", "@eadir",
+            "_trash",
+            "temp",
+            "photos",
+            "music",
+            "audiobooks",
+            "podcasts",
+            "books",
+            "comics",
+            "manga",
+            "games",
+            "roms",
+            "software",
+            "backups",
+            "duplicates",
+            "#recycle",
+            "$recycle.bin",
+            "@eadir",
         }
         ledger = IntegrityLedger(self.config)
         ledger_map = ledger.load_all()
         proc_root = self.config.processed_dir
-        items: List[Dict[str, Any]] = []
+        items: list[dict[str, Any]] = []
         if proc_root and proc_root.exists():
-            found_mkvs: List[Tuple[float, int, Path, List[str]]] = []
+            found_mkvs: list[tuple[float, int, Path, list[str]]] = []
 
-            def _scan_one(dir_path: str) -> Tuple[str, List[os.DirEntry]]:
+            def _scan_one(dir_path: str) -> tuple[str, list[os.DirEntry]]:
                 try:
                     with os.scandir(dir_path) as it:
                         return dir_path, list(it)
@@ -4295,12 +4498,12 @@ class RedroomWebOrchestrator:
 
             from redroom.core.library_scanner import _MKV_TRANSCODE_RUNG_RE
 
-            frontier: List[str] = [str(proc_root)]
+            frontier: list[str] = [str(proc_root)]
             with ThreadPoolExecutor(max_workers=16) as pool:
                 for depth in range(6):
                     if not frontier:
                         break
-                    dir_candidates: List[Tuple[float, str]] = []
+                    dir_candidates: list[tuple[float, str]] = []
                     for _d, entries in pool.map(_scan_one, frontier):
                         srts = sorted(
                             e.name
@@ -4353,24 +4556,26 @@ class RedroomWebOrchestrator:
                     else ("TV Shows" if "tv" in rel_low.split(os.sep)[0] else "Library")
                 )
                 rec = ledger_map.get(ledger._norm_key(mkv_p)) or {}
-                items.append({
-                    "name": mkv_p.name,
-                    "stem": mkv_p.stem,
-                    "relative_path": rel_p,
-                    "folder": str(mkv_p.parent),
-                    "category": category,
-                    "size_gb": round(sz_b / (1024 ** 3), 2),
-                    "promoted_at": datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M"),
-                    "mtime": mtime,
-                    "subtitles": sidecars,
-                    "subtitles_badge": format_subtitle_suite_badge(sidecars),
-                    "companion_transcodes": rungs,
-                    "rungs_count": len(rungs),
-                    "crc32": str(rec.get("crc32") or ""),
-                    "crc_verified": bool(rec.get("verified")),
-                    "crc_verified_at": str(rec.get("verified_at") or ""),
-                    "crc_repaired": bool(rec.get("repaired")),
-                })
+                items.append(
+                    {
+                        "name": mkv_p.name,
+                        "stem": mkv_p.stem,
+                        "relative_path": rel_p,
+                        "folder": str(mkv_p.parent),
+                        "category": category,
+                        "size_gb": round(sz_b / (1024**3), 2),
+                        "promoted_at": datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M"),
+                        "mtime": mtime,
+                        "subtitles": sidecars,
+                        "subtitles_badge": format_subtitle_suite_badge(sidecars),
+                        "companion_transcodes": rungs,
+                        "rungs_count": len(rungs),
+                        "crc32": str(rec.get("crc32") or ""),
+                        "crc_verified": bool(rec.get("verified")),
+                        "crc_verified_at": str(rec.get("verified_at") or ""),
+                        "crc_repaired": bool(rec.get("repaired")),
+                    }
+                )
 
         with self._lock:
             self._history_cache = (time.monotonic(), items)
@@ -4391,8 +4596,8 @@ class RedroomWebOrchestrator:
         sort_dir: str = "desc",
         refresh: bool = False,
         library_root_filter: str = "all",
-    ) -> Dict[str, Any]:
-        """Returns a fast chunked/paginated view of all indexed media across configured libraries + Redroom promotions."""
+    ) -> dict[str, Any]:
+        """Returns a paginated view of indexed media across libraries and Redroom promotions."""
         from redroom.web.library_catalog import build_unified_library_response
 
         return build_unified_library_response(
@@ -4409,7 +4614,7 @@ class RedroomWebOrchestrator:
             library_root_filter=library_root_filter,
         )
 
-    def verify_promoted_history_item(self, relative_path: str) -> Dict[str, Any]:
+    def verify_promoted_history_item(self, relative_path: str) -> dict[str, Any]:
         """Runs on-demand CRC32 + Matroska EBML integrity verification on a library MKV."""
         from redroom.core.integrity import IntegrityLedger
         from redroom.web.media import is_path_within_allowed_roots
@@ -4448,7 +4653,9 @@ class RedroomWebOrchestrator:
         return res
 
     def shutdown_engine(self) -> None:
-        """Stops watcher, terminates active child subprocesses, signals SSE streams, flushes logs, and triggers server/tray exit."""
+        """Stops watcher, terminates active child subprocesses, signals SSE streams, flushes logs, and triggers
+        server/tray exit.
+        """
         self.log("⏻ Shutting down Redroom Engine...", level="WARN")
         self._is_shutting_down.set()
         try:
@@ -4472,12 +4679,12 @@ class RedroomWebOrchestrator:
 
     # ── Phase 4 Cross-Sister Parity Methods ──
 
-    def suspend_resume_subprocesses(self, suspend: Optional[bool] = None) -> Dict[str, Any]:
+    def suspend_resume_subprocesses(self, suspend: bool | None = None) -> dict[str, Any]:
         res = self.parity.suspend_resume_subprocesses(suspend=suspend)
         self.broadcast_queue(force=True)
         return res
 
-    def set_dry_run_mode(self, enabled: bool) -> Dict[str, Any]:
+    def set_dry_run_mode(self, enabled: bool) -> dict[str, Any]:
         self.parity.dry_run_mode = bool(enabled)
         state_lbl = "ENABLED (Preview Only)" if self.parity.dry_run_mode else "DISABLED (Live Mode)"
         self.log(f"🧪 [Dry Run Mode] {state_lbl}.")
@@ -4487,7 +4694,7 @@ class RedroomWebOrchestrator:
             staged_cnt = len(self.queue_entries)
         return {"ok": True, "dry_run_mode": self.parity.dry_run_mode, "count": staged_cnt}
 
-    def promote_queue_next(self, item_id: str) -> Dict[str, Any]:
+    def promote_queue_next(self, item_id: str) -> dict[str, Any]:
         entry = self._find_entry_by_id(item_id)
         if entry is None:
             return {"ok": False, "error": f"Queue item '{item_id}' not found."}
@@ -4508,15 +4715,15 @@ class RedroomWebOrchestrator:
         self.broadcast_queue(force=True)
         return {"ok": True, "item_id": item_id, "filename": entry.source_path.name}
 
-    def get_notifications(self) -> Dict[str, Any]:
+    def get_notifications(self) -> dict[str, Any]:
         return {"ok": True, "notifications": self.parity.get_notification_settings()}
 
-    def update_notifications(self, patch: Dict[str, Any]) -> Dict[str, Any]:
+    def update_notifications(self, patch: dict[str, Any]) -> dict[str, Any]:
         updated = self.parity.update_notification_settings(patch)
         self.sse.publish("config_updated", self.serialize_config())
         return {"ok": True, "notifications": updated}
 
-    def test_notification(self) -> Dict[str, Any]:
+    def test_notification(self) -> dict[str, Any]:
         res = self.parity.send_notification(
             event_type="finish",
             title=f"Redroom v{__version__} Test Notification",
@@ -4527,14 +4734,14 @@ class RedroomWebOrchestrator:
         self.log("🔔 [Notifications] Dispatched test notification.")
         return res
 
-    def list_config_snapshots(self) -> List[Dict[str, Any]]:
+    def list_config_snapshots(self) -> list[dict[str, Any]]:
         return self.parity.list_config_snapshots()
 
-    def create_config_snapshot(self, reason: str = "Manual Snapshot") -> Dict[str, Any]:
+    def create_config_snapshot(self, reason: str = "Manual Snapshot") -> dict[str, Any]:
         snap = self.parity.record_config_snapshot(self.serialize_config(), reason=reason)
         return {"ok": True, "snapshot": snap}
 
-    def restore_config_snapshot(self, snapshot_id: str) -> Dict[str, Any]:
+    def restore_config_snapshot(self, snapshot_id: str) -> dict[str, Any]:
         snap = self.parity.get_config_snapshot(snapshot_id)
         if not snap or not isinstance(snap.get("config"), dict):
             return {"ok": False, "error": f"Snapshot '{snapshot_id}' not found."}
@@ -4547,54 +4754,58 @@ class RedroomWebOrchestrator:
     def export_config_bundle(self, fmt: str = "json") -> str:
         return self.parity.export_config_bundle(self.serialize_config(), fmt=fmt)
 
-    def import_config_bundle(self, payload: Any) -> Dict[str, Any]:
+    def import_config_bundle(self, payload: Any) -> dict[str, Any]:
         parsed = self.parity.parse_imported_config(payload)
         parsed["_snapshot_reason"] = "Imported Config Bundle"
         updated = self.update_config(parsed)
         self.log("📥 [Config Import] Imported configuration bundle.")
         return {"ok": True, "config": updated}
 
-    def get_scheduler_status(self) -> Dict[str, Any]:
+    def get_scheduler_status(self) -> dict[str, Any]:
         sched = self.parity.get_scheduler_status(pipeline_busy=self._is_pipeline_busy_for_scheduler())
         jobs = list(sched.get("jobs", []))
         return {"ok": True, "scheduler": sched, "schedules": jobs, "jobs": jobs}
 
-    def update_schedule(self, patch: Dict[str, Any]) -> Dict[str, Any]:
+    def update_schedule(self, patch: dict[str, Any]) -> dict[str, Any]:
         updated = self.parity.update_schedule(patch, pipeline_busy=self._is_pipeline_busy_for_scheduler())
         self.sse.publish("schedule_updated", updated)
         self.sse.publish("config_updated", self.serialize_config())
         jobs = list(updated.get("jobs", []))
         return {"ok": True, "scheduler": updated, "schedules": jobs, "jobs": jobs}
 
-    def defer_scheduler(self, minutes: int = 60) -> Dict[str, Any]:
+    def defer_scheduler(self, minutes: int = 60) -> dict[str, Any]:
         updated = self.parity.defer_scheduler(minutes=minutes, pipeline_busy=self._is_pipeline_busy_for_scheduler())
         self.sse.publish("schedule_updated", updated)
         self.sse.publish("config_updated", self.serialize_config())
         jobs = list(updated.get("jobs", []))
         return {"ok": True, "scheduler": updated, "schedules": jobs, "jobs": jobs}
 
-    def run_system_doctor(self) -> Dict[str, Any]:
+    def run_system_doctor(self) -> dict[str, Any]:
         return self.parity.run_system_doctor()
 
-    def get_coexistence_status(self) -> Dict[str, Any]:
+    def get_coexistence_status(self) -> dict[str, Any]:
         from redroom.core.coexistence import get_coexistence_status, sync_coexistence_manifest
+
         try:
             sync_coexistence_manifest(self.config)
         except Exception:
             pass
         return get_coexistence_status(self.config)
 
-    def apply_coexistence_recommendations(self, preset: str = "align_housekeeping_media_parity") -> Dict[str, Any]:
+    def apply_coexistence_recommendations(self, preset: str = "align_housekeeping_media_parity") -> dict[str, Any]:
         from redroom.core.coexistence import get_coexistence_status, sync_coexistence_manifest
+
         try:
             self.create_config_snapshot(reason=f"Pre-Coexistence Alignment ({preset})")
         except Exception:
             pass
-        self.update_config({
-            "write_hash_sidecars_on_promote": True,
-            "auto_align_with_sister_apps": True,
-            "_snapshot_reason": f"Applied Coexistence Preset: {preset}",
-        })
+        self.update_config(
+            {
+                "write_hash_sidecars_on_promote": True,
+                "auto_align_with_sister_apps": True,
+                "_snapshot_reason": f"Applied Coexistence Preset: {preset}",
+            }
+        )
         try:
             sync_coexistence_manifest(self.config)
         except Exception:
@@ -4602,11 +4813,10 @@ class RedroomWebOrchestrator:
         status = get_coexistence_status(self.config)
         return {"ok": True, "preset": preset, "coexistence": status, **status}
 
-    def create_backup_archive(self) -> Dict[str, Any]:
+    def create_backup_archive(self) -> dict[str, Any]:
         return self.parity.create_backup_archive()
 
     def export_diagnostic_bundle(self) -> Path:
         with self._lock:
             logs_list = list(self._logs)[-500:]
         return self.parity.export_diagnostic_bundle(self.serialize_config(), logs_list)
-

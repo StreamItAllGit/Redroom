@@ -1,8 +1,11 @@
 """Unit and integration tests for Redroom v1.0.0-rc.15:
 - Phase 1: Unique temp-file promotion + serialized _promotion_lock + decoupled Watcher stabilization queue
-- Phase 2: Dynamic size-proportional mkvmerge split timeouts + real-time progress + Google Lens OCR retry & per-sheet Tesseract fallback
-- Phase 3: Multi-story TMDB episode unrolling + title-precedence candidate re-binding + standalone-before-compilations ordering
-- Phase 4: Sister-App UI/UX shell (#sidebar-rail, zero #sister-strip), mother.manifest.json, ParityServiceManager REST APIs
+- Phase 2: Dynamic size-proportional mkvmerge split timeouts + real-time progress + Google Lens OCR retry &
+per-sheet Tesseract fallback
+- Phase 3: Multi-story TMDB episode unrolling + title-precedence candidate re-binding +
+standalone-before-compilations ordering
+- Phase 4: Sister-App UI/UX shell (#sidebar-rail, zero #sister-strip), mother.manifest.json, ParityServiceManager
+REST APIs
 - Phase 5: WinForms dark Setup Wizard (InstallerWizardForm.cs, Redroom.Installer.csproj) & zero bare catch blocks
 """
 
@@ -13,7 +16,6 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from typing import Dict, List
 from unittest.mock import patch
 
 DEV_ROOT = Path(__file__).resolve().parents[1]
@@ -70,7 +72,7 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
         staged_folder.mkdir(parents=True, exist_ok=True)
 
         raw_src = self.cfg.source_dir / f"{name}_raw.mkv"
-        payload = f"MKV_ASCII_FIXTURE_{name}_{ep_num}\n".encode("utf-8") * 32
+        payload = f"MKV_ASCII_FIXTURE_{name}_{ep_num}\n".encode() * 32
         raw_src.write_bytes(payload)
 
         mkv = staged_folder / f"{canonical_stem}.mkv"
@@ -122,7 +124,7 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
     # ------------------------------------------------------------------
     def test_phase1_unique_temp_promotion_and_concurrent_lock_safety(self) -> None:
         item0 = self._create_staged_episode("Crypt_S05E00", 0, "Pilot Intro")
-        seen_parts: List[Path] = []
+        seen_parts: list[Path] = []
 
         def spy_fault(attempt: int, part_path: Path) -> None:
             seen_parts.append(part_path)
@@ -155,7 +157,7 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
         orch = RedroomWebOrchestrator(config=self.cfg)
         orch.reload_staged_from_disk()
 
-        results: List[Dict] = []
+        results: list[dict] = []
 
         def run_promote_all() -> None:
             results.append(orch.promote_all_verified())
@@ -176,8 +178,8 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
         self.assertFalse(item2.staged_dir.exists())
 
     def test_phase1_watcher_decoupled_stabilization_queue(self) -> None:
-        events: List[str] = []
-        processed: List[str] = []
+        events: list[str] = []
+        processed: list[str] = []
         gate = threading.Event()
         started = threading.Event()
 
@@ -185,7 +187,7 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
             def __init__(self, cfg: RedroomConfig) -> None:
                 self.config = cfg
 
-            def _order_standalone_before_compilations(self, paths: List[Path]) -> List[Path]:
+            def _order_standalone_before_compilations(self, paths: list[Path]) -> list[Path]:
                 return _order_standalone_before_compilations(paths)
 
             def process_file(self, path: Path, progress_callback=None):
@@ -227,7 +229,7 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
     # ------------------------------------------------------------------
     def test_phase2_dynamic_split_timeout_and_google_lens_sheet_fallback(self) -> None:
         with patch("pathlib.Path.stat") as mock_stat:
-            mock_stat.return_value.st_size = 13 * (1024 ** 3)  # 13 GiB
+            mock_stat.return_value.st_size = 13 * (1024**3)  # 13 GiB
             timeout_13gb = LosslessSplitter.compute_split_timeout(Path("dummy_13gb.mkv"))
         self.assertGreaterEqual(timeout_13gb, 2340)
 
@@ -247,9 +249,10 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
             {"sheet": str(sheet2), "bands": [{"start_ms": 3000, "end_ms": 4000}]},
             {"sheet": str(sheet3), "bands": [{"start_ms": 5000, "end_ms": 6000}]},
         ]
-        with patch("redroom.core.subtitle_ocr.ocr_lens_sheet_with_retry") as mock_lens, patch(
-            "redroom.core.subtitle_ocr.isolated_sheet_tesseract_fallback"
-        ) as mock_tess:
+        with (
+            patch("redroom.core.subtitle_ocr.ocr_lens_sheet_with_retry") as mock_lens,
+            patch("redroom.core.subtitle_ocr.isolated_sheet_tesseract_fallback") as mock_tess,
+        ):
             mock_lens.side_effect = [
                 [{"text": "Dialogue from Lens 1"}],
                 None,
@@ -278,8 +281,20 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
     # ------------------------------------------------------------------
     def test_phase3_multi_story_unrolling_and_title_precedence(self) -> None:
         raw_eps = [
-            {"id": 179329, "episode_number": 1, "name": "Death of Some Salesmen / As Ye Sow / Forever Ambergris", "overview": "First story. Second story. Third story.", "runtime": 90},
-            {"id": 179330, "episode_number": 2, "name": "Food for Thought", "overview": "Circus mind reader.", "runtime": 30},
+            {
+                "id": 179329,
+                "episode_number": 1,
+                "name": "Death of Some Salesmen / As Ye Sow / Forever Ambergris",
+                "overview": "First story. Second story. Third story.",
+                "runtime": 90,
+            },
+            {
+                "id": 179330,
+                "episode_number": 2,
+                "name": "Food for Thought",
+                "overview": "Circus mind reader.",
+                "runtime": 30,
+            },
         ]
         expanded = _expand_multi_story_episodes(raw_eps)
         self.assertEqual(len(expanded), 4)
@@ -291,19 +306,47 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
 
         bridge = AntigravityBridge(self.cfg)
         candidates = [
-            {"id": str(ep["id"]), "tmdb_id": 2527, "show_title": "Tales from the Crypt", "season_number": 5, "episode_number": ep["episode_number"], "title": ep["name"], "name": ep["name"], "runtime": ep["runtime"]}
+            {
+                "id": str(ep["id"]),
+                "tmdb_id": 2527,
+                "show_title": "Tales from the Crypt",
+                "season_number": 5,
+                "episode_number": ep["episode_number"],
+                "title": ep["name"],
+                "name": ep["name"],
+                "runtime": ep["runtime"],
+            }
             for ep in expanded
         ]
         pool = {c["id"]: c for c in candidates}
-        matched = bridge._lookup_candidate_in_pool(pool=pool, candidates=candidates, matched_id="179329", tmdb_id=2527, season_num=5, episode_num=1, title_hint="As Ye Sow")
+        matched = bridge._lookup_candidate_in_pool(
+            pool=pool,
+            candidates=candidates,
+            matched_id="179329",
+            tmdb_id=2527,
+            season_num=5,
+            episode_num=1,
+            title_hint="As Ye Sow",
+        )
         self.assertIsNotNone(matched)
         self.assertEqual(matched["episode_number"], 2)
         self.assertEqual(matched["title"], "As Ye Sow")
 
         # Verify standalone-first ordering
-        files = [Path("TALES_FROM_THE_CRYPT_S5_D1-B1.mkv"), Path("TALES_FROM_THE_CRYPT_S5_D1-C2.mkv"), Path("TALES_FROM_THE_CRYPT_S5_D1-C1.mkv")]
+        files = [
+            Path("TALES_FROM_THE_CRYPT_S5_D1-B1.mkv"),
+            Path("TALES_FROM_THE_CRYPT_S5_D1-C2.mkv"),
+            Path("TALES_FROM_THE_CRYPT_S5_D1-C1.mkv"),
+        ]
         ordered = _order_standalone_before_compilations(files)
-        self.assertEqual([p.name for p in ordered], ["TALES_FROM_THE_CRYPT_S5_D1-C1.mkv", "TALES_FROM_THE_CRYPT_S5_D1-C2.mkv", "TALES_FROM_THE_CRYPT_S5_D1-B1.mkv"])
+        self.assertEqual(
+            [p.name for p in ordered],
+            [
+                "TALES_FROM_THE_CRYPT_S5_D1-C1.mkv",
+                "TALES_FROM_THE_CRYPT_S5_D1-C2.mkv",
+                "TALES_FROM_THE_CRYPT_S5_D1-B1.mkv",
+            ],
+        )
 
     # ------------------------------------------------------------------
     # Phase 4 & 5: Sister-App Parity REST APIs, Mother Manifest & C# Wizard
@@ -316,7 +359,9 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
         manifest = json.loads((dev_root / "suite.manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["appId"], "redroom")
         self.assertEqual(manifest["internalPort"], 5180)
-        self.assertFalse((dev_root / "mother.manifest.json").exists(), "Legacy mother.manifest.json must remain retired.")
+        self.assertFalse(
+            (dev_root / "mother.manifest.json").exists(), "Legacy mother.manifest.json must remain retired."
+        )
         with patch.dict("os.environ", {"REDROOM_MANAGED_BY_MOTHER": "1"}):
             self.assertTrue(is_managed_by_mother())
         for state_name in ("idle", "busy", "error"):
@@ -336,7 +381,11 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
 
             self.assertTrue(client.get("/api/v1/doctor").json()["ok"])
             self.assertGreaterEqual(len(client.get("/api/v1/scheduler/status").json()["schedules"]), 3)
-            self.assertTrue(client.post("/api/v1/notifications/test", json={"title": "RC15 Test", "message": "Toast verified"}).json()["ok"])
+            self.assertTrue(
+                client.post(
+                    "/api/v1/notifications/test", json={"title": "RC15 Test", "message": "Toast verified"}
+                ).json()["ok"]
+            )
             self.assertTrue(client.post("/api/v1/config/snapshots", json={"reason": "unit_test"}).json()["ok"])
             self.assertGreaterEqual(len(client.get("/api/v1/config/snapshots").json()["snapshots"]), 1)
             self.assertIn("source_dir:", client.get("/api/v1/config/export?format=yaml").text)
@@ -360,4 +409,3 @@ class TestRC15QueueParityAndInstaller(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

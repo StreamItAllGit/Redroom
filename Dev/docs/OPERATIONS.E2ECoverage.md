@@ -1,6 +1,6 @@
 # Redroom — Stage 2 E2E Surface Coverage & Performance Ledger
 
-- **Current Version:** `v0.2.1` | **Last Run:** `2026-11-30T20:05:12Z` | **Seed:** `20261130`
+- **Current Version:** `v0.2.1` | **Last Run:** `2026-12-04T09:10:50Z` | **Seed:** `20261204`
 - **Summary:** `12` Total Surfaces | `12` Verified (`100%`) | `0` Stale/Untested | `0` Failed | `0` Overdue Perf Checks
 - **Machine Ledgers:** [`Dev/docs/tests/e2e_coverage.json`](tests/e2e_coverage.json) · [`Dev/docs/tests/e2e_perf_history.json`](tests/e2e_perf_history.json)
 

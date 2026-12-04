@@ -6,6 +6,7 @@
 5. Read-only file handle safety in Prober.is_file_locked()
 6. Unified telemetry & progress callbacks across pipeline, subtitles, ASR, and splitter
 """
+
 import os
 import shutil
 import stat
@@ -35,7 +36,7 @@ class TestPipelineV150(unittest.TestCase):
             source_dir=self.source_dir,
             staging_dir=self.staging_dir,
             processed_dir=self.processed_dir,
-            scratch_dir=self.scratch_dir
+            scratch_dir=self.scratch_dir,
         )
         self.pipeline = MediaPipeline(self.config)
 
@@ -54,7 +55,7 @@ class TestPipelineV150(unittest.TestCase):
             season_num=None,
             episode_num=None,
             episode_title=None,
-            source_type="DVD"
+            source_type="DVD",
         )
         self.assertIn("S00E00", mr.standard_stem)
         self.assertIn("Season 00", mr.standard_folder_path)
@@ -117,7 +118,9 @@ class TestPipelineV150(unittest.TestCase):
             os.chmod(ro_file, stat.S_IWRITE | stat.S_IREAD)
 
     def test_working_uid_collision_prevention_and_canonical_promotion_versioning(self):
-        """Two duplicate rips resolving to the same movie stage into distinct [work-{uid}] folders and version safely on promotion."""
+        """Two duplicate rips resolving to the same movie stage into distinct [work-{uid}] folders and version safely
+        on promotion.
+        """
         dir_a = self.source_dir / "DiscA"
         dir_b = self.source_dir / "DiscB"
         dir_a.mkdir(parents=True, exist_ok=True)
@@ -129,35 +132,53 @@ class TestPipelineV150(unittest.TestCase):
         rip_b.write_text("movie cut B extended", encoding="utf-8")
 
         probe_a = MediaProbeResult(
-            path=rip_a, filename=rip_a.name, size_bytes=rip_a.stat().st_size,
-            duration_seconds=6000.0, subtitle_tracks=[TrackInfo(0, "subtitles", "subrip", "en", "English")], chapters=[]
+            path=rip_a,
+            filename=rip_a.name,
+            size_bytes=rip_a.stat().st_size,
+            duration_seconds=6000.0,
+            subtitle_tracks=[TrackInfo(0, "subtitles", "subrip", "en", "English")],
+            chapters=[],
         )
         probe_b = MediaProbeResult(
-            path=rip_b, filename=rip_b.name, size_bytes=rip_b.stat().st_size,
-            duration_seconds=6000.0, subtitle_tracks=[TrackInfo(0, "subtitles", "subrip", "en", "English")], chapters=[]
+            path=rip_b,
+            filename=rip_b.name,
+            size_bytes=rip_b.stat().st_size,
+            duration_seconds=6000.0,
+            subtitle_tracks=[TrackInfo(0, "subtitles", "subrip", "en", "English")],
+            chapters=[],
         )
 
-        movie_hit = [{"id": 555, "title": "Coraline", "release_date": "2009-02-06", "runtime": 100, "overview": "Button eyes other mother door."}]
+        movie_hit = [
+            {
+                "id": 555,
+                "title": "Coraline",
+                "release_date": "2009-02-06",
+                "runtime": 100,
+                "overview": "Button eyes other mother door.",
+            }
+        ]
 
         progress_events = []
 
-        with patch.object(self.pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True), \
-             patch.object(self.pipeline.sub_mgr, "extract_dialogue_samples", return_value={"opening": "Button eyes other mother", "all": "Coraline button eyes"}), \
-             patch.object(self.pipeline.tmdb, "search_movie", return_value=movie_hit), \
-             patch.object(self.pipeline.tmdb, "search_tv", return_value=[]):
-
+        with (
+            patch.object(self.pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True),
+            patch.object(
+                self.pipeline.sub_mgr,
+                "extract_dialogue_samples",
+                return_value={"opening": "Button eyes other mother", "all": "Coraline button eyes"},
+            ),
+            patch.object(self.pipeline.tmdb, "search_movie", return_value=movie_hit),
+            patch.object(self.pipeline.tmdb, "search_tv", return_value=[]),
+        ):
             with patch.object(self.pipeline.prober, "probe", return_value=probe_a):
                 staged_a = self.pipeline.process_file(
                     rip_a,
                     staging_root=self.staging_dir,
-                    progress_callback=lambda msg, pct: progress_events.append((msg, pct))
+                    progress_callback=lambda msg, pct: progress_events.append((msg, pct)),
                 )
             with patch.object(self.pipeline.prober, "probe", return_value=probe_b):
-                staged_b = self.pipeline.process_file(
-                    rip_b,
-                    staging_root=self.staging_dir
-                )
+                staged_b = self.pipeline.process_file(rip_b, staging_root=self.staging_dir)
 
         self.assertIsNotNone(staged_a)
         self.assertIsNotNone(staged_b)

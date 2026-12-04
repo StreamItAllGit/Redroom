@@ -101,9 +101,7 @@
 
   const $ = (id) => document.getElementById(id);
 
-  // -------------------------------------------------------------------------
   // Toast Notifications
-  // -------------------------------------------------------------------------
   function showToast(message, tone = "info", durationMs = 3800) {
     const stack = $("toast-stack");
     if (!stack || !message) return;
@@ -118,9 +116,7 @@
     }, durationMs);
   }
 
-  // -------------------------------------------------------------------------
   // Native <dialog> Modals & Light-Dismiss Fallback (`dialog` / `light-dismiss-a-dialog`)
-  // -------------------------------------------------------------------------
   function initDialogs() {
     // Mandatory pointer-coordinate fallback for browsers without native `<dialog closedby="any">`
     if (!("closedBy" in HTMLDialogElement.prototype)) {
@@ -242,9 +238,7 @@
     });
   }
 
-  // -------------------------------------------------------------------------
   // 3-State Color Scheme & UI Density (`dark-mode-toggle`)
-  // -------------------------------------------------------------------------
   function updateSystemColorSchemeOptionLabel() {
     const opt = $("scheme-opt-system");
     if (!opt) return;
@@ -323,9 +317,7 @@
     });
   }
 
-  // -------------------------------------------------------------------------
   // Service Worker & PWA Install Prompt
-  // -------------------------------------------------------------------------
   function initPWA() {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
@@ -348,9 +340,7 @@
     });
   }
 
-  // -------------------------------------------------------------------------
   // Fetch Helper & Auth Gate
-  // -------------------------------------------------------------------------
   async function apiFetch(path, options = {}) {
     const targetUrl = rrUrl(path);
     const opts = {
@@ -416,9 +406,7 @@
     }
   }
 
-  // -------------------------------------------------------------------------
   // Server State & Real-Time SSE Stream
-  // -------------------------------------------------------------------------
   function setSSEStatus(online, labelText) {
     const pill = $("sse-pill");
     const lbl = $("sse-label");
@@ -670,9 +658,7 @@
     }
   }
 
-  // -------------------------------------------------------------------------
   // Rendering: Top Command Bar, Drive Strip, Sister Apps & KPIs
-  // -------------------------------------------------------------------------
   function renderTelemetry() {
     const t = state.telemetry || {};
     if (window.RedroomShellParity?.renderEnhancedDrives && Array.isArray(t.drives)) {
@@ -976,9 +962,7 @@
     }
   }
 
-  // -------------------------------------------------------------------------
   // Rendering: Queue & Staging Table (`responsive-table` compliant)
-  // -------------------------------------------------------------------------
   function itemMatchesQueueFilter(item) {
     const f = state.queueFilter;
     if (f === "verified" && !(item.state === "staged" && item.is_verified)) return false;
@@ -1313,9 +1297,7 @@
     tbody.appendChild(frag);
   }
 
-  // -------------------------------------------------------------------------
   // Item & Folder AI Actions (Consult AI, Solve Folder, Promote, Remove, Override)
-  // -------------------------------------------------------------------------
   async function handleConsultItem(item, tier4Unleashed = false) {
     item.consulting = true;
     renderProgressAndGlobalControls();
@@ -1529,9 +1511,7 @@
     }
   }
 
-  // -------------------------------------------------------------------------
   // Tab 2: Match Inspector & Manual Override
-  // -------------------------------------------------------------------------
   function getStagedItems() {
     return (state.queue.items || []).filter((it) => it.state === "staged");
   }
@@ -1922,9 +1902,7 @@
     }
   }
 
-  // -------------------------------------------------------------------------
   // Dual-Mode Path Inputs & Folder Picker Modal
-  // -------------------------------------------------------------------------
   function markUnsavedState(dirty) {
     const el = $("footer-save-state");
     if (el) el.textContent = dirty ? "Unsaved path edit..." : "All settings saved";
@@ -2063,9 +2041,7 @@
     }
   }
 
-  // -------------------------------------------------------------------------
   // Terminals (Inline Split-View + Global Ctrl+` Drawer + Resizing + Live Activity)
-  // -------------------------------------------------------------------------
   function computeLogKey(entry) {
     if (!entry) return "";
     if (entry.id !== undefined && entry.id !== null) return `id:${entry.id}`;
@@ -2351,9 +2327,7 @@
     }
   }
 
-  // -------------------------------------------------------------------------
   // Tab 3: Unified Media Library & Promotions (Delegated to library-parity.js)
-  // -------------------------------------------------------------------------
   async function loadHistory(page = state.libPage, refresh = false) {
     if (window.RedroomLibraryParity?.loadHistory) {
       return window.RedroomLibraryParity.loadHistory(page, refresh);
@@ -2397,9 +2371,7 @@
     }
   }
 
-  // -------------------------------------------------------------------------
   // Built-In Media & Auto-Subtitle Viewer + Device-Aware Player Launcher
-  // -------------------------------------------------------------------------
   function formatClock(totalSeconds) {
     const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
     const hrs = Math.floor(sec / 3600);
@@ -2825,8 +2797,14 @@
     const video = $("viewer-video");
     try { video?.pause(); } catch (_) {}
     const plat = detectClientPlatform();
-    if (plat === "android" && state.viewer.activeAndroidUrl) { window.location.href = state.viewer.activeAndroidUrl; return; }
-    if (plat === "ios" && state.viewer.activeIosUrl) { window.location.href = state.viewer.activeIosUrl; return; }
+    if (plat === "android" && state.viewer.activeAndroidUrl) {
+      window.location.href = state.viewer.activeAndroidUrl;
+      return;
+    }
+    if (plat === "ios" && state.viewer.activeIosUrl) {
+      window.location.href = state.viewer.activeIosUrl;
+      return;
+    }
     if (state.viewer.activeM3uUrl) window.location.href = state.viewer.activeM3uUrl;
   }
 
@@ -2936,9 +2914,7 @@
     });
   }
 
-  // -------------------------------------------------------------------------
   // Tab 4: Remote & PWA Pairing, QR SVG & Tailscale Serve
-  // -------------------------------------------------------------------------
   function renderTrustedSvgInto(container, svgMarkup) {
     if (!container) return;
     container.replaceChildren();
@@ -3053,9 +3029,7 @@
     }
   }
 
-  // -------------------------------------------------------------------------
   // Tab 5: Tool Health Diagnostics & Sandboxed Forensic Tool Registry
-  // -------------------------------------------------------------------------
   function renderToolHealth() {
     const list = $("tools-health-list");
     if (!list) return;
@@ -3231,9 +3205,7 @@
     }
   }
 
-  // -------------------------------------------------------------------------
   // Phase 4: Table Exports, Schedules, System Doctor, Notifications, Snapshots & Omni-Search
-  // -------------------------------------------------------------------------
   function exportTableData(rows, filenameBase, format) {
     if (!Array.isArray(rows) || rows.length === 0) {
       showToast("No rows available to export", "warn");
@@ -3717,9 +3689,7 @@
     }
   }
 
-  // -------------------------------------------------------------------------
   // Tab Switching & Keyboard Navigation
-  // -------------------------------------------------------------------------
   function switchTab(tabName) {
     state.activeTab = tabName;
     for (const btn of document.querySelectorAll(".rr-tab[data-tab]")) {
@@ -3749,9 +3719,7 @@
     }
   }
 
-  // -------------------------------------------------------------------------
   // Event Listeners Wiring
-  // -------------------------------------------------------------------------
   function wireControls() {
     // Sidebar Collapse Rail (`localStorage` persisted)
     const appShell = $("app-shell");
@@ -4877,9 +4845,7 @@
     });
   }
 
-  // -------------------------------------------------------------------------
   // Boot
-  // -------------------------------------------------------------------------
   window.RedroomAppBridge = {
     state,
     apiFetch,

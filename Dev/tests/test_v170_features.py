@@ -7,6 +7,7 @@
 6. Confidence Evidence Breakdown & Configurable Threshold (CLI/GUI/persisted JSON)
 7. Automatic Lifecycle Cleanup (`clean_scratch_and_orphans` & `process_file` finally block)
 """
+
 import json
 import os
 import subprocess
@@ -175,7 +176,9 @@ class TestV170Features(unittest.TestCase):
         self.assertEqual(len(extract_calls), 0, "Track #2 in skip_track_ids must not be re-extracted in Step 4!")
 
     def test_python313_faster_whisper_metadata_errors_immunity(self):
-        """Verifies LocalASREngine loads 16kHz mono PCM WAV into float32 ndarray and survives metadata_errors TypeError."""
+        """Verifies LocalASREngine loads 16kHz mono PCM WAV into float32 ndarray and survives metadata_errors
+        TypeError.
+        """
         wav_path = self.config.scratch_dir / "test_16k.wav"
         sample_rate = 16000
         samples = (np.sin(np.linspace(0, 2 * np.pi * 440, sample_rate)) * 16384).astype(np.int16)
@@ -211,7 +214,7 @@ class TestV170Features(unittest.TestCase):
         self.assertEqual(mock_model.transcribe.call_count, 2)
 
     def test_confidence_breakdown_and_configurable_threshold(self):
-        """Verifies ConfidenceBreakdown generation, summary_str(), JSON round-trip, and configurable threshold gating."""
+        """Verifies ConfidenceBreakdown generation, summary_str(), JSON round-trip, and thresholds."""
         self.config.set_confidence_threshold(0.85, persist=True)
         self.assertAlmostEqual(self.config.confidence_threshold, 0.85)
         reloaded = RedroomConfig.load(self.config.config_file)
@@ -237,7 +240,12 @@ class TestV170Features(unittest.TestCase):
         ]
         res = matcher.match_movie(
             probe=probe,
-            dialogue_samples={"opening": "Coraline Jones discovers a secret door", "middle": "button eyes", "climax": "", "all": ""},
+            dialogue_samples={
+                "opening": "Coraline Jones discovers a secret door",
+                "middle": "button eyes",
+                "climax": "",
+                "all": "",
+            },
             candidate_movies=candidates,
             clean_title_hint="Coraline",
         )
@@ -280,7 +288,9 @@ class TestV170Features(unittest.TestCase):
         self.assertEqual(restored.match_result.confidence_breakdown.summary_str(), summary)
 
     def test_automatic_cleanup_preserves_valid_staged_items_and_purges_orphans(self):
-        """Verifies clean_scratch_and_orphans deletes scratch leftovers and unindexed [work-*] dirs while preserving valid staged items."""
+        """Verifies clean_scratch_and_orphans deletes scratch leftovers and unindexed [work-*] dirs while preserving
+        valid staged items.
+        """
         # Create leftover scratch files
         stale_wav = self.config.scratch_dir / "temp_asr_1_0.wav"
         stale_sup = self.config.scratch_dir / "temp_sub_2.sup"
@@ -336,7 +346,9 @@ class TestV170Features(unittest.TestCase):
             self.assertTrue(out3.endswith("\n"))
 
     def test_verify_sdh_compliance(self):
-        """Verifies verify_sdh_compliance enforces SDH cues, >=100 event count on full-length media, and duration bounds."""
+        """Verifies verify_sdh_compliance enforces SDH cues, >=100 event count on full-length media, and duration
+        bounds.
+        """
         mgr = SubtitleManager(self.config)
         sdh_srt = self.root / "sdh.srt"
         non_sdh_srt = self.root / "non_sdh.srt"
@@ -382,7 +394,9 @@ class TestV170Features(unittest.TestCase):
             sm, ss = divmod(rem_s, 60)
             eh, erem_s = divmod(end_s, 3600)
             em, es = divmod(erem_s, 60)
-            oob_blocks.append(f"{i}\n{sh:02d}:{sm:02d}:{ss:02d},000 --> {eh:02d}:{em:02d}:{es:02d},000\n[sighs] Late line {i}")
+            oob_blocks.append(
+                f"{i}\n{sh:02d}:{sm:02d}:{ss:02d},000 --> {eh:02d}:{em:02d}:{es:02d},000\n[sighs] Late line {i}"
+            )
         out_of_bounds_srt.write_text("\n\n".join(oob_blocks), encoding="utf-8")
 
         self.assertTrue(mgr.verify_sdh_compliance(sdh_srt, duration_seconds=4200))
@@ -391,7 +405,9 @@ class TestV170Features(unittest.TestCase):
         self.assertFalse(mgr.verify_sdh_compliance(out_of_bounds_srt, duration_seconds=4200))
 
     def test_generate_regular_from_sdh_preserves_speaker_labels(self):
-        """Verifies generate_regular_from_sdh strips [music]/(sighs)/(DOOR SLAMS), drops orphaned speakers, and keeps spoken parentheticals."""
+        """Verifies generate_regular_from_sdh strips [music]/(sighs)/(DOOR SLAMS), drops orphaned speakers, and keeps
+        spoken parentheticals.
+        """
         mgr = SubtitleManager(self.config)
         src_srt = self.root / "master_in.srt"
         reg_srt = self.root / "regular_out.srt"
@@ -428,12 +444,28 @@ class TestV170Features(unittest.TestCase):
         mgr = SubtitleManager(self.config)
 
         tracks = [
-            TrackInfo(id=0, type="subtitles", codec="HDMV PGS", language="en", track_name="English (SDH)", is_hearing_impaired=True),
+            TrackInfo(
+                id=0,
+                type="subtitles",
+                codec="HDMV PGS",
+                language="en",
+                track_name="English (SDH)",
+                is_hearing_impaired=True,
+            ),
             TrackInfo(id=1, type="subtitles", codec="HDMV PGS", language="en", track_name="English"),
             TrackInfo(id=2, type="subtitles", codec="SubRip/SRT", language="en", track_name="Web English"),
             TrackInfo(id=3, type="subtitles", codec="HDMV PGS", language="en", track_name="Signs and Translation"),
-            TrackInfo(id=4, type="subtitles", codec="HDMV PGS", language="en", track_name="Forced Dialogue", is_forced=True),
-            TrackInfo(id=5, type="subtitles", codec="HDMV PGS", language="en", track_name="Director's Commentary", is_commentary=True),
+            TrackInfo(
+                id=4, type="subtitles", codec="HDMV PGS", language="en", track_name="Forced Dialogue", is_forced=True
+            ),
+            TrackInfo(
+                id=5,
+                type="subtitles",
+                codec="HDMV PGS",
+                language="en",
+                track_name="Director's Commentary",
+                is_commentary=True,
+            ),
             TrackInfo(id=6, type="subtitles", codec="HDMV PGS", language="ja", track_name="Japanese"),
             TrackInfo(id=7, type="subtitles", codec="HDMV PGS", language="fr", track_name="French"),
         ]
@@ -467,6 +499,7 @@ class TestV170Features(unittest.TestCase):
     def test_scan_button_decoupled_from_progress(self):
         """Verifies RedroomApp._update_progress does not mutate the scan button text."""
         from redroom.ui.gui import RedroomApp
+
         app = RedroomApp(config=self.config)
         try:
             app.scan_btn.configure(text="Processing...")
@@ -479,7 +512,9 @@ class TestV170Features(unittest.TestCase):
             app.destroy()
 
     def test_non_disc_embedded_subrip_only_stays_auto_srt_in_pipeline(self):
-        """Verifies an MKV containing ONLY embedded SubRip/SRT (even with SDH tags) stays strictly Auto.srt without Master.srt."""
+        """Verifies an MKV containing ONLY embedded SubRip/SRT (even with SDH tags) stays strictly Auto.srt without
+        Master.srt.
+        """
         pipeline = MediaPipeline(self.config)
         fake_mkv = self.config.source_dir / "Coraline (2009).mkv"
         fake_mkv.write_bytes(b"fake mkv data")
@@ -491,7 +526,14 @@ class TestV170Features(unittest.TestCase):
             duration_seconds=6000.0,
             audio_tracks=[TrackInfo(id=1, type="audio", codec="AC3", language="eng")],
             subtitle_tracks=[
-                TrackInfo(id=2, type="subtitles", codec="SubRip/SRT", language="eng", track_name="English SDH", is_hearing_impaired=True)
+                TrackInfo(
+                    id=2,
+                    type="subtitles",
+                    codec="SubRip/SRT",
+                    language="eng",
+                    track_name="English SDH",
+                    is_hearing_impaired=True,
+                )
             ],
         )
 
@@ -515,19 +557,23 @@ class TestV170Features(unittest.TestCase):
             out_srt.write_text(sample_srt, encoding="utf-8")
             return True
 
-        movies = [{
-            "id": 14836,
-            "title": "Coraline",
-            "release_date": "2009-02-06",
-            "runtime": 100,
-            "overview": "Coraline discovers a secret door to an alternate world with button eyes.",
-        }]
+        movies = [
+            {
+                "id": 14836,
+                "title": "Coraline",
+                "release_date": "2009-02-06",
+                "runtime": 100,
+                "overview": "Coraline discovers a secret door to an alternate world with button eyes.",
+            }
+        ]
 
-        with patch.object(pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(pipeline.prober, "probe", return_value=probe), \
-             patch.object(pipeline.sub_mgr, "extract_track_to_srt", side_effect=fake_extract), \
-             patch.object(pipeline.tmdb, "search_tv", return_value=[]), \
-             patch.object(pipeline.tmdb, "search_movie", return_value=movies):
+        with (
+            patch.object(pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(pipeline.prober, "probe", return_value=probe),
+            patch.object(pipeline.sub_mgr, "extract_track_to_srt", side_effect=fake_extract),
+            patch.object(pipeline.tmdb, "search_tv", return_value=[]),
+            patch.object(pipeline.tmdb, "search_movie", return_value=movies),
+        ):
             item = pipeline.process_file(fake_mkv, auto_escalate=False)
 
         self.assertIsNotNone(item)
@@ -538,7 +584,9 @@ class TestV170Features(unittest.TestCase):
         self.assertFalse((item.staged_dir / "Regular.srt").exists())
 
     def test_on_disc_non_sdh_pgs_single_extraction_and_regular_reclassification(self):
-        """Verifies a non-SDH on-disc PGS rip is OCR'd ONCE (no double OCR), leaves Master.srt absent, and reports ['Regular.srt']."""
+        """Verifies a non-SDH on-disc PGS rip is OCR'd ONCE (no double OCR), leaves Master.srt absent, and reports
+        ['Regular.srt'].
+        """
         pipeline = MediaPipeline(self.config)
         fake_mkv = self.config.source_dir / "Alien (1979).mkv"
         fake_mkv.write_bytes(b"fake bluray mkv")
@@ -575,29 +623,37 @@ class TestV170Features(unittest.TestCase):
             out_srt.write_text(plain_srt, encoding="utf-8")
             return True
 
-        movies = [{
-            "id": 348,
-            "title": "Alien",
-            "release_date": "1979-05-25",
-            "runtime": 117,
-            "overview": "The commercial vessel Nostromo crew encounters a deadly extraterrestrial organism.",
-        }]
+        movies = [
+            {
+                "id": 348,
+                "title": "Alien",
+                "release_date": "1979-05-25",
+                "runtime": 117,
+                "overview": "The commercial vessel Nostromo crew encounters a deadly extraterrestrial organism.",
+            }
+        ]
 
-        with patch.object(pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(pipeline.prober, "probe", return_value=probe), \
-             patch.object(pipeline.sub_mgr, "extract_track_to_srt", side_effect=fake_ocr_extract), \
-             patch.object(pipeline.tmdb, "search_tv", return_value=[]), \
-             patch.object(pipeline.tmdb, "search_movie", return_value=movies):
+        with (
+            patch.object(pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(pipeline.prober, "probe", return_value=probe),
+            patch.object(pipeline.sub_mgr, "extract_track_to_srt", side_effect=fake_ocr_extract),
+            patch.object(pipeline.tmdb, "search_tv", return_value=[]),
+            patch.object(pipeline.tmdb, "search_movie", return_value=movies),
+        ):
             item = pipeline.process_file(fake_mkv, auto_escalate=False)
 
         self.assertIsNotNone(item)
-        self.assertEqual(ocr_calls["count"], 1, "PGS track #4 must NOT be OCR'd twice when reclassified to Regular.srt!")
+        self.assertEqual(
+            ocr_calls["count"], 1, "PGS track #4 must NOT be OCR'd twice when reclassified to Regular.srt!"
+        )
         self.assertEqual(item.subtitles_generated, ["Regular.srt"])
         self.assertTrue((item.staged_dir / "Regular.srt").exists())
         self.assertFalse((item.staged_dir / "Master.srt").exists())
 
     def test_untitled_dual_pgs_regular_then_sdh_promotes_second_track_to_master(self):
-        """Verifies MakeMKV discs with two untitled English PGS tracks (Track 0 = Regular, Track 1 = SDH) populate both Regular.srt and Master.srt."""
+        """Verifies MakeMKV discs with two untitled English PGS tracks (Track 0 = Regular, Track 1 = SDH) populate both
+        Regular.srt and Master.srt.
+        """
         mgr = SubtitleManager(self.config)
         dest_dir = self.root / "dual_untitled_pgs"
         probe = MediaProbeResult(
@@ -639,7 +695,7 @@ class TestV170Features(unittest.TestCase):
         self.assertNotIn("[door creaks]", (dest_dir / "Regular.srt").read_text(encoding="utf-8"))
 
     def test_foreign_audio_anime_plain_english_pgs_classifies_as_translation(self):
-        """Verifies plain non-SDH English disc tracks on Japanese-primary-audio anime rips classify as Translation.srt."""
+        """Verifies plain non-SDH English disc tracks on Japanese anime rips become Translation.srt."""
         mgr = SubtitleManager(self.config)
         # Single plain English PGS track on Japanese-audio anime
         sub_only = [TrackInfo(id=2, type="subtitles", codec="HDMV PGS", language="eng", track_name="English")]
@@ -649,7 +705,14 @@ class TestV170Features(unittest.TestCase):
 
         # Dual-audio anime disc: Track 2 = English SDH (dub captions), Track 3 = English (pre-dubbed translation)
         dual_anime = [
-            TrackInfo(id=2, type="subtitles", codec="HDMV PGS", language="eng", track_name="English SDH", is_hearing_impaired=True),
+            TrackInfo(
+                id=2,
+                type="subtitles",
+                codec="HDMV PGS",
+                language="eng",
+                track_name="English SDH",
+                is_hearing_impaired=True,
+            ),
             TrackInfo(id=3, type="subtitles", codec="HDMV PGS", language="eng", track_name="English"),
         ]
         roles_dual = mgr.classify_subtitle_tracks(dual_anime, primary_audio_lang="jpn")
@@ -657,7 +720,9 @@ class TestV170Features(unittest.TestCase):
         self.assertEqual(roles_dual["Translation.srt"].id, 3)
 
     def test_splitter_preserves_subtitle_provenance_without_auto_master_crosscopy(self):
-        """Verifies LosslessSplitter.split_compilation slices existing roles without cross-copying Auto.srt <-> Master.srt."""
+        """Verifies LosslessSplitter.split_compilation slices existing roles without cross-copying Auto.srt <->
+        Master.srt.
+        """
         from redroom.core.splitter import LosslessSplitter
 
         splitter = LosslessSplitter(self.config)
@@ -673,7 +738,12 @@ class TestV170Features(unittest.TestCase):
         probe = MediaProbeResult(path=fake_mkv, filename=fake_mkv.name, size_bytes=100, duration_seconds=2700.0)
         targets = [
             {"rel_dir": "TV Shows\\Show\\Season 01\\S01E01", "stem": "Show - S01E01", "start_ms": 0, "end_ms": 1350000},
-            {"rel_dir": "TV Shows\\Show\\Season 01\\S01E02", "stem": "Show - S01E02", "start_ms": 1350000, "end_ms": 2700000},
+            {
+                "rel_dir": "TV Shows\\Show\\Season 01\\S01E02",
+                "stem": "Show - S01E02",
+                "start_ms": 1350000,
+                "end_ms": 2700000,
+            },
         ]
 
         def fake_split_ts(mkv_path, time_ranges, output_dir, output_prefix="seg", **kwargs):
@@ -699,7 +769,9 @@ class TestV170Features(unittest.TestCase):
             self.assertFalse((seg_mkv.parent / "Master.srt").exists(), "Auto.srt must NEVER be copied to Master.srt!")
 
     def test_gui_subtitle_badge_and_watcher_progress_wiring(self):
-        """Verifies GUI Subtitle Suite column badge formatting for non-Master suites and MediaWatcher progress_callback wiring."""
+        """Verifies GUI Subtitle Suite column badge formatting for non-Master suites and MediaWatcher progress_callback
+        wiring.
+        """
         from redroom.core.watcher import MediaWatcher
         from redroom.ui.gui import format_subtitle_suite_badge
 

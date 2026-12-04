@@ -4,6 +4,7 @@
 3. GUI progress_callback wiring and _update_progress scan_btn text updates
 4. Thread-safe GUI _refresh_table at the end of _run_scan_worker()
 """
+
 import os
 import shutil
 import time
@@ -31,7 +32,7 @@ class TestPipelineV151(unittest.TestCase):
             source_dir=self.source_dir,
             staging_dir=self.staging_dir,
             processed_dir=self.processed_dir,
-            scratch_dir=self.scratch_dir
+            scratch_dir=self.scratch_dir,
         )
         self.pipeline = MediaPipeline(self.config)
 
@@ -67,10 +68,12 @@ class TestPipelineV151(unittest.TestCase):
 
         watcher = MediaWatcher(config=self.config)
         try:
-            with patch.object(watcher.observer, "schedule"), \
-                 patch.object(watcher.observer, "start"), \
-                 patch.object(watcher.observer, "stop"), \
-                 patch.object(watcher.observer, "join"):
+            with (
+                patch.object(watcher.observer, "schedule"),
+                patch.object(watcher.observer, "start"),
+                patch.object(watcher.observer, "stop"),
+                patch.object(watcher.observer, "join"),
+            ):
                 watcher.start(self.source_dir)
                 # Wait briefly for daemon thread
                 for _ in range(20):

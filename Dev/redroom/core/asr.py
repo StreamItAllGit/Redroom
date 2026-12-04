@@ -1,15 +1,16 @@
-"""Local On-Device Speech Recognition via faster-whisper or NeMo.
+# @module: redroom.core.asr
+# @purpose: Local on-device speech recognition via faster-whisper or NeMo.
+# @depends-on: os, pathlib, subprocess, threading, wave, redroom.core.config, redroom.core.subtitles
+# @exports: LocalASREngine
+"""Local on-device speech recognition via faster-whisper or NeMo."""
 
-Invoked strictly when a video rip lacks embedded subtitles.
-Extracts audio segments to NVMe scratch and transcribes locally
-with zero tokens and zero external web requests.
-"""
 import os
 import subprocess
 import threading
 import wave
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
 
 from redroom.core.config import (
     CONFIG,
@@ -26,8 +27,10 @@ def _patch_pyav_metadata_errors():
     """Patches av.open under Python 3.13 / PyAV 14+ where faster_whisper passes deprecated metadata_errors='ignore'."""
     try:
         import av
+
         orig_open = getattr(av, "open", None)
         if orig_open is not None and not getattr(orig_open, "_redroom_patched", False):
+
             def _safe_av_open(*args, **kwargs):
                 try:
                     return orig_open(*args, **kwargs)
@@ -36,6 +39,7 @@ def _patch_pyav_metadata_errors():
                         cleaned_kw = {k: v for k, v in kwargs.items() if k != "metadata_errors"}
                         return orig_open(*args, **cleaned_kw)
                     raise
+
             _safe_av_open._redroom_patched = True
             av.open = _safe_av_open
     except Exception:
@@ -43,7 +47,7 @@ def _patch_pyav_metadata_errors():
 
 
 class LocalASREngine:
-    def __init__(self, config: Optional[RedroomConfig] = None, model_size: str = "base.en"):
+    def __init__(self, config: RedroomConfig | None = None, model_size: str = "base.en"):
         self.config = config or CONFIG
         self.model_size = model_size
         self._model = None
@@ -58,8 +62,7 @@ class LocalASREngine:
             return False
         msg = str(exc or "").lower()
         return any(
-            tok in msg
-            for tok in ("cublas", "cudnn", "cuda", "curand", "cufft", "nvrtc", "nvcuda", ".dll", ".so")
+            tok in msg for tok in ("cublas", "cudnn", "cuda", "curand", "cufft", "nvrtc", "nvcuda", ".dll", ".so")
         )
 
     def _fallback_to_cpu(self, exc: BaseException) -> None:
@@ -79,6 +82,7 @@ class LocalASREngine:
     def _load_wav_to_float32_ndarray(wav_path: Path):
         """Loads a 16-bit PCM mono WAV directly into a 1D float32 numpy array without relying on PyAV."""
         import numpy as np
+
         with wave.open(str(wav_path), "rb") as wf:
             n_channels = max(1, wf.getnchannels())
             n_frames = wf.getnframes()
@@ -99,6 +103,7 @@ class LocalASREngine:
         if not self._cuda_disabled:
             try:
                 import ctranslate2
+
                 has_cuda = ctranslate2.get_cuda_device_count() > 0
             except Exception:
                 has_cuda = False
@@ -114,10 +119,7 @@ class LocalASREngine:
         download_root = str(self.config.cache_dir / "models")
         try:
             self._model = WhisperModel(
-                self.model_size,
-                device=self._device,
-                compute_type=self._compute_type,
-                download_root=download_root
+                self.model_size, device=self._device, compute_type=self._compute_type, download_root=download_root
             )
         except Exception as exc:
             if self._device == "cuda" and self._is_cuda_runtime_error(exc):
@@ -147,14 +149,16 @@ class LocalASREngine:
         self,
         wav_path: Path,
         offset_seconds: float = 0.0,
-    ) -> List[Tuple[float, float, str]]:
-        """Transcribes a sliced WAV window into `[(abs_start_sec, abs_end_sec, text), ...]` with PyAV & CUDA-to-CPU fallback."""
+    ) -> list[tuple[float, float, str]]:
+        """Transcribes a sliced WAV window into `[(abs_start_sec, abs_end_sec, text), ...]` with PyAV & CUDA-to-CPU
+        fallback.
+        """
         model = self._get_model()
         if model is None:
             return []
         base_off = float(offset_seconds or 0.0)
 
-        def _run_window() -> List[Tuple[float, float, str]]:
+        def _run_window() -> list[tuple[float, float, str]]:
             cur_model = self._model or model
             try:
                 segments, _ = cur_model.transcribe(
@@ -177,7 +181,7 @@ class LocalASREngine:
                 else:
                     raise
 
-            out: List[Tuple[float, float, str]] = []
+            out: list[tuple[float, float, str]] = []
             for seg in seg_list:
                 s_val = base_off + float(getattr(seg, "start", 0.0) or 0.0)
                 e_val = base_off + float(getattr(seg, "end", s_val) or s_val)
@@ -205,9 +209,9 @@ class LocalASREngine:
         if not segs:
             return ""
         if include_timestamps:
-            lines: List[str] = []
+            lines: list[str] = []
             for s_sec, _, txt in segs:
-                tot = max(0, int(round(s_sec)))
+                tot = max(0, round(s_sec))
                 hh, rem = divmod(tot, 3600)
                 mm, ss = divmod(rem, 60)
                 lines.append(f"[{hh:02d}:{mm:02d}:{ss:02d}] {txt}")
@@ -218,10 +222,10 @@ class LocalASREngine:
         self,
         mkv_path: Path,
         start_seconds: float = 0.0,
-        duration_seconds: Optional[float] = None,
-        output_wav: Optional[Path] = None,
-        progress_callback: Optional[Callable[[str, float], None]] = None,
-        base_pct: float = 20.0
+        duration_seconds: float | None = None,
+        output_wav: Path | None = None,
+        progress_callback: Callable[[str, float], None] | None = None,
+        base_pct: float = 20.0,
     ) -> bool:
         """Extracts a mono 16kHz WAV slice from the video container with Liveness Watchdog."""
         safe_stem = sanitize_filename(mkv_path.stem) or "rip"
@@ -231,27 +235,23 @@ class LocalASREngine:
         cmd = [
             self.config.ffmpeg_path,
             "-y",
-            "-ss", str(start_seconds),
-            "-i", str(mkv_path),
+            "-ss",
+            str(start_seconds),
+            "-i",
+            str(mkv_path),
         ]
         if duration_seconds is not None and duration_seconds > 0:
             cmd.extend(["-t", str(duration_seconds)])
-        cmd.extend([
-            "-vn",
-            "-acodec", "pcm_s16le",
-            "-ar", "16000",
-            "-ac", "1",
-            str(output_wav)
-        ])
+        cmd.extend(["-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1", str(output_wav)])
 
         def _ff_hb(elapsed: float):
             if progress_callback and callable(progress_callback):
                 progress_callback(
                     f"ASR: Extracting 16kHz audio ({int(elapsed)}s elapsed)...",
-                    min(base_pct + 14.0, base_pct + elapsed * 0.5)
+                    min(base_pct + 14.0, base_pct + elapsed * 0.5),
                 )
 
-        def _ff_telem(telem: Dict[str, Any]):
+        def _ff_telem(telem: dict[str, Any]):
             if not (progress_callback and callable(progress_callback)):
                 return
             elapsed = float(telem.get("elapsed", 0.0) or 0.0)
@@ -261,7 +261,7 @@ class LocalASREngine:
             speed_str = f" | {read_mbps:.1f} MB/s" if read_mbps >= 0.05 else ""
             progress_callback(
                 f"ASR: Extracting 16kHz audio ({wav_mb:.1f} MB written{speed_str} | {int(elapsed)}s)...",
-                min(base_pct + 14.0, base_pct + elapsed * 0.25)
+                min(base_pct + 14.0, base_pct + elapsed * 0.25),
             )
 
         try:
@@ -273,7 +273,7 @@ class LocalASREngine:
                     stall_timeout=self.config.stall_timeout_seconds,
                     watched_paths=[output_wav],
                     telemetry_callback=_ff_telem,
-                    heartbeat_callback=_ff_hb
+                    heartbeat_callback=_ff_hb,
                 )
             except TypeError:
                 try:
@@ -282,7 +282,7 @@ class LocalASREngine:
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
                         timeout=180,
-                        heartbeat_callback=_ff_hb
+                        heartbeat_callback=_ff_hb,
                     )
                 except TypeError:
                     res = self.config.run_cmd(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -298,35 +298,25 @@ class LocalASREngine:
     def transcribe_audio(
         self,
         wav_path: Path,
-        progress_callback: Optional[Callable[[str, float], None]] = None,
+        progress_callback: Callable[[str, float], None] | None = None,
         base_pct: float = 35.0,
-        target_pct: float = 95.0
-    ) -> List[Tuple[int, int, str]]:
+        target_pct: float = 95.0,
+    ) -> list[tuple[int, int, str]]:
         """Transcribes a WAV file into a list of (start_ms, end_ms, text) segments with live duration ratio updates."""
         self._init_model()
 
-        def _run_once() -> List[Tuple[int, int, str]]:
+        def _run_once() -> list[tuple[int, int, str]]:
             try:
-                segments, info = self._model.transcribe(
-                    str(wav_path),
-                    beam_size=3,
-                    language="en",
-                    vad_filter=True
-                )
+                segments, info = self._model.transcribe(str(wav_path), beam_size=3, language="en", vad_filter=True)
             except TypeError as te:
                 if "metadata_errors" in str(te):
                     audio_np = self._load_wav_to_float32_ndarray(wav_path)
-                    segments, info = self._model.transcribe(
-                        audio_np,
-                        beam_size=3,
-                        language="en",
-                        vad_filter=True
-                    )
+                    segments, info = self._model.transcribe(audio_np, beam_size=3, language="en", vad_filter=True)
                 else:
                     raise
             total_dur = float(getattr(info, "duration", 0.0) or 0.0)
 
-            out: List[Tuple[int, int, str]] = []
+            out: list[tuple[int, int, str]] = []
             for seg in segments:
                 start_ms = int(seg.start * 1000)
                 end_ms = int(seg.end * 1000)
@@ -339,8 +329,7 @@ class LocalASREngine:
                         ratio = min(1.0, max(0.0, seg_end / total_dur))
                         pct = base_pct + ratio * (target_pct - base_pct)
                         progress_callback(
-                            f"ASR Transcribing: {int(seg_end)}s / {int(total_dur)}s ({int(ratio * 100)}%)",
-                            pct
+                            f"ASR Transcribing: {int(seg_end)}s / {int(total_dur)}s ({int(ratio * 100)}%)", pct
                         )
                     else:
                         progress_callback(f"ASR Transcribing: {int(seg_end)}s processed...", base_pct)
@@ -360,8 +349,8 @@ class LocalASREngine:
         self,
         mkv_path: Path,
         output_srt: Path,
-        duration_limit_seconds: Optional[float] = None,
-        progress_callback: Optional[Callable[[str, float], None]] = None
+        duration_limit_seconds: float | None = None,
+        progress_callback: Callable[[str, float], None] | None = None,
     ) -> bool:
         """Transcribes the media rip locally and saves as an SRT file."""
         safe_stem = sanitize_filename(mkv_path.stem) or "rip"
@@ -379,7 +368,7 @@ class LocalASREngine:
                 duration_seconds=duration_limit_seconds,
                 output_wav=scratch_wav,
                 progress_callback=progress_callback,
-                base_pct=20.0
+                base_pct=20.0,
             )
             if not success:
                 return False
@@ -388,10 +377,7 @@ class LocalASREngine:
                 progress_callback("ASR: Running faster-whisper transcription", 35.0)
 
             segments = self.transcribe_audio(
-                scratch_wav,
-                progress_callback=progress_callback,
-                base_pct=35.0,
-                target_pct=95.0
+                scratch_wav, progress_callback=progress_callback, base_pct=35.0, target_pct=95.0
             )
             if not segments:
                 return False
@@ -417,8 +403,8 @@ class LocalASREngine:
         self,
         mkv_path: Path,
         total_duration_seconds: float,
-        progress_callback: Optional[Callable[[str, float], None]] = None
-    ) -> Dict[str, str]:
+        progress_callback: Callable[[str, float], None] | None = None,
+    ) -> dict[str, str]:
         """Progressively extracts dialogue samples across opening, middle, and end segments."""
         scratch = self.config.scratch_dir
         safe_stem = sanitize_filename(mkv_path.stem) or "rip"
@@ -431,8 +417,17 @@ class LocalASREngine:
         wav_open = scratch / f"asr_open_{safe_stem}_{scope}.wav"
         register_active_scratch(wav_open)
         try:
-            if self.extract_audio_segment(mkv_path, 0.0, min(180.0, total_duration_seconds), wav_open, progress_callback=progress_callback, base_pct=10.0):
-                segs = self.transcribe_audio(wav_open, progress_callback=progress_callback, base_pct=15.0, target_pct=33.0)
+            if self.extract_audio_segment(
+                mkv_path,
+                0.0,
+                min(180.0, total_duration_seconds),
+                wav_open,
+                progress_callback=progress_callback,
+                base_pct=10.0,
+            ):
+                segs = self.transcribe_audio(
+                    wav_open, progress_callback=progress_callback, base_pct=15.0, target_pct=33.0
+                )
                 samples["opening"] = " ".join([s[2] for s in segs])
         finally:
             unregister_active_scratch(wav_open)
@@ -445,8 +440,12 @@ class LocalASREngine:
         wav_mid = scratch / f"asr_mid_{safe_stem}_{scope}.wav"
         register_active_scratch(wav_mid)
         try:
-            if self.extract_audio_segment(mkv_path, mid_point, 180.0, wav_mid, progress_callback=progress_callback, base_pct=34.0):
-                segs = self.transcribe_audio(wav_mid, progress_callback=progress_callback, base_pct=40.0, target_pct=66.0)
+            if self.extract_audio_segment(
+                mkv_path, mid_point, 180.0, wav_mid, progress_callback=progress_callback, base_pct=34.0
+            ):
+                segs = self.transcribe_audio(
+                    wav_mid, progress_callback=progress_callback, base_pct=40.0, target_pct=66.0
+                )
                 samples["middle"] = " ".join([s[2] for s in segs])
         finally:
             unregister_active_scratch(wav_mid)
@@ -459,8 +458,12 @@ class LocalASREngine:
         wav_end = scratch / f"asr_end_{safe_stem}_{scope}.wav"
         register_active_scratch(wav_end)
         try:
-            if self.extract_audio_segment(mkv_path, end_point, 180.0, wav_end, progress_callback=progress_callback, base_pct=67.0):
-                segs = self.transcribe_audio(wav_end, progress_callback=progress_callback, base_pct=72.0, target_pct=98.0)
+            if self.extract_audio_segment(
+                mkv_path, end_point, 180.0, wav_end, progress_callback=progress_callback, base_pct=67.0
+            ):
+                segs = self.transcribe_audio(
+                    wav_end, progress_callback=progress_callback, base_pct=72.0, target_pct=98.0
+                )
                 samples["climax"] = " ".join([s[2] for s in segs])
         finally:
             unregister_active_scratch(wav_end)

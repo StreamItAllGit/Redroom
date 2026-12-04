@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Memoized `normalize_lookup_title()` and `normalize_edition_token()` with `@functools.lru_cache(maxsize=4096)` to avoid repeated regex normalization during library table rebuilds and lookups.
   - Upgraded `_PROBE_CACHE` in `web/media.py` from full-clear `dict` eviction to `collections.OrderedDict` LRU eviction (`maxsize=128`) while keeping the module within baseline line caps (`<= 855` lines).
   - Updated `LibraryMasterIndex._save_cache()` to write compact JSON via temporary file + atomic `os.replace`, and aligned packaging/E2E script lookups to `_SharedLibs/Foundation`.
+  - Optimized `compute_stream_hashes()` (`Dev/redroom/core/hashing.py`) with a preallocated `bytearray` + `memoryview.readinto` loop (`-21.6%` on 64 MB x5 hash pass, zero per-chunk allocations) and precompiled hot-path regexes + single-pass dialogue bucketing in `Dev/redroom/features/subtitles/srt_utils.py` (`-7.0%` on 500-cue x25 pass) and `Dev/redroom/features/matching/scoring.py`.
 - **Living Documentation & Governance Sync (`AGENTS.md`, `Dev/docs/CHARTER.md`, `Dev/docs/DESIGN.md`, `Dev/docs/plans/`):**
   - Added `Dev/docs/DESIGN.md`, the 22-department ownership roster in `Dev/docs/CHARTER.md`, and dynamic version/viewport-bounds checks in `Dev/scripts/stage2_e2e_runner.py`.
 

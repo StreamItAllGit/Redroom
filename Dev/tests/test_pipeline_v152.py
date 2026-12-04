@@ -1,8 +1,10 @@
 """Unit tests for Redroom v1.5.2:
-1. Gated Standalone Movie Dual-Staging: Standard movies never dual-stage to TV unless special keywords + TV match >= 0.80
+1. Gated Standalone Movie Dual-Staging: Standard movies never dual-stage to TV unless special keywords + TV match >=
+0.80
 2. Granular Subtitle Suite & OCR Telemetry: Non-static progress updates reporting track-by-track percentages
 3. GUI Staging Audit Table synchronization & auto-promoted directory filtering
 """
+
 import os
 import shutil
 import unittest
@@ -30,7 +32,7 @@ class TestPipelineV152(unittest.TestCase):
             source_dir=self.source_dir,
             staging_dir=self.staging_dir,
             processed_dir=self.processed_dir,
-            scratch_dir=self.scratch_dir
+            scratch_dir=self.scratch_dir,
         )
         self.pipeline = MediaPipeline(self.config)
 
@@ -50,7 +52,7 @@ class TestPipelineV152(unittest.TestCase):
             video_tracks=[TrackInfo(0, "video", "h264")],
             audio_tracks=[],
             subtitle_tracks=[TrackInfo(1, "subtitles", "subrip", "en", "English")],
-            chapters=[]
+            chapters=[],
         )
 
         movie_match = MatchResult(
@@ -60,7 +62,7 @@ class TestPipelineV152(unittest.TestCase):
             title="Inception",
             year=2010,
             is_movie=True,
-            method="Movie TMDB Match"
+            method="Movie TMDB Match",
         )
         tv_match = MatchResult(
             matched=True,
@@ -71,19 +73,30 @@ class TestPipelineV152(unittest.TestCase):
             is_movie=False,
             season_num=1,
             episode_num=1,
-            method="Weak TV Match"
+            method="Weak TV Match",
         )
 
-        with patch.object(self.pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(self.pipeline.prober, "probe", return_value=mock_probe), \
-             patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True), \
-             patch.object(self.pipeline.sub_mgr, "extract_dialogue_samples", return_value={"opening": "dream", "all": "dream"}), \
-             patch.object(self.pipeline.tmdb, "search_movie", return_value=[{"id": 27205, "title": "Inception", "release_date": "2010-07-16"}]), \
-             patch.object(self.pipeline.tmdb, "search_tv", return_value=[{"id": 9999, "name": "Inception TV", "first_air_date": "2010-01-01"}]), \
-             patch.object(self.pipeline.matcher, "match_movie", return_value=movie_match), \
-             patch.object(self.pipeline.matcher, "match_episode", return_value=tv_match), \
-             patch.object(self.pipeline.sub_mgr, "extract_full_suite", return_value=["Master.srt", "Auto.srt"]):
-
+        with (
+            patch.object(self.pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(self.pipeline.prober, "probe", return_value=mock_probe),
+            patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True),
+            patch.object(
+                self.pipeline.sub_mgr, "extract_dialogue_samples", return_value={"opening": "dream", "all": "dream"}
+            ),
+            patch.object(
+                self.pipeline.tmdb,
+                "search_movie",
+                return_value=[{"id": 27205, "title": "Inception", "release_date": "2010-07-16"}],
+            ),
+            patch.object(
+                self.pipeline.tmdb,
+                "search_tv",
+                return_value=[{"id": 9999, "name": "Inception TV", "first_air_date": "2010-01-01"}],
+            ),
+            patch.object(self.pipeline.matcher, "match_movie", return_value=movie_match),
+            patch.object(self.pipeline.matcher, "match_episode", return_value=tv_match),
+            patch.object(self.pipeline.sub_mgr, "extract_full_suite", return_value=["Master.srt", "Auto.srt"]),
+        ):
             item = self.pipeline.process_file(fake_mkv, staging_root=self.staging_dir)
             self.assertIsNotNone(item)
             self.assertTrue(item.match_result.is_movie)
@@ -103,7 +116,7 @@ class TestPipelineV152(unittest.TestCase):
             video_tracks=[TrackInfo(0, "video", "h264")],
             audio_tracks=[],
             subtitle_tracks=[TrackInfo(1, "subtitles", "subrip", "en", "English")],
-            chapters=[]
+            chapters=[],
         )
 
         movie_match = MatchResult(
@@ -113,7 +126,7 @@ class TestPipelineV152(unittest.TestCase):
             title="Holiday Special Movie",
             year=2020,
             is_movie=True,
-            method="Movie TMDB Match"
+            method="Movie TMDB Match",
         )
         tv_match = MatchResult(
             matched=True,
@@ -124,19 +137,32 @@ class TestPipelineV152(unittest.TestCase):
             is_movie=False,
             season_num=0,
             episode_num=1,
-            method="Strong TV Special Match"
+            method="Strong TV Special Match",
         )
 
-        with patch.object(self.pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(self.pipeline.prober, "probe", return_value=mock_probe), \
-             patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True), \
-             patch.object(self.pipeline.sub_mgr, "extract_dialogue_samples", return_value={"opening": "happy holidays", "all": "holidays"}), \
-             patch.object(self.pipeline.tmdb, "search_movie", return_value=[{"id": 111, "title": "Holiday Special Movie", "release_date": "2020-12-01"}]), \
-             patch.object(self.pipeline.tmdb, "search_tv", return_value=[{"id": 222, "name": "Holiday Series", "first_air_date": "2020-01-01"}]), \
-             patch.object(self.pipeline.matcher, "match_movie", return_value=movie_match), \
-             patch.object(self.pipeline.matcher, "match_episode", return_value=tv_match), \
-             patch.object(self.pipeline.sub_mgr, "extract_full_suite", return_value=["Master.srt", "Auto.srt"]):
-
+        with (
+            patch.object(self.pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(self.pipeline.prober, "probe", return_value=mock_probe),
+            patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True),
+            patch.object(
+                self.pipeline.sub_mgr,
+                "extract_dialogue_samples",
+                return_value={"opening": "happy holidays", "all": "holidays"},
+            ),
+            patch.object(
+                self.pipeline.tmdb,
+                "search_movie",
+                return_value=[{"id": 111, "title": "Holiday Special Movie", "release_date": "2020-12-01"}],
+            ),
+            patch.object(
+                self.pipeline.tmdb,
+                "search_tv",
+                return_value=[{"id": 222, "name": "Holiday Series", "first_air_date": "2020-01-01"}],
+            ),
+            patch.object(self.pipeline.matcher, "match_movie", return_value=movie_match),
+            patch.object(self.pipeline.matcher, "match_episode", return_value=tv_match),
+            patch.object(self.pipeline.sub_mgr, "extract_full_suite", return_value=["Master.srt", "Auto.srt"]),
+        ):
             item = self.pipeline.process_file(fake_mkv, staging_root=self.staging_dir)
             self.assertIsNotNone(item)
             self.assertTrue(item.is_dual_staged)
@@ -155,7 +181,7 @@ class TestPipelineV152(unittest.TestCase):
             video_tracks=[TrackInfo(0, "video", "h264")],
             audio_tracks=[],
             subtitle_tracks=[TrackInfo(1, "subtitles", "subrip", "en", "English")],
-            chapters=[]
+            chapters=[],
         )
 
         tv_match = MatchResult(
@@ -168,24 +194,36 @@ class TestPipelineV152(unittest.TestCase):
             season_num=1,
             episode_num=1,
             episode_title="Pilot",
-            method="Episode Match"
+            method="Episode Match",
         )
 
         progress_events = []
+
         def _cb(msg, pct):
             progress_events.append((msg, pct))
 
-        with patch.object(self.pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(self.pipeline.prober, "probe", return_value=mock_probe), \
-             patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True), \
-             patch.object(self.pipeline.sub_mgr, "extract_dialogue_samples", return_value={"opening": "hello", "all": "hello"}), \
-             patch.object(self.pipeline.tmdb, "search_tv", return_value=[{"id": 555, "name": "Regular Show", "first_air_date": "2015-01-01"}]), \
-             patch.object(self.pipeline.tmdb, "search_movie", return_value=[]), \
-             patch.object(self.pipeline.tmdb, "get_tv_season", return_value={"episodes": [{"id": 1, "episode_number": 1, "name": "Pilot"}]}), \
-             patch.object(self.pipeline.tmdb, "get_tv_external_ids", return_value={"tvdb_id": 999}), \
-             patch.object(self.pipeline.matcher, "match_episode", return_value=tv_match), \
-             patch.object(self.pipeline.sub_mgr, "extract_full_suite", return_value=["Master.srt", "Auto.srt"]):
-
+        with (
+            patch.object(self.pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(self.pipeline.prober, "probe", return_value=mock_probe),
+            patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True),
+            patch.object(
+                self.pipeline.sub_mgr, "extract_dialogue_samples", return_value={"opening": "hello", "all": "hello"}
+            ),
+            patch.object(
+                self.pipeline.tmdb,
+                "search_tv",
+                return_value=[{"id": 555, "name": "Regular Show", "first_air_date": "2015-01-01"}],
+            ),
+            patch.object(self.pipeline.tmdb, "search_movie", return_value=[]),
+            patch.object(
+                self.pipeline.tmdb,
+                "get_tv_season",
+                return_value={"episodes": [{"id": 1, "episode_number": 1, "name": "Pilot"}]},
+            ),
+            patch.object(self.pipeline.tmdb, "get_tv_external_ids", return_value={"tvdb_id": 999}),
+            patch.object(self.pipeline.matcher, "match_episode", return_value=tv_match),
+            patch.object(self.pipeline.sub_mgr, "extract_full_suite", return_value=["Master.srt", "Auto.srt"]),
+        ):
             item = self.pipeline.process_file(fake_mkv, staging_root=self.staging_dir, progress_callback=_cb)
             self.assertIsNotNone(item)
 

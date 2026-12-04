@@ -1,7 +1,9 @@
-# @module pkg_python_embed.py
-# @purpose Embedded Python 3.13 + cp313 wheelhouse provisioning, site-packages sanitization, relocatable ._pth configuration, and smoke verification.
-# @inputs Dev/requirements.txt, REDROOM_PYTHON_EMBED_VERSION/URL overrides, cached wheels in Dev/.build_cache (@depends-on hashlib, urllib.request, zipfile, subprocess)
-# @outputs Extracted app/python/ runtime and verified cp313 site-packages (@exports ensure_python_embed_zip, ensure_cp313_wheelhouse, ensure_embedded_python_and_site_packages, clean_dir, sha256_file, log)
+# @module: scripts.pkg_python_embed
+# @purpose: Embedded Python 3.13 + cp313 wheelhouse provisioning and ._pth smoke checks.
+# @depends-on: gc, hashlib, os, pathlib, re, shutil, subprocess, sys, urllib.request, zipfile
+# @exports: ensure_python_embed_zip, ensure_cp313_wheelhouse, ensure_embedded_python_and_site_packages, clean_dir
+"""Provision relocatable embeddable Python 3.13 and cp313 site-packages."""
+
 from __future__ import annotations
 
 import gc
@@ -89,9 +91,7 @@ def ensure_python_embed_zip(*, cache_dir: Path | None = None, skip_download: boo
 
     target = embed_cache / PYTHON_EMBED_FILENAME
     if skip_download:
-        raise RuntimeError(
-            f"Embedded Python 3.13 archive not found in '{embed_cache}' and download was skipped."
-        )
+        raise RuntimeError(f"Embedded Python 3.13 archive not found in '{embed_cache}' and download was skipped.")
 
     log(f"Downloading embeddable Python {PYTHON_EMBED_VERSION} from {PYTHON_EMBED_URL}...")
     tmp_zip = embed_cache / f"{PYTHON_EMBED_FILENAME}.part"
@@ -235,7 +235,6 @@ def _scrub_site_packages_metadata(site_dir: Path) -> None:
             if hit.is_file():
                 hit.unlink(missing_ok=True)
 
-    # Neutralize upstream PyPI CI builder paths inside generated Python config text files.
     for cfg_py in site_dir.glob("*/__config__.py"):
         raw = cfg_py.read_text(encoding="utf-8", errors="ignore")
         sanitized = re.sub(

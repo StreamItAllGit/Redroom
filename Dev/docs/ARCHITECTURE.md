@@ -75,7 +75,7 @@ flowchart TB
 
 ## 2. Assembly & Hybrid Module Dependency Graph
 
-Redroom pairs two `.NET 8` C# executables (`Redroom.Launcher` and `Redroom.Installer`, linking pinned `Foundation v0.5.5` assemblies in `Dev/lib/`) with the modular Python `redroom` package (`redroom.core`, `redroom.web`, `redroom.ui`, `redroom.ai`).
+Redroom pairs two `.NET 8` C# executables (`Redroom.Launcher` and `Redroom.Installer`, linking pinned `Foundation v0.5.5` assemblies in `Dev/lib/`) with the modular Python `redroom` package (`redroom.core`, `redroom.features.ai`, `redroom.web`, `redroom.ui`).
 
 ```mermaid
 flowchart TD
@@ -142,7 +142,14 @@ flowchart TD
 | [`Dev/redroom/core/quarantine_store.py`](../redroom/core/quarantine_store.py) | `QuarantineStoreV2` managing `data/quarantine/quarantine.manifest.json` (`schemaVersion: 2`). |
 | [`Dev/redroom/core/hashing.py`](../redroom/core/hashing.py) | `StreamHashDigest`, `compute_stream_hashes`, and sidecar `.hash` helpers (decoupled from removed vendored `foundation_core`). |
 | [`Dev/redroom/core/coexistence.py`](../redroom/core/coexistence.py) | `.hklock` & work-dir locking via `foundation_core.locks.{PidSentinelLock, get_process_state, utc_iso_ms}` (`±2s` PID-reuse safe). |
-| [`Dev/redroom/core/config.py`](../redroom/core/config.py) | `RedroomConfig`, `_default_data_home()` containment, `validate_data_containment()` (separating state paths vs sandbox media drives), `sandbox_seam` (`ExitCode = 3`), and Job Object subprocess watchdog. |
+| [`Dev/redroom/core/config.py`](../redroom/core/config.py) & `config_*.py` | Thin facade over modular `<= 366` SLOC config slices (`config_paths`, `config_priority`, `config_subprocess`, `config_watchdog`, `config_scratch`, `config_tools`, `config_options`, `config_env`, `config_models`). |
+| [`Dev/redroom/core/forensic_sandbox.py`](../redroom/core/forensic_sandbox.py) & [`Dev/redroom/features/ai/`](../redroom/features/ai/) | Thin `ForensicSandboxSession` facade over `sandbox_{bootstrap,ipc,guards,media_args,setup,exec,tools}.py`. |
+| [`Dev/redroom/core/pipeline.py`](../redroom/core/pipeline.py) & `features/ingestion/` | Thin `MediaPipeline` facade over 16 modular `<= 339` SLOC slices (`models`, `discovery`, `staging*`, `candidates`, `dialogue`, `pre_match`, `matching`, `ai_*`, `dual_staging`, `compilation_segments`, `splitting`, `runner`). |
+| [`Dev/redroom/core/matcher.py`](../redroom/core/matcher.py) & `features/matching/` | Thin `ProgressiveMatcher` facade over `models`, `scoring`, `episode_scoring`, `episode_matcher`, `movie_matcher`, `fast_matcher`, and `progressive`. |
+| [`Dev/redroom/core/subtitles.py`](../redroom/core/subtitles.py) & `features/subtitles/` | Thin `SubtitleManager` facade over `srt_utils`, `sdh_roles`, `demuxer`, `track_extractor`, `bitmap_ocr`, and `suite_extractor`. |
+| [`Dev/redroom/core/integrity.py`](../redroom/core/integrity.py) & `features/integrity/` | Thin integrity facade over `models`, `checks`, `ledger`, `planning`, `cleanup`, and `promote`. |
+| [`Dev/redroom/ui/cli.py`](../redroom/ui/cli.py) & `cli_*.py` | Thin Typer entrypoint over `cli_io`, `cli_security`, `cli_stage`, `cli_pipeline_cmds`, and `cli_server_cmds`. |
+| [`Dev/redroom/core/antigravity_bridge.py`](../redroom/core/antigravity_bridge.py) & [`Dev/redroom/features/ai/`](../redroom/features/ai/) | Thin `AntigravityBridge` facade over modular `<= 380` SLOC AI slices (`text_utils`, `runtime_discovery`, `cli_runner`, `candidate_pool`, `topology_scoring`, `tools_*` + `tool_registry`, `sdk_consult`/`sdk_prompts`, `consult_*`, `folder_*`, `batch_consult`). |
 | [`Dev/redroom/core/asr.py`](../redroom/core/asr.py) | `LocalASREngine` over `faster-whisper` and `ctranslate2` (zero `torch` dependency). |
 | [`Dev/redroom/web/network.py`](../redroom/web/network.py) | CIDR/loopback IP classification, `Tailscale-User` header validation, and proxy-header trust checks consumed by `auth.py`. |
 | [`Dev/redroom/web/subpath_proxy.py`](../redroom/web/subpath_proxy.py) | `X-Forwarded-Prefix` validation, `MOTHER_GATEWAY_URL` origin fallback (when `X-Forwarded-Host` is absent), and subpath URL construction for `/app/redroom/` routing. |

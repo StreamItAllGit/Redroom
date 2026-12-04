@@ -1,7 +1,7 @@
 # @module: redroom.core.subtitle_injector
 # @purpose: Non-destructive mkvmerge UTF-8 role .srt track injection and keep_ptx resolution-rung sidecar projection.
 # @depends-on: json, logging, os, re, shutil, subprocess, pathlib.Path
-# @exports: ROLE_TRACK_METADATA, ROLE_TO_PLEX_SIDECAR_SUFFIX, _resolve_mkvmerge_bin, resolve_tier_resolution_tags, build_keep_ptx_rung_sidecar_targets, inspect_existing_subtitle_tracks, is_mkv_srt_injection_up_to_date, build_mkvmerge_injection_args, inject_role_srts_into_mkv
+# @exports: ROLE_TRACK_METADATA, ROLE_TO_PLEX_SIDECAR_SUFFIX, inject_role_srts_into_mkv
 
 from __future__ import annotations
 
@@ -12,24 +12,36 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 logger = logging.getLogger("redroom.core.subtitle_injector")
 _SUBPROC_WIN_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 _WIN_DEFAULT_MKVMERGE = r"C:\Program Files\MKVToolNix\mkvmerge.exe"
 
-ROLE_TRACK_METADATA: Dict[str, Dict[str, Any]] = {
+ROLE_TRACK_METADATA: dict[str, dict[str, Any]] = {
     "Master.srt": {"lang": "eng", "track_name": "Redroom Master (SDH)", "hi": True, "forced": False, "default": True},
     "Regular.srt": {"lang": "eng", "track_name": "Redroom Regular", "hi": False, "forced": False, "default": False},
     "Forced.srt": {"lang": "eng", "track_name": "Redroom Forced", "hi": False, "forced": True, "default": False},
-    "Translation.srt": {"lang": "eng", "track_name": "Redroom Translation", "hi": False, "forced": False, "default": False},
-    "Commentary.srt": {"lang": "eng", "track_name": "Redroom Commentary", "hi": False, "forced": False, "default": False},
+    "Translation.srt": {
+        "lang": "eng",
+        "track_name": "Redroom Translation",
+        "hi": False,
+        "forced": False,
+        "default": False,
+    },
+    "Commentary.srt": {
+        "lang": "eng",
+        "track_name": "Redroom Commentary",
+        "hi": False,
+        "forced": False,
+        "default": False,
+    },
     "Auto.srt": {"lang": "eng", "track_name": "Redroom Auto", "hi": False, "forced": False, "default": False},
     "JPN.srt": {"lang": "jpn", "track_name": "Redroom JPN", "hi": False, "forced": False, "default": False},
     "Extra.srt": {"lang": "und", "track_name": "Redroom Extra", "hi": False, "forced": False, "default": False},
 }
 
-ROLE_TO_PLEX_SIDECAR_SUFFIX: Dict[str, str] = {
+ROLE_TO_PLEX_SIDECAR_SUFFIX: dict[str, str] = {
     "Master.srt": ".en.sdh.auto.srt",
     "Forced.srt": ".en.forced.auto.srt",
     "Translation.srt": ".en.translation.auto.srt",
@@ -43,14 +55,14 @@ ROLE_TO_PLEX_SIDECAR_SUFFIX: Dict[str, str] = {
 _RES_TAG_RE = re.compile(r"\((Original|4K|2160p|1080p|720p|480p|360p|240p|144p)\)", re.IGNORECASE)
 
 
-def resolve_tier_resolution_tags(source_type: str) -> List[str]:
+def resolve_tier_resolution_tags(source_type: str) -> list[str]:
     """Return all canonical resolution rung tags for a media source tier."""
     st = str(source_type or "DVD").strip().upper()
     base = ["(Original)", "(144p)", "(240p)", "(360p)", "(480p)"]
     if st in ("UHD", "4K", "2160P"):
-        return base + ["(720p)", "(1080p)", "(4K)"]
+        return [*base, "(720p)", "(1080p)", "(4K)"]
     if st in ("BR", "BLURAY", "BLU-RAY", "HD", "WEB", "WEBDL", "WEB-DL"):
-        return base + ["(720p)", "(1080p)"]
+        return [*base, "(720p)", "(1080p)"]
     return base
 
 
@@ -60,7 +72,7 @@ def _replace_stem_resolution_tag(canonical_part_stem: str, res_tag: str) -> str:
         return _RES_TAG_RE.sub(res_tag, canonical_part_stem, count=1)
     pt_match = re.search(r"(\s+pt\d+)$", canonical_part_stem, re.IGNORECASE)
     if pt_match:
-        return f"{canonical_part_stem[:pt_match.start()]} {res_tag}{pt_match.group(1)}"
+        return f"{canonical_part_stem[: pt_match.start()]} {res_tag}{pt_match.group(1)}"
     return f"{canonical_part_stem} {res_tag}"
 
 
@@ -69,7 +81,7 @@ def build_keep_ptx_rung_sidecar_targets(
     canonical_part_stem: str,
     source_type: str,
     role_filename: str,
-) -> List[Path]:
+) -> list[Path]:
     """Build part-specific sidecar paths across all resolution rungs for a keep_ptx item."""
     role_clean = Path(role_filename).name
     matched_key = next((k for k in ROLE_TO_PLEX_SIDECAR_SUFFIX if k.lower() == role_clean.lower()), None)
@@ -77,7 +89,7 @@ def build_keep_ptx_rung_sidecar_targets(
     role_stem_lower = Path(matched_key or role_clean).stem.lower()
     direct_suffix = f".{role_stem_lower}.srt"
 
-    targets: List[Path] = []
+    targets: list[Path] = []
     seen: set[str] = set()
     for res_tag in resolve_tier_resolution_tags(source_type):
         rung_stem = _replace_stem_resolution_tag(canonical_part_stem, res_tag)
@@ -94,13 +106,13 @@ def build_keep_ptx_rung_sidecar_targets(
 
 def _discover_role_srt_files(
     subs_dir: Path,
-    roles: Optional[List[str]] = None,
-) -> List[Tuple[str, Path, Dict[str, Any]]]:
+    roles: list[str] | None = None,
+) -> list[tuple[str, Path, dict[str, Any]]]:
     """Discover non-empty role `.srt` files in `subs_dir` matching `ROLE_TRACK_METADATA`."""
     if not subs_dir.exists():
         return []
     allowed = {r.lower() for r in roles} if roles else {k.lower() for k in ROLE_TRACK_METADATA}
-    role_files: List[Tuple[str, Path, Dict[str, Any]]] = []
+    role_files: list[tuple[str, Path, dict[str, Any]]] = []
     for role_name, meta in ROLE_TRACK_METADATA.items():
         if role_name.lower() not in allowed and Path(role_name).stem.lower() not in allowed:
             continue
@@ -112,7 +124,7 @@ def _discover_role_srt_files(
     return role_files
 
 
-def _resolve_mkvmerge_bin(config: Optional[Any] = None) -> Tuple[str, Optional[str]]:
+def _resolve_mkvmerge_bin(config: Any | None = None) -> tuple[str, str | None]:
     """Resolve mkvmerge binary via config.mkvmerge_path / mkvmerge_bin, PATH, or Windows MKVToolNix default."""
     raw_cfg = str(getattr(config, "mkvmerge_path", None) or getattr(config, "mkvmerge_bin", None) or "").strip()
     if raw_cfg:
@@ -130,11 +142,11 @@ def _resolve_mkvmerge_bin(config: Optional[Any] = None) -> Tuple[str, Optional[s
 def inspect_existing_subtitle_tracks(
     mkv_path: Path,
     mkvmerge_bin: str = "mkvmerge",
-    config: Optional[Any] = None,
-) -> Tuple[List[int], List[int]]:
+    config: Any | None = None,
+) -> tuple[list[int], list[int]]:
     """Inspect an MKV via `mkvmerge -J` and return (preserved_subtitle_track_ids, redroom_injected_track_ids)."""
-    preserved_ids: List[int] = []
-    redroom_ids: List[int] = []
+    preserved_ids: list[int] = []
+    redroom_ids: list[int] = []
     if not mkv_path.exists():
         return preserved_ids, redroom_ids
     eff_bin = mkvmerge_bin
@@ -145,7 +157,11 @@ def inspect_existing_subtitle_tracks(
     try:
         res = subprocess.run(
             [eff_bin, "-J", str(mkv_path)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
             creationflags=_SUBPROC_WIN_FLAGS,
         )
         if res.returncode != 0 or not res.stdout.strip():
@@ -168,10 +184,12 @@ def inspect_existing_subtitle_tracks(
 def is_mkv_srt_injection_up_to_date(
     mkv_path: Path,
     subs_dir: Path,
-    config: Optional[Any] = None,
-    roles: Optional[List[str]] = None,
+    config: Any | None = None,
+    roles: list[str] | None = None,
 ) -> bool:
-    """Return True when `mkv_path` is newer than all candidate role `.srt` files and already holds their `Redroom *` tracks."""
+    """Return True when `mkv_path` is newer than all candidate role `.srt` files and already holds their `Redroom *`
+    tracks.
+    """
     mkv_path, subs_dir = Path(mkv_path), Path(subs_dir)
     role_files = _discover_role_srt_files(subs_dir, roles=roles)
     if not role_files:
@@ -192,7 +210,11 @@ def is_mkv_srt_injection_up_to_date(
     try:
         res = subprocess.run(
             [resolved_bin, "-J", str(mkv_path)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
             creationflags=_SUBPROC_WIN_FLAGS,
         )
         if res.returncode != 0 or not res.stdout.strip():
@@ -204,8 +226,7 @@ def is_mkv_srt_injection_up_to_date(
             if str(tr.get("type", "")).lower() == "subtitles"
         }
         expected_names = {
-            str(meta.get("track_name", f"Redroom {role_name}")).strip().lower()
-            for role_name, _, meta in role_files
+            str(meta.get("track_name", f"Redroom {role_name}")).strip().lower() for role_name, _, meta in role_files
         }
         return expected_names.issubset(existing_names)
     except Exception:
@@ -216,12 +237,12 @@ def build_mkvmerge_injection_args(
     mkvmerge_bin: str,
     mkv_path: Path,
     temp_out: Path,
-    role_files: List[Tuple[str, Path, Dict[str, Any]]],
-    preserved_sub_ids: Optional[List[int]] = None,
+    role_files: list[tuple[str, Path, dict[str, Any]]],
+    preserved_sub_ids: list[int] | None = None,
     had_redroom_tracks: bool = False,
-) -> List[str]:
+) -> list[str]:
     """Build deterministic mkvmerge CLI arguments for UTF-8 role .srt injection."""
-    cmd: List[str] = [mkvmerge_bin, "-o", str(temp_out)]
+    cmd: list[str] = [mkvmerge_bin, "-o", str(temp_out)]
     if had_redroom_tracks:
         if preserved_sub_ids:
             cmd.extend(["--subtitle-tracks", ",".join(str(i) for i in preserved_sub_ids)])
@@ -230,24 +251,32 @@ def build_mkvmerge_injection_args(
     cmd.append(str(mkv_path))
 
     for _role_name, srt_path, meta in role_files:
-        cmd.extend([
-            "--language", f"0:{meta.get('lang', 'eng')}",
-            "--track-name", f"0:{meta.get('track_name', f'Redroom {_role_name}')}",
-            "--sub-charset", "0:UTF-8",
-            "--hearing-impaired-flag", f"0:{'1' if meta.get('hi') else '0'}",
-            "--forced-display-flag", f"0:{'1' if meta.get('forced') else '0'}",
-            "--default-track-flag", f"0:{'1' if meta.get('default') else '0'}",
-            str(srt_path),
-        ])
+        cmd.extend(
+            [
+                "--language",
+                f"0:{meta.get('lang', 'eng')}",
+                "--track-name",
+                f"0:{meta.get('track_name', f'Redroom {_role_name}')}",
+                "--sub-charset",
+                "0:UTF-8",
+                "--hearing-impaired-flag",
+                f"0:{'1' if meta.get('hi') else '0'}",
+                "--forced-display-flag",
+                f"0:{'1' if meta.get('forced') else '0'}",
+                "--default-track-flag",
+                f"0:{'1' if meta.get('default') else '0'}",
+                str(srt_path),
+            ]
+        )
     return cmd
 
 
 def inject_role_srts_into_mkv(
     mkv_path: Path,
     subs_dir: Path,
-    config: Optional[Any] = None,
-    roles: Optional[List[str]] = None,
-) -> Dict[str, Any]:
+    config: Any | None = None,
+    roles: list[str] | None = None,
+) -> dict[str, Any]:
     """Mux non-empty UTF-8 role .srt files from `subs_dir` into `mkv_path` via `mkvmerge`."""
     mkv_path, subs_dir = Path(mkv_path), Path(subs_dir)
     if config is not None:
@@ -293,7 +322,11 @@ def inject_role_srts_into_mkv(
     try:
         res = subprocess.run(
             cmd,
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=600,
             creationflags=_SUBPROC_WIN_FLAGS,
         )
         if res.returncode in (0, 1) and temp_out.exists() and temp_out.stat().st_size > 0:

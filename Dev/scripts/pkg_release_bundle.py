@@ -1,7 +1,9 @@
-# @module pkg_release_bundle.py
-# @purpose DualSetup8 release bundler: doc compilation, Portable.zip, manifest stamping, dual setup EXE compilation, signing, NTFS hardlinks, .7z archives, 3-minor retention, and central junction.
-# @inputs Staged Builds/v<Version>/, Dev/installer/, Root Quartet, Foundation build_release_universal.py (@depends-on importlib.util, pkg_stage, zipfile, subprocess)
-# @outputs 8-file DualSetup8 bundle in Releases/v<Version>/ + hardlinked Releases/Latest/, .7z archives, Archive/*-win-x64.7z (@exports compile_release_docs, build_portable_zip, stamp_installer_manifest, build_dual_installers, mirror_to_latest_hardlinked, compress_release_archives, record_installer_history, enforce_release_retention, ensure_central_releases_junction)
+# @module: scripts.pkg_release_bundle
+# @purpose: DualSetup8 release bundler, installer manifest stamping, signing, and mirroring.
+# @depends-on: argparse, datetime, json, pathlib, shutil, subprocess, sys, tempfile, pkg_release_archives, pkg_stage
+# @exports: stamp_installer_manifest, publish_installer_executable, build_dual_release_bundle
+"""Orchestrate DualSetup8 Online/Offline/Portable release bundling and verification."""
+
 from __future__ import annotations
 
 import json
@@ -9,7 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -64,7 +66,7 @@ def stamp_installer_manifest(
         install_profile = str(source_assets[0].get("installProfile") or "*").strip() or "*"
 
     data["version"] = version
-    data["updatedAtUtc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    data["updatedAtUtc"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     data["installerDeliveryKind"] = delivery_kind
     data["payloadDownloadUrl"] = f"{_REPO_URL_BASE}/v{version}/{portable_zip_name}"
     data["payloadAssets"] = [
@@ -79,6 +81,17 @@ def stamp_installer_manifest(
     dest_manifest.parent.mkdir(parents=True, exist_ok=True)
     dest_manifest.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     return dest_manifest
+
+
+def _verify_built_setup_exe(exe_path: Path, *, verify_payload: bool) -> None:
+    args = [str(exe_path), "--verify" if verify_payload else "--version"]
+    res = subprocess.run(args, capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
+    if res.returncode != 0:
+        raise RuntimeError(
+            f"Built setup verification failed ({args}): exit={res.returncode}\n"
+            f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}"
+        )
+    log(f"Verified {exe_path.name} ({args[-1]} -> exit 0).")
 
 
 def publish_installer_executable(
@@ -167,7 +180,9 @@ def publish_installer_executable(
         if test_automation:
             cmd.extend(["-p:RedroomTestAutomation=true", "-t:Rebuild,Publish"])
 
-        res = subprocess.run(cmd, cwd=str(tmp_root), capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
+        res = subprocess.run(
+            cmd, cwd=str(tmp_root), capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL
+        )
         if res.returncode != 0:
             raise RuntimeError(f"Redroom.Installer ({delivery_kind}) publish failed:\n{res.stdout}\n{res.stderr}")
 
@@ -184,71 +199,31 @@ def publish_installer_executable(
     return output_exe_path
 
 
-def _verify_built_setup_exe(exe_path: Path, *, verify_payload: bool) -> None:
-    args = [str(exe_path), "--verify" if verify_payload else "--version"]
-    res = subprocess.run(args, capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
-    if res.returncode != 0:
-        raise RuntimeError(
-            f"Built setup verification failed ({args}): exit={res.returncode}\n"
-            f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}"
-        )
-    log(f"Verified {exe_path.name} ({args[-1]} -> exit 0).")
-
-
-def build_dual_release_bundle(
-    version: str,
-    *,
-    skip_wheels: bool = False,
-    test_automation: bool = False,
-    skip_signing: bool = False,
-    cert_thumbprint: str = "",
-    output_dir: Path | None = None,
-) -> Path:
-    """Build complete DualSetup8 release bundle in Releases/v<Version>/ (or isolated output_dir for test builds)."""
-    universal = _load_universal_release_module()
-
+def _resolve_release_root(version: str, output_dir: Path | None, test_automation: bool) -> tuple[Path, Path, bool]:
     if output_dir is not None:
         release_root = Path(output_dir).resolve()
-        version_dir = release_root / f"v{version}"
-        is_isolated_bundle = True
-    elif test_automation:
+        return release_root, release_root / f"v{version}", True
+    if test_automation:
         release_root = CACHE_ROOT / "test_automation_releases"
-        version_dir = release_root / f"v{version}"
-        is_isolated_bundle = True
-    else:
-        release_root = RELEASES_DIR
-        version_dir = release_root / f"v{version}"
-        is_isolated_bundle = False
+        return release_root, release_root / f"v{version}", True
+    return RELEASES_DIR, RELEASES_DIR / f"v{version}", False
 
-    stage_dir, wheel_count = stage_clean_release_bundle(
-        version,
-        skip_wheels=skip_wheels,
-        include_test_automation=test_automation,
-        skip_signing=skip_signing,
-        cert_thumbprint=cert_thumbprint,
-    )
 
-    payload_zip = CACHE_ROOT / f"payload-v{version}{'-auto' if test_automation else ''}.zip"
-    payload_meta = CACHE_ROOT / f"payload-meta-v{version}{'-auto' if test_automation else ''}.json"
-    payload_sha = create_deterministic_payload_zip(stage_dir, payload_zip, payload_meta, version, wheel_count)
-
-    clean_dir(version_dir)
-    version_dir.mkdir(parents=True, exist_ok=True)
-
-    online_name = f"Redroom-Setup-v{version}-win-x64.exe"
-    offline_name = f"Redroom-Offline-Setup-v{version}-win-x64.exe"
-    portable_name = f"Redroom-v{version}-win-x64-Portable.zip"
-
-    compile_release_docs(
-        version,
-        version_dir,
-        online_exe_name=online_name,
-        offline_exe_name=offline_name,
-        portable_zip_name=portable_name,
-    )
-    portable_zip_path = version_dir / portable_name
-    portable_size, portable_sha = build_portable_zip(stage_dir, version_dir, portable_zip_path)
-
+def _publish_dual_installers(
+    version_dir: Path,
+    version: str,
+    online_name: str,
+    offline_name: str,
+    portable_name: str,
+    portable_size: int,
+    portable_sha: str,
+    payload_zip: Path,
+    payload_meta: Path,
+    *,
+    test_automation: bool,
+    skip_signing: bool,
+    cert_thumbprint: str,
+) -> tuple[Path, Path]:
     with tempfile.TemporaryDirectory(prefix="redroom_manifests_") as mtmp:
         mtmp_dir = Path(mtmp)
         online_manifest = stamp_installer_manifest(
@@ -267,7 +242,6 @@ def build_dual_release_bundle(
             portable_size,
             portable_sha,
         )
-
         online_exe = publish_installer_executable(
             version_dir / online_name,
             version,
@@ -288,6 +262,63 @@ def build_dual_release_bundle(
             skip_signing=skip_signing,
             cert_thumbprint=cert_thumbprint,
         )
+        return online_exe, offline_exe
+
+
+def build_dual_release_bundle(
+    version: str,
+    *,
+    skip_wheels: bool = False,
+    test_automation: bool = False,
+    skip_signing: bool = False,
+    cert_thumbprint: str = "",
+    output_dir: Path | None = None,
+) -> Path:
+    """Build complete DualSetup8 release bundle in Releases/v<Version>/ (or isolated output_dir for test builds)."""
+    universal = _load_universal_release_module()
+    release_root, version_dir, is_isolated_bundle = _resolve_release_root(version, output_dir, test_automation)
+
+    stage_dir, wheel_count = stage_clean_release_bundle(
+        version,
+        skip_wheels=skip_wheels,
+        include_test_automation=test_automation,
+        skip_signing=skip_signing,
+        cert_thumbprint=cert_thumbprint,
+    )
+    suffix = "-auto" if test_automation else ""
+    payload_zip = CACHE_ROOT / f"payload-v{version}{suffix}.zip"
+    payload_meta = CACHE_ROOT / f"payload-meta-v{version}{suffix}.json"
+    payload_sha = create_deterministic_payload_zip(stage_dir, payload_zip, payload_meta, version, wheel_count)
+
+    clean_dir(version_dir)
+    version_dir.mkdir(parents=True, exist_ok=True)
+    online_name = f"Redroom-Setup-v{version}-win-x64.exe"
+    offline_name = f"Redroom-Offline-Setup-v{version}-win-x64.exe"
+    portable_name = f"Redroom-v{version}-win-x64-Portable.zip"
+
+    compile_release_docs(
+        version,
+        version_dir,
+        online_exe_name=online_name,
+        offline_exe_name=offline_name,
+        portable_zip_name=portable_name,
+    )
+    portable_zip_path = version_dir / portable_name
+    portable_size, portable_sha = build_portable_zip(stage_dir, version_dir, portable_zip_path)
+    online_exe, offline_exe = _publish_dual_installers(
+        version_dir,
+        version,
+        online_name,
+        offline_name,
+        portable_name,
+        portable_size,
+        portable_sha,
+        payload_zip,
+        payload_meta,
+        test_automation=test_automation,
+        skip_signing=skip_signing,
+        cert_thumbprint=cert_thumbprint,
+    )
 
     universal.generate_sha256sums(version_dir)
     ok, errs = universal.validate_six_file_release_bundle(version_dir, allow_dual_installer=True)
@@ -295,12 +326,7 @@ def build_dual_release_bundle(
         raise RuntimeError("DualSetup8 validation failed:\n  - " + "\n  - ".join(errs))
 
     record_installer_history(
-        version,
-        online_exe,
-        offline_exe,
-        portable_zip_path,
-        payload_sha,
-        test_automation=test_automation,
+        version, online_exe, offline_exe, portable_zip_path, payload_sha, test_automation=test_automation
     )
 
     if not is_isolated_bundle:

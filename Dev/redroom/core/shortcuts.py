@@ -1,10 +1,15 @@
-"""Windows branding, AppUserModelID, console window visibility, and shortcut installer for Redroom."""
+# @module: redroom.core.shortcuts
+# @purpose: Windows branding, AppUserModelID, console visibility, and shortcut installer.
+# @depends-on: ctypes, os, pathlib, subprocess, sys
+# @exports: APP_USER_MODEL_ID, apply_app_user_model_id, set_console_window_visible, install_shortcuts
+"""Windows branding, AppUserModelID, and shortcut installer for Redroom."""
+
 import ctypes
 import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 APP_USER_MODEL_ID = "Redroom.MediaEngine"
 SW_HIDE = 0
@@ -83,10 +88,8 @@ def _resolve_default_install_root() -> Path:
 
 
 def ensure_windows_shortcuts(
-    install_root: Optional[Path] = None,
-    create_start_menu: bool = True,
-    create_launcher_lnk: Optional[bool] = None
-) -> Dict[str, Any]:
+    install_root: Path | None = None, create_start_menu: bool = True, create_launcher_lnk: bool | None = None
+) -> dict[str, Any]:
     """Creates or updates Windows .lnk shortcuts with Redroom's custom .ico icon."""
     if os.name != "nt":
         return {"created": [], "ok": False}
@@ -128,7 +131,7 @@ def ensure_windows_shortcuts(
     ps_lines = ["$ws = New-Object -ComObject WScript.Shell"]
     ps_target = str(target_bin).replace("'", "''")
     ps_work = str(repo_root).replace("'", "''")
-    ps_icon = f"{str(ico_path).replace(chr(39), chr(39)*2)},0"
+    ps_icon = f"{str(ico_path).replace(chr(39), chr(39) * 2)},0"
     ps_args = "" if target_bin.suffix.lower() == ".exe" else "--no-pause"
     win_style = 1 if target_bin.suffix.lower() == ".exe" else 7
 
@@ -150,10 +153,9 @@ def ensure_windows_shortcuts(
     try:
         res = subprocess.run(
             ["powershell", "-NoProfile", "-Command", ps_script],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=15,
-            creationflags=0x08000000
+            creationflags=0x08000000,
         )
         return {"created": created, "ok": res.returncode == 0}
     except Exception:

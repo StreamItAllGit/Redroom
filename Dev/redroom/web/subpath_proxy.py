@@ -1,7 +1,7 @@
 # @module: redroom.web.subpath_proxy
 # @purpose: X-Forwarded-Prefix sanitization, reverse-proxy subpath URL construction, and scoped PWA manifest/SW helpers
 # @depends-on: json, pathlib, re, typing, starlette.requests
-# @exports: normalize_forwarded_prefix, resolve_proxy_origin_and_prefix, build_prefixed_api_url, resolve_service_worker_scope, build_scoped_manifest_bytes
+# @exports: normalize_forwarded_prefix, resolve_proxy_origin_and_prefix, build_scoped_manifest_bytes
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any, Optional, Tuple
+from typing import Any
 from urllib.parse import urlsplit
 
 from starlette.requests import Request
@@ -19,7 +19,7 @@ _SCHEME_RE = re.compile(r"^https?$", re.IGNORECASE)
 _CONTROL_OR_SPACE_RE = re.compile(r"[\s\x00-\x1f\x7f]")
 
 
-def normalize_forwarded_prefix(raw_header: Optional[str]) -> str:
+def normalize_forwarded_prefix(raw_header: str | None) -> str:
     """Validates and normalizes `X-Forwarded-Prefix` to a safe subpath like `'/app/redroom'` or `''`."""
     if not raw_header:
         return ""
@@ -39,17 +39,13 @@ def normalize_forwarded_prefix(raw_header: Optional[str]) -> str:
 def resolve_proxy_origin_and_prefix(
     request: Request,
     fallback_port: int = 5180,
-) -> Tuple[str, str, str]:
+) -> tuple[str, str, str]:
     """Resolves `(scheme, origin, sanitized_prefix)` for direct and reverse-proxied requests."""
     fwd_proto = (request.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
     req_scheme = (getattr(request.url, "scheme", "") or "http").strip().lower()
     scheme = fwd_proto if _SCHEME_RE.match(fwd_proto) else (req_scheme if _SCHEME_RE.match(req_scheme) else "http")
 
-    raw_host = (
-        request.headers.get("x-forwarded-host")
-        or request.headers.get("host")
-        or f"127.0.0.1:{fallback_port}"
-    )
+    raw_host = request.headers.get("x-forwarded-host") or request.headers.get("host") or f"127.0.0.1:{fallback_port}"
     host_hdr = raw_host.split(",", 1)[0].strip()
     if not host_hdr or _CONTROL_OR_SPACE_RE.search(host_hdr) or "/" in host_hdr or "\\" in host_hdr:
         host_hdr = f"127.0.0.1:{fallback_port}"
@@ -63,7 +59,11 @@ def resolve_proxy_origin_and_prefix(
         gw_raw = (os.environ.get("MOTHER_GATEWAY_URL") or "").strip()
         if gw_raw and not _CONTROL_OR_SPACE_RE.search(gw_raw):
             parsed = urlsplit(gw_raw)
-            if parsed.scheme.lower() in ("http", "https") and parsed.netloc and not _CONTROL_OR_SPACE_RE.search(parsed.netloc):
+            if (
+                parsed.scheme.lower() in ("http", "https")
+                and parsed.netloc
+                and not _CONTROL_OR_SPACE_RE.search(parsed.netloc)
+            ):
                 scheme = parsed.scheme.lower()
                 host_hdr = parsed.netloc
 

@@ -1,4 +1,5 @@
 """Unit tests for Redroom v1.5.3 Code Audit Hardening & Remediation."""
+
 import json
 import shutil
 import subprocess
@@ -25,9 +26,9 @@ class TestAuditHardening(unittest.TestCase):
             scratch_dir=self.temp_dir / "scratch",
             cache_dir=self.temp_dir / "cache",
             log_dir=self.temp_dir / "logs",
-            max_path_limit=180
+            max_path_limit=180,
         )
-        setattr(self.config, "tmdb_api_key", f"unit-fixture-{id(self)}")
+        self.config.tmdb_api_key = f"unit-fixture-{id(self)}"
         for d in [self.config.source_dir, self.config.staging_dir, self.config.processed_dir, self.config.scratch_dir]:
             d.mkdir(parents=True, exist_ok=True)
 
@@ -88,7 +89,7 @@ Let me know if you need anything else!"""
             self.assertEqual(res.get("title"), "Fight Club")
             # Verify file was replaced with valid data
             self.assertTrue(cache_file.exists())
-            with open(cache_file, "r", encoding="utf-8") as f:
+            with open(cache_file, encoding="utf-8") as f:
                 saved = json.load(f)
             self.assertEqual(saved.get("title"), "Fight Club")
 
@@ -96,16 +97,12 @@ Let me know if you need anything else!"""
         sub_mgr = SubtitleManager(self.config)
         mkv_fake = self.temp_dir / "test.mkv"
         mkv_fake.touch()
-        track = TrackInfo(
-            id=0,
-            type="subtitles",
-            codec="HDMV/PGS",
-            language="en",
-            track_name="English PGS"
-        )
+        track = TrackInfo(id=0, type="subtitles", codec="HDMV/PGS", language="en", track_name="English PGS")
         out_srt = self.temp_dir / "out.srt"
 
-        with patch.object(self.config, "run_cmd", side_effect=subprocess.TimeoutExpired(cmd="SubtitleEdit", timeout=180)):
+        with patch.object(
+            self.config, "run_cmd", side_effect=subprocess.TimeoutExpired(cmd="SubtitleEdit", timeout=180)
+        ):
             res = sub_mgr._ocr_bitmap(mkv_fake, out_srt)
             self.assertFalse(res)
             self.assertFalse(out_srt.exists())
@@ -119,7 +116,7 @@ Let me know if you need anything else!"""
             title=long_title,
             year=2024,
             is_movie=True,
-            source_type="DVD"
+            source_type="DVD",
         )
 
         staging_dir = self.config.staging_dir
@@ -146,14 +143,16 @@ Let me know if you need anything else!"""
             "hint": "Scooby-Doo",
             "filename": "Scooby_t01.mkv",
             "runtime_seconds": 1320.0,
-            "candidates": [{"id": 101, "name": "A Clue for Scooby-Doo"}]
+            "candidates": [{"id": 101, "name": "A Clue for Scooby-Doo"}],
         }
         item = StagedItem(
             source_path=self.temp_dir / "Scooby_t01.mkv",
             staged_dir=self.temp_dir / "staged",
             staged_mkv=self.temp_dir / "staged" / "test.mkv",
-            match_result=MatchResult(matched=True, confidence=0.85, is_verified=False, title="Scooby-Doo", year=1969, is_movie=False),
-            consultation_brief=brief
+            match_result=MatchResult(
+                matched=True, confidence=0.85, is_verified=False, title="Scooby-Doo", year=1969, is_movie=False
+            ),
+            consultation_brief=brief,
         )
         serialized = item.to_dict()
         self.assertIn("consultation_brief", serialized)

@@ -53,21 +53,10 @@ if (-not $SkipSigning) {
     }
 }
 
-$pyExe = Resolve-RedroomPython -DevRoot $devRoot
-$bundlerPy = Join-Path $PSScriptRoot "pkg_release_bundle.py"
-
-$argList = @($bundlerPy, "--version", $Version)
-if ($SkipWheels) { $argList += "--skip-wheels" }
-if ($TestAutomation) { $argList += "--test-automation" }
-if ($SkipSigning) { $argList += "--skip-signing" }
-if ($CertThumbprint) { $argList += @("--cert-thumbprint", $CertThumbprint) }
-if ($OutputDir) { $argList += @("--output-dir", $OutputDir) }
-
 Write-Host "[REDROOM-BUILD] Building DualSetup8 bundle for v$Version (TestAutomation=$($TestAutomation.IsPresent), SkipSigning=$($SkipSigning.IsPresent))..."
-& $pyExe @argList
-if ($LASTEXITCODE -ne 0) {
-    throw "pkg_release_bundle.py exited with code $LASTEXITCODE"
-}
+Publish-RedroomReleaseBundle -ProjectRoot $projectRoot -DevRoot $devRoot -Version $Version `
+    -SkipWheels:$SkipWheels -TestAutomation:$TestAutomation -SkipSigning:$SkipSigning `
+    -CertThumbprint $CertThumbprint -OutputDir $OutputDir
 
 if (-not $SkipAudit -and -not $TestAutomation -and -not $OutputDir) {
     $auditScript = Join-Path $env:USERPROFILE ".gemini\config\skills\dev\scripts\audit_installer.ps1"

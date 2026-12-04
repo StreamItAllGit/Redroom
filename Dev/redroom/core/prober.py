@@ -1,4 +1,9 @@
+# @module: redroom.core.prober
+# @purpose: Media container inspection and stream/chapter probing via mkvmerge and ffprobe.
+# @depends-on: ctypes, dataclasses, json, pathlib, re, subprocess, time, redroom.core.config
+# @exports: TrackInfo, ChapterInfo, MediaProbeResult, Prober
 """Media inspection and container probing via mkvmerge and ffprobe."""
+
 import ctypes
 import json
 import os
@@ -7,7 +12,6 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional
 
 from redroom.core.config import CONFIG, RedroomConfig
 
@@ -49,12 +53,12 @@ class MediaProbeResult:
     filename: str
     size_bytes: int
     duration_seconds: float
-    video_tracks: List[TrackInfo] = field(default_factory=list)
-    audio_tracks: List[TrackInfo] = field(default_factory=list)
-    subtitle_tracks: List[TrackInfo] = field(default_factory=list)
-    chapters: List[ChapterInfo] = field(default_factory=list)
-    edition_tag: Optional[str] = None
-    disc_tag: Optional[str] = None
+    video_tracks: list[TrackInfo] = field(default_factory=list)
+    audio_tracks: list[TrackInfo] = field(default_factory=list)
+    subtitle_tracks: list[TrackInfo] = field(default_factory=list)
+    chapters: list[ChapterInfo] = field(default_factory=list)
+    edition_tag: str | None = None
+    disc_tag: str | None = None
     source_hint: str = "DVD"  # DVD, BR, UHD
 
     @property
@@ -62,12 +66,12 @@ class MediaProbeResult:
         return len(self.subtitle_tracks) > 0
 
     @property
-    def primary_video(self) -> Optional[TrackInfo]:
+    def primary_video(self) -> TrackInfo | None:
         return self.video_tracks[0] if self.video_tracks else None
 
 
 class Prober:
-    def __init__(self, config: Optional[RedroomConfig] = None):
+    def __init__(self, config: RedroomConfig | None = None):
         self.config = config or CONFIG
 
     def is_file_locked(self, path: Path, retries: int = 3, retry_delay: float = 0.25) -> bool:
@@ -126,7 +130,7 @@ class Prober:
         except (PermissionError, OSError):
             return True
 
-    def extract_tags_from_name(self, filename: str) -> tuple[Optional[str], Optional[str], str]:
+    def extract_tags_from_name(self, filename: str) -> tuple[str | None, str | None, str]:
         """Extracts edition tags, disc track identifiers, and source hints from filename."""
         edition_match = re.search(r"\{edition-([^}]+)\}", filename, re.IGNORECASE)
         edition_tag = edition_match.group(1) if edition_match else None
@@ -139,7 +143,12 @@ class Prober:
         source_hint = "DVD"
         if "UHD" in filename.upper() or "4K" in filename.upper() or "2160" in filename:
             source_hint = "UHD"
-        elif "BR" in filename.upper() or "BLURAY" in filename.upper() or "BLU-RAY" in filename.upper() or "1080" in filename:
+        elif (
+            "BR" in filename.upper()
+            or "BLURAY" in filename.upper()
+            or "BLU-RAY" in filename.upper()
+            or "1080" in filename
+        ):
             source_hint = "BR"
 
         return edition_tag, disc_tag, source_hint
@@ -154,12 +163,7 @@ class Prober:
 
         cmd = [self.config.mkvmerge_path, "-J", str(path)]
         res = self.config.run_cmd(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            timeout=30
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", timeout=30
         )
         if res.returncode not in (0, 1) or not (res.stdout and res.stdout.strip()):
             raise RuntimeError(f"mkvmerge probe failed on {path.name} (code {res.returncode}): {res.stderr}")
@@ -187,7 +191,11 @@ class Prober:
             is_default = props.get("default_track", False)
             is_forced = props.get("forced_track", False)
             is_hearing_impaired = props.get("hearing_impaired_track", False) or "SDH" in track_name.upper()
-            is_commentary = props.get("commentary_track", False) or "COMMENTARY" in track_name.upper() or "DIRECTOR" in track_name.upper()
+            is_commentary = (
+                props.get("commentary_track", False)
+                or "COMMENTARY" in track_name.upper()
+                or "DIRECTOR" in track_name.upper()
+            )
 
             if track_type == "video":
                 # Determine resolution
@@ -212,29 +220,33 @@ class Prober:
 
             elif track_type == "audio":
                 channels = props.get("audio_channels", 2)
-                audio_tracks.append(TrackInfo(
-                    id=t_id,
-                    type="audio",
-                    codec=codec,
-                    language=lang,
-                    track_name=track_name,
-                    is_default=is_default,
-                    is_commentary=is_commentary,
-                    channels=channels
-                ))
+                audio_tracks.append(
+                    TrackInfo(
+                        id=t_id,
+                        type="audio",
+                        codec=codec,
+                        language=lang,
+                        track_name=track_name,
+                        is_default=is_default,
+                        is_commentary=is_commentary,
+                        channels=channels,
+                    )
+                )
 
             elif track_type == "subtitles":
-                subtitle_tracks.append(TrackInfo(
-                    id=t_id,
-                    type="subtitles",
-                    codec=codec,
-                    language=lang,
-                    track_name=track_name,
-                    is_default=is_default,
-                    is_forced=is_forced,
-                    is_hearing_impaired=is_hearing_impaired,
-                    is_commentary=is_commentary
-                ))
+                subtitle_tracks.append(
+                    TrackInfo(
+                        id=t_id,
+                        type="subtitles",
+                        codec=codec,
+                        language=lang,
+                        track_name=track_name,
+                        is_default=is_default,
+                        is_forced=is_forced,
+                        is_hearing_impaired=is_hearing_impaired,
+                        is_commentary=is_commentary,
+                    )
+                )
 
         # Parse chapters safely (avoiding int iteration bug when num_entries == 0)
         chapters = []
@@ -253,12 +265,14 @@ class Prober:
                     hours = start_ms // (1000 * 60 * 60)
                     time_str = f"{hours:02d}:{minutes:02d}:{seconds:06.3f}"
                     title = entry.get("title", f"Chapter {entry.get('id', len(chapters) + 1)}")
-                    chapters.append(ChapterInfo(
-                        id=entry.get("id", len(chapters) + 1),
-                        start_time_ms=start_ms,
-                        start_time_str=time_str,
-                        title=title
-                    ))
+                    chapters.append(
+                        ChapterInfo(
+                            id=entry.get("id", len(chapters) + 1),
+                            start_time_ms=start_ms,
+                            start_time_str=time_str,
+                            title=title,
+                        )
+                    )
 
         # mkvmerge -J only reports num_entries without individual timestamps; query ffprobe if chapters exist
         if total_chapter_entries > 0 and not chapters:
@@ -275,38 +289,29 @@ class Prober:
             chapters=chapters,
             edition_tag=edition_tag,
             disc_tag=disc_tag,
-            source_hint=source_hint
+            source_hint=source_hint,
         )
 
-    def _probe_chapters_ffprobe(self, path: Path) -> List[ChapterInfo]:
+    def _probe_chapters_ffprobe(self, path: Path) -> list[ChapterInfo]:
         """Extracts individual chapter start timestamps via ffprobe when mkvmerge -J reports num_entries > 0."""
-        chapters: List[ChapterInfo] = []
+        chapters: list[ChapterInfo] = []
         try:
-            cmd = [
-                self.config.ffprobe_path,
-                "-v", "error",
-                "-print_format", "json",
-                "-show_chapters",
-                str(path)
-            ]
-            res = self.config.run_cmd(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", timeout=30)
+            cmd = [self.config.ffprobe_path, "-v", "error", "-print_format", "json", "-show_chapters", str(path)]
+            res = self.config.run_cmd(
+                cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", timeout=30
+            )
             if res.returncode == 0 and res.stdout and res.stdout.strip():
                 ch_data = json.loads(res.stdout)
                 for idx, entry in enumerate(ch_data.get("chapters", []), start=1):
                     start_sec = float(entry.get("start_time", 0.0) or 0.0)
-                    start_ms = int(round(start_sec * 1000.0))
+                    start_ms = round(start_sec * 1000.0)
                     seconds = (start_ms / 1000.0) % 60
                     minutes = (start_ms // (1000 * 60)) % 60
                     hours = start_ms // (1000 * 60 * 60)
                     time_str = f"{hours:02d}:{minutes:02d}:{seconds:06.3f}"
                     tags = entry.get("tags") or {}
                     title = tags.get("title") or f"Chapter {idx}"
-                    chapters.append(ChapterInfo(
-                        id=idx,
-                        start_time_ms=start_ms,
-                        start_time_str=time_str,
-                        title=title
-                    ))
+                    chapters.append(ChapterInfo(id=idx, start_time_ms=start_ms, start_time_str=time_str, title=title))
         except (subprocess.SubprocessError, ValueError, OSError, json.JSONDecodeError):
             pass
         return chapters
@@ -316,10 +321,13 @@ class Prober:
         try:
             cmd = [
                 self.config.ffprobe_path,
-                "-v", "error",
-                "-show_entries", "format=duration",
-                "-of", "default=noprint_wrappers=1:nokey=1",
-                str(path)
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(path),
             ]
             res = self.config.run_cmd(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30)
             if res.returncode == 0 and res.stdout.strip():

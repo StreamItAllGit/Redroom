@@ -1,12 +1,11 @@
-"""Pure-Python ISO/IEC 18004 QR Code SVG generator (Byte Mode, ECC Level L, Versions 1..6).
-
-Zero external dependencies and 100% offline — used by Redroom's Remote & PWA tab so phones and
-tablets can pair with LAN or Tailscale Serve URLs directly via camera scan.
-"""
-from typing import List, Optional, Tuple
+# @module: redroom.web.qr
+# @purpose: Offline pure-Python ISO/IEC 18004 QR Code SVG generator (Byte Mode, ECC L, v1..6).
+# @depends-on: typing
+# @exports: encode_qr_matrix, generate_qr_svg
+"""Offline pure-Python ISO/IEC 18004 QR Code SVG generator for LAN/PWA pairing."""
 
 # (version, size, total_data_codewords, ec_codewords_per_block, num_blocks, alignment_centers)
-_VERSION_SPECS: List[Tuple[int, int, int, int, int, List[int]]] = [
+_VERSION_SPECS: list[tuple[int, int, int, int, int, list[int]]] = [
     (1, 21, 19, 7, 1, []),
     (2, 25, 34, 10, 1, [6, 18]),
     (3, 29, 55, 15, 1, [6, 22]),
@@ -40,7 +39,7 @@ def _gf_mul(a: int, b: int) -> int:
     return _GF_EXP[_GF_LOG[a] + _GF_LOG[b]]
 
 
-def _rs_generator_poly(degree: int) -> List[int]:
+def _rs_generator_poly(degree: int) -> list[int]:
     poly = [1]
     for i in range(degree):
         root = _GF_EXP[i]
@@ -52,12 +51,12 @@ def _rs_generator_poly(degree: int) -> List[int]:
     return poly
 
 
-def _rs_encode(data: List[int], ec_len: int) -> List[int]:
+def _rs_encode(data: list[int], ec_len: int) -> list[int]:
     gen = _rs_generator_poly(ec_len)
     rem = [0] * ec_len
     for byte in data:
         factor = byte ^ rem[0]
-        rem = rem[1:] + [0]
+        rem = [*rem[1:], 0]
         if factor != 0:
             for j in range(ec_len):
                 rem[j] ^= _gf_mul(gen[j + 1], factor)
@@ -74,7 +73,7 @@ def _format_bits_level_l(mask_id: int) -> int:
     return ((data << 10) | rem) ^ 0x5412
 
 
-def encode_qr_matrix(text: str) -> List[List[bool]]:
+def encode_qr_matrix(text: str) -> list[list[bool]]:
     """Encodes a UTF-8 string (up to 134 bytes) into a boolean 2D QR module matrix."""
     payload = (text or "").encode("utf-8")
     if len(payload) > 134:
@@ -92,7 +91,7 @@ def encode_qr_matrix(text: str) -> List[List[bool]]:
     _ver, size, total_data, ec_per_block, num_blocks, align_coords = spec
 
     # 1. Bitstream construction (Byte Mode 0100 + 8-bit count)
-    bits: List[int] = [0, 1, 0, 0]
+    bits: list[int] = [0, 1, 0, 0]
     for shift in range(7, -1, -1):
         bits.append((len(payload) >> shift) & 1)
     for b in payload:
@@ -105,7 +104,7 @@ def encode_qr_matrix(text: str) -> List[List[bool]]:
     while len(bits) % 8 != 0:
         bits.append(0)
 
-    codewords: List[int] = []
+    codewords: list[int] = []
     for idx in range(0, len(bits), 8):
         val = 0
         for bit in bits[idx : idx + 8]:
@@ -120,14 +119,14 @@ def encode_qr_matrix(text: str) -> List[List[bool]]:
 
     # 2. Reed-Solomon ECC & block interleaving
     block_len = total_data // num_blocks
-    data_blocks: List[List[int]] = []
-    ec_blocks: List[List[int]] = []
+    data_blocks: list[list[int]] = []
+    ec_blocks: list[list[int]] = []
     for b_i in range(num_blocks):
         chunk = codewords[b_i * block_len : (b_i + 1) * block_len]
         data_blocks.append(chunk)
         ec_blocks.append(_rs_encode(chunk, ec_per_block))
 
-    final_bytes: List[int] = []
+    final_bytes: list[int] = []
     for col in range(block_len):
         for b_i in range(num_blocks):
             final_bytes.append(data_blocks[b_i][col])
@@ -135,14 +134,14 @@ def encode_qr_matrix(text: str) -> List[List[bool]]:
         for b_i in range(num_blocks):
             final_bytes.append(ec_blocks[b_i][col])
 
-    stream_bits: List[int] = []
+    stream_bits: list[int] = []
     for byte in final_bytes:
         for shift in range(7, -1, -1):
             stream_bits.append((byte >> shift) & 1)
 
     # 3. Build function patterns & reservation map
-    matrix: List[List[Optional[bool]]] = [[None] * size for _ in range(size)]
-    reserved: List[List[bool]] = [[False] * size for _ in range(size)]
+    matrix: list[list[bool | None]] = [[None] * size for _ in range(size)]
+    reserved: list[list[bool]] = [[False] * size for _ in range(size)]
 
     def _set_func(r: int, c: int, dark: bool) -> None:
         if 0 <= r < size and 0 <= c < size:
@@ -220,17 +219,41 @@ def encode_qr_matrix(text: str) -> List[List[bool]]:
     # 5. Write 15-bit format info for ECC Level L, Mask 0
     fmt = _format_bits_level_l(0)
     tl_coords = [
-        (0, 8), (1, 8), (2, 8), (3, 8), (4, 8), (5, 8), (7, 8), (8, 8),
-        (8, 7), (8, 5), (8, 4), (8, 3), (8, 2), (8, 1), (8, 0),
+        (0, 8),
+        (1, 8),
+        (2, 8),
+        (3, 8),
+        (4, 8),
+        (5, 8),
+        (7, 8),
+        (8, 8),
+        (8, 7),
+        (8, 5),
+        (8, 4),
+        (8, 3),
+        (8, 2),
+        (8, 1),
+        (8, 0),
     ]
     for bit_pos, (r, c) in enumerate(tl_coords):
         matrix[r][c] = bool((fmt >> bit_pos) & 1)
 
     split_coords = [
-        (8, size - 1), (8, size - 2), (8, size - 3), (8, size - 4),
-        (8, size - 5), (8, size - 6), (8, size - 7), (8, size - 8),
-        (size - 7, 8), (size - 6, 8), (size - 5, 8), (size - 4, 8),
-        (size - 3, 8), (size - 2, 8), (size - 1, 8),
+        (8, size - 1),
+        (8, size - 2),
+        (8, size - 3),
+        (8, size - 4),
+        (8, size - 5),
+        (8, size - 6),
+        (8, size - 7),
+        (8, size - 8),
+        (size - 7, 8),
+        (size - 6, 8),
+        (size - 5, 8),
+        (size - 4, 8),
+        (size - 3, 8),
+        (size - 2, 8),
+        (size - 1, 8),
     ]
     for bit_pos, (r, c) in enumerate(split_coords):
         matrix[r][c] = bool((fmt >> bit_pos) & 1)
@@ -243,7 +266,7 @@ def generate_qr_svg(text: str, quiet_zone: int = 4) -> str:
     mat = encode_qr_matrix(text)
     n = len(mat)
     total = n + quiet_zone * 2
-    path_parts: List[str] = []
+    path_parts: list[str] = []
     for r, row in enumerate(mat):
         y = r + quiet_zone
         for c, dark in enumerate(row):

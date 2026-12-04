@@ -155,11 +155,22 @@ class TestRc10QolAndCliFixes(unittest.TestCase):
 
         cli_outputs = [
             # Tier 1 uncertain
-            '{"matched_id":"Unknown","resolution_type":"unknown","confidence":0.30,"reasoning":"Runtime 9.5m too short for episode"}',
+            (
+                '{"matched_id":"Unknown","resolution_type":"unknown",'
+                '"confidence":0.30,"reasoning":"Runtime 9.5m too short for episode"}'
+            ),
             # Tier 3 still below 95%
-            '{"matched_id":"EXTRA:Featurette","resolution_type":"extra_featurette","extra_category":"Featurettes","title":"Crypt Keeper Season 7 Promo","confidence":0.85,"reasoning":"Likely bonus promo"}',
+            (
+                '{"matched_id":"EXTRA:Featurette","resolution_type":"extra_featurette",'
+                '"extra_category":"Featurettes","title":"Crypt Keeper Season 7 Promo",'
+                '"confidence":0.85,"reasoning":"Likely bonus promo"}'
+            ),
             # Tier 4 reaches 98%
-            '{"matched_id":"EXTRA:Featurette","resolution_type":"extra_featurette","extra_category":"Featurettes","title":"A Spine-Tingling Look at Season 7","confidence":0.98,"reasoning":"9.5m DVD Disc 3 featurette"}',
+            (
+                '{"matched_id":"EXTRA:Featurette","resolution_type":"extra_featurette",'
+                '"extra_category":"Featurettes","title":"A Spine-Tingling Look at Season 7",'
+                '"confidence":0.98,"reasoning":"9.5m DVD Disc 3 featurette"}'
+            ),
         ]
         call_tiers = []
 
@@ -171,9 +182,11 @@ class TestRc10QolAndCliFixes(unittest.TestCase):
             cp.stderr = ""
             return cp
 
-        with patch.object(bridge, "_resolve_gemini_api_key", return_value=""), patch.object(
-            bridge, "_has_live_sdk_backend", return_value=False
-        ), patch.object(bridge, "_invoke_agy_cli", side_effect=_fake_invoke):
+        with (
+            patch.object(bridge, "_resolve_gemini_api_key", return_value=""),
+            patch.object(bridge, "_has_live_sdk_backend", return_value=False),
+            patch.object(bridge, "_invoke_agy_cli", side_effect=_fake_invoke),
+        ):
             res = bridge.consult(
                 brief,
                 escalation_mode="tier4",
@@ -205,9 +218,11 @@ class TestRc10QolAndCliFixes(unittest.TestCase):
         )
         cp.stderr = ""
 
-        with patch.object(bridge, "_resolve_gemini_api_key", return_value=""), patch.object(
-            bridge, "_has_live_sdk_backend", return_value=False
-        ), patch.object(bridge, "_invoke_agy_cli", return_value=cp) as mock_cli:
+        with (
+            patch.object(bridge, "_resolve_gemini_api_key", return_value=""),
+            patch.object(bridge, "_has_live_sdk_backend", return_value=False),
+            patch.object(bridge, "_invoke_agy_cli", return_value=cp) as mock_cli,
+        ):
             out = bridge.solve_folder(
                 folder_items_payload=[
                     {
@@ -247,9 +262,11 @@ class TestRc10QolAndCliFixes(unittest.TestCase):
         self.assertFalse(self.config.abort_subprocesses)
 
         cp = MagicMock(returncode=0, stdout="1.4.12\n", stderr="")
-        with patch.object(orch.antigravity, "_resolve_gemini_api_key", return_value=""), patch.object(
-            orch.antigravity, "_has_live_sdk_backend", return_value=False
-        ), patch.object(self.config, "run_cmd", return_value=cp):
+        with (
+            patch.object(orch.antigravity, "_resolve_gemini_api_key", return_value=""),
+            patch.object(orch.antigravity, "_has_live_sdk_backend", return_value=False),
+            patch.object(self.config, "run_cmd", return_value=cp),
+        ):
             res = orch.test_ai_connection()
 
         self.assertTrue(res.get("ok"))
@@ -265,10 +282,13 @@ class TestRc10QolAndCliFixes(unittest.TestCase):
         canonical_win_agy = fake_localappdata / "agy" / "bin" / "agy.exe"
         canonical_win_agy.parent.mkdir(parents=True, exist_ok=True)
         canonical_win_agy.write_text("stub", encoding="utf-8")
-        with patch("redroom.core.antigravity_bridge.shutil.which", return_value=None), patch.dict(
-            os.environ,
-            {"LOCALAPPDATA": str(fake_localappdata), "ANTIGRAVITY_CLI_PATH": ""},
-            clear=False,
+        with (
+            patch("redroom.core.antigravity_bridge.shutil.which", return_value=None),
+            patch.dict(
+                os.environ,
+                {"LOCALAPPDATA": str(fake_localappdata), "ANTIGRAVITY_CLI_PATH": ""},
+                clear=False,
+            ),
         ):
             if os.name == "nt":
                 discovered = AntigravityBridge.discover_agy_cli_binary(self.config)
@@ -321,7 +341,9 @@ class TestRc10QolAndCliFixes(unittest.TestCase):
             working_uid="work-test1",
         )
         orch.staged_items.append(item)
-        orch._update_entry_status(src, "staged", orch._staged_status_badge(item), 100.0, staged_item=item, working_uid="work-test1")
+        orch._update_entry_status(
+            src, "staged", orch._staged_status_badge(item), 100.0, staged_item=item, working_uid="work-test1"
+        )
         item_id = orch.compute_entry_id(src, "work-test1")
 
         # Verify compacted candidates strip crew & guest_stars
@@ -331,26 +353,34 @@ class TestRc10QolAndCliFixes(unittest.TestCase):
         self.assertNotIn("crew", row0["candidates_ranked"][0])
         self.assertNotIn("guest_stars", row0["candidates_ranked"][0])
 
-        with patch.object(
-            orch.pipeline,
-            "refresh_candidates_for_item",
-            return_value={"match_result": mr, "candidates": mr.candidates_ranked, "clean_title": "Tales from the Crypt"},
-        ), patch.object(
-            orch.antigravity,
-            "consult",
-            return_value={
-                "matched_id": "S07E06",
-                "resolution_type": "single",
-                "title": "Cold War",
-                "show_title": "Tales from the Crypt",
-                "tmdb_id": 2391,
-                "season_number": 7,
-                "episode_number": 6,
-                "confidence": 0.99,
-                "tier_label": "Antigravity Tier 1 CLI Micro-Brief",
-                "reasoning": "Verified Cold War dialogue & runtime.",
-            },
-        ) as mock_consult, patch.object(orch.pipeline, "restage_item", return_value=item):
+        with (
+            patch.object(
+                orch.pipeline,
+                "refresh_candidates_for_item",
+                return_value={
+                    "match_result": mr,
+                    "candidates": mr.candidates_ranked,
+                    "clean_title": "Tales from the Crypt",
+                },
+            ),
+            patch.object(
+                orch.antigravity,
+                "consult",
+                return_value={
+                    "matched_id": "S07E06",
+                    "resolution_type": "single",
+                    "title": "Cold War",
+                    "show_title": "Tales from the Crypt",
+                    "tmdb_id": 2391,
+                    "season_number": 7,
+                    "episode_number": 6,
+                    "confidence": 0.99,
+                    "tier_label": "Antigravity Tier 1 CLI Micro-Brief",
+                    "reasoning": "Verified Cold War dialogue & runtime.",
+                },
+            ) as mock_consult,
+            patch.object(orch.pipeline, "restage_item", return_value=item),
+        ):
             out = orch.consult_item(item_id, wait=True, force_recheck=True)
 
         self.assertTrue(out.get("ok"))

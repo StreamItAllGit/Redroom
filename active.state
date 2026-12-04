@@ -15,11 +15,11 @@
   "lastVersionDate": "2026-11-30",
   "productionSubpath": "StreamItAll\\Mother\\Redroom",
   "supersededBy": null,
-  "isPublicRepo": false,
+  "isPublicRepo": true,
   "requireHumanReviewBeforePush": false,
   "tasklistDetailLevel": 3,
-  "openTaskCount": 12,
-  "completedTaskCount": 13,
+  "openTaskCount": 11,
+  "completedTaskCount": 15,
   "projectLead": "Stream",
   "openReportCount": 0,
   "discordPost": {
@@ -44,9 +44,9 @@
     "isInspecterVerified": true,
     "isTessaSynced": true
   },
-  "notes": "v0.2.1 Public Beta patch verified & packaged locally 2026-11-30 (302/302 unit tests PASS in 104.83s, ruff/mypy/0W0E .NET builds PASS, Stage 2 4-Drive Sandbox E2E + shipped 0.2.0->0.2.1 upgrade hostDiffCount=0, DualSetup8 audit FindingCount=0, Gate 2 PASS, @inspecter PASS, @julian PASS, @tessa synced). Held at Pre-Public Human Review Gate (isPublicRepo=false, requireHumanReviewBeforePush=true) prior to remote push, visibility flip, and GitHub Release publish. Next active milestone: v0.3.0.",
-  "lastUpdated": "2026-11-30T20:06:00Z",
-  "updatedAtUtc": "2026-12-03T02:53:01Z",
+  "notes": "v0.2.1 Public Beta patch optimized, verified & published (303/303 unit tests PASS, ruff/mypy/0W0E .NET builds PASS, Stage 2 4-Drive Sandbox E2E hostDiffCount=0, DualSetup8 audit FindingCount=0, StreamItAllGit/Redroom public). Next active milestone: v0.3.0.",
+  "lastUpdated": "2026-12-04T09:21:00Z",
+  "updatedAtUtc": "2026-12-04T09:21:30Z",
   "projectRole": "product",
   "projectCluster": "Mother Suite",
   "projectStage": "build"

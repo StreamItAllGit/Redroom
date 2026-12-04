@@ -1,10 +1,12 @@
 """Unit tests for Redroom v1.0.0-rc.14-nightly.1 fixes:
 1. _expand_multi_story_episodes unrolling '/' and ';' multi-story TMDB seasons & anthology blocks.
 2. Candidate re-binding title precedence (c_clean_t == resp_clean_t over stale matched_id) and episode_title fallback.
-3. Two-pass standalone-first file ordering (C1..Cn before B1 / play_all / large compilations) and covered_episodes deduplication.
+3. Two-pass standalone-first file ordering (C1..Cn before B1 / play_all / large compilations) and covered_episodes
+deduplication.
 4. RedroomConfig(data_dir=...) dynamic subdirectory scoping and split_multi_episode alias.
 5. ForensicSandboxSession creating rr_ocr_* temp directories strictly inside sandbox_root.
 """
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -161,7 +163,8 @@ class TestRc14Nightly1Fixes(unittest.TestCase):
         self.assertEqual(found["episode_number"], 2)
         self.assertEqual(found["title"], "As Ye Sow")
 
-        # Verify RedroomWebOrchestrator._apply_ai_resolution_to_item also prioritizes explicit title over stale matched_id
+        # Verify RedroomWebOrchestrator._apply_ai_resolution_to_item also prioritizes explicit title over stale
+        # matched_id
         orch = RedroomWebOrchestrator(cfg)
         src_mkv = cfg.source_dir / "TALES_S5_D1-C2.mkv"
         src_mkv.parent.mkdir(parents=True, exist_ok=True)
@@ -267,7 +270,11 @@ class TestRc14Nightly1Fixes(unittest.TestCase):
         with (
             patch.object(pipeline.prober, "is_file_locked", return_value=False),
             patch.object(pipeline.prober, "probe", return_value=fake_probe),
-            patch.object(pipeline.tmdb, "search_tv_resilient", return_value=[{"id": 2527, "name": "Tales from the Crypt", "first_air_date": "1989-06-10"}]),
+            patch.object(
+                pipeline.tmdb,
+                "search_tv_resilient",
+                return_value=[{"id": 2527, "name": "Tales from the Crypt", "first_air_date": "1989-06-10"}],
+            ),
             patch.object(pipeline.tmdb, "search_movie_resilient", return_value=[]),
             patch.object(pipeline.tmdb, "get_tv_external_ids", return_value={"tvdb_id": 70726}),
             patch.object(

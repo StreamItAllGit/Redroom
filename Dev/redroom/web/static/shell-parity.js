@@ -8,6 +8,13 @@
 
   const $ = (id) => document.getElementById(id);
   const rrUrl = (p) => (typeof window.rrUrl === "function" ? window.rrUrl(p) : p);
+  const escapeHtml = (val) =>
+    String(val ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
   const TAB_TITLES = {
     dashboard: "Dashboard & Queue",
     inspector: "Match Inspector",
@@ -230,7 +237,17 @@
         const usedPct = Number(d.used_pct || 0);
         const stateCls = !d.online || d.health === "crit" ? "is-critical" : d.health === "warn" ? "is-warning" : "";
         const rolesTxt = Array.isArray(d.roles) && d.roles.length ? d.roles.join("/") : d.is_network ? "NAS" : "Local";
-        card.innerHTML = `<div class="rr-drive-top"><strong>${d.drive} <span class="rr-drive-role">(${rolesTxt})</span></strong><span>${d.online ? `${d.free_gb} GB free` : "OFFLINE"}</span></div><div class="rr-drive-bar-track"><div class="rr-drive-bar-fill ${stateCls}" style="width:${d.online ? Math.min(100, Math.max(3, usedPct)) : 100}%"></div></div>`;
+        const barWidth = d.online ? Math.min(100, Math.max(3, usedPct)) : 100;
+        const statusText = d.online ? `${escapeHtml(d.free_gb)} GB free` : "OFFLINE";
+        card.innerHTML = `
+          <div class="rr-drive-top">
+            <strong>${escapeHtml(d.drive)} <span class="rr-drive-role">(${escapeHtml(rolesTxt)})</span></strong>
+            <span>${statusText}</span>
+          </div>
+          <div class="rr-drive-bar-track">
+            <div class="rr-drive-bar-fill ${stateCls}" style="width:${barWidth}%"></div>
+          </div>
+        `;
         card.addEventListener("click", openDrivesModal);
         strip.appendChild(card);
       }
@@ -243,7 +260,19 @@
         const freePct = d.online && d.total_gb > 0 ? Math.max(0, 100 - Number(d.used_pct || 0)).toFixed(1) : "0.0";
         const statusTxt = !d.online ? "OFFLINE" : d.health === "crit" ? "CRITICAL" : d.health === "warn" ? "WARNING" : "HEALTHY";
         const rolesTxt = Array.isArray(d.roles) && d.roles.length ? d.roles.join(", ") : "Media Volume";
-        tr.innerHTML = `<th scope="row"><code>${d.drive}</code></th><td>${d.unc || d.mount || d.drive}</td><td>${d.online ? `${d.free_gb} GB` : "—"}</td><td>${d.online ? `${d.total_gb} GB` : "—"}</td><td>${d.online ? `${freePct}%` : "—"}</td><td><span class="rr-pill ${d.online ? "rr-pill-ok" : "rr-pill-warn"}">${statusTxt}</span></td><td>${rolesTxt}</td>`;
+        const mountText = escapeHtml(d.unc || d.mount || d.drive);
+        const freeCell = d.online ? `${escapeHtml(d.free_gb)} GB` : "—";
+        const totalCell = d.online ? `${escapeHtml(d.total_gb)} GB` : "—";
+        const pctCell = d.online ? `${freePct}%` : "—";
+        tr.innerHTML = `
+          <th scope="row"><code>${escapeHtml(d.drive)}</code></th>
+          <td>${mountText}</td>
+          <td>${freeCell}</td>
+          <td>${totalCell}</td>
+          <td>${pctCell}</td>
+          <td><span class="rr-pill ${d.online ? "rr-pill-ok" : "rr-pill-warn"}">${statusTxt}</span></td>
+          <td>${escapeHtml(rolesTxt)}</td>
+        `;
         tbody.appendChild(tr);
       }
     }

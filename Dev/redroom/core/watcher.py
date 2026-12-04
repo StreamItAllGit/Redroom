@@ -1,14 +1,21 @@
-"""Dual-Check Automated Background Watcher with 30s File Stability, Feedback Loop Guard & Startup Backlog Scan."""
+# @module: redroom.core.watcher
+# @purpose: Dual-check automated background watcher with file stability and loop guards.
+# @depends-on: os, pathlib, threading, time, redroom.core.coexistence, redroom.core.config, redroom.core.pipeline
+# @exports: RipDebounceHandler, MediaWatcher
+"""Dual-check automated background watcher with stability and backlog guards."""
+
 import os
 import threading
 import time
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any
 
 try:
     from watchdog.events import FileSystemEventHandler
     from watchdog.observers import Observer
 except ImportError:
+
     class FileSystemEventHandler:
         pass
 
@@ -25,6 +32,7 @@ except ImportError:
         def join(self):
             pass
 
+
 from redroom.core.coexistence import is_sister_temp_or_meta_file
 from redroom.core.config import CONFIG, RedroomConfig
 from redroom.core.pipeline import MediaPipeline, StagedItem
@@ -39,11 +47,11 @@ class RipDebounceHandler(FileSystemEventHandler):
     def __init__(
         self,
         pipeline: MediaPipeline,
-        on_staged_callback: Optional[Callable[[StagedItem], None]] = None,
+        on_staged_callback: Callable[[StagedItem], None] | None = None,
         auto_promote: bool = False,
-        progress_callback: Optional[Callable[[str, float], None]] = None,
-        status_callback: Optional[Callable[[Path, str, str, float, Optional[StagedItem]], None]] = None,
-        promote_callback: Optional[Callable[[StagedItem], Any]] = None,
+        progress_callback: Callable[[str, float], None] | None = None,
+        status_callback: Callable[[Path, str, str, float, StagedItem | None], None] | None = None,
+        promote_callback: Callable[[StagedItem], Any] | None = None,
     ):
         super().__init__()
         self.pipeline = pipeline
@@ -56,23 +64,25 @@ class RipDebounceHandler(FileSystemEventHandler):
         self.promote_callback = promote_callback
 
         # Track: path -> (last_size_bytes, first_stable_timestamp)
-        self._candidates: Dict[Path, Tuple[int, float]] = {}
-        self._locked_log_ts: Dict[Path, float] = {}
-        self._writing_log_ts: Dict[Path, float] = {}
+        self._candidates: dict[Path, tuple[int, float]] = {}
+        self._locked_log_ts: dict[Path, float] = {}
+        self._writing_log_ts: dict[Path, float] = {}
         # Thread-safe ready queue decoupling stabilization timer ticks from pipeline execution
-        self._ready_queue: List[Path] = []
+        self._ready_queue: list[Path] = []
         self._ready_event = threading.Event()
         # Feedback loop & already-staged re-match prevention registries
-        self._in_progress: Set[Path] = set()
-        self._completed_sources: Set[Path] = set()
-        self._completed_source_sizes: Dict[str, int] = {}
+        self._in_progress: set[Path] = set()
+        self._completed_sources: set[Path] = set()
+        self._completed_source_sizes: dict[str, int] = {}
         self._lock = threading.Lock()
         self._running = True
         self._stop_event = threading.Event()
 
         # Start lightweight debouncer timer thread + dedicated pipeline consumer thread
         self._worker_thread = threading.Thread(target=self._debouncer_loop, daemon=True, name="RedroomWatcherTimer")
-        self._pipeline_thread = threading.Thread(target=self._pipeline_worker_loop, daemon=True, name="RedroomWatcherPipeline")
+        self._pipeline_thread = threading.Thread(
+            target=self._pipeline_worker_loop, daemon=True, name="RedroomWatcherPipeline"
+        )
         self._worker_thread.start()
         self._pipeline_thread.start()
 
@@ -139,7 +149,9 @@ class RipDebounceHandler(FileSystemEventHandler):
                 pass
         return True
 
-    def _emit_status(self, path: Path, state: str, stage_text: str, pct: float = 0.0, staged_item: Optional[StagedItem] = None):
+    def _emit_status(
+        self, path: Path, state: str, stage_text: str, pct: float = 0.0, staged_item: StagedItem | None = None
+    ):
         if self.status_callback and callable(self.status_callback):
             try:
                 self.status_callback(path, state, stage_text, pct, staged_item)
@@ -165,7 +177,9 @@ class RipDebounceHandler(FileSystemEventHandler):
         try:
             if self.config.staging_dir and (path == self.config.staging_dir or self.config.staging_dir in path.parents):
                 return True
-            if self.config.processed_dir and (path == self.config.processed_dir or self.config.processed_dir in path.parents):
+            if self.config.processed_dir and (
+                path == self.config.processed_dir or self.config.processed_dir in path.parents
+            ):
                 return True
             if self.config.scratch_dir and (path == self.config.scratch_dir or self.config.scratch_dir in path.parents):
                 return True
@@ -188,7 +202,8 @@ class RipDebounceHandler(FileSystemEventHandler):
         return False
 
     def _register_candidate(self, path: Path):
-        # Strictly filter to Matroska .mkv files and ignore staging, processed, scratch, sister artifacts, and temp directories
+        # Strictly filter to Matroska .mkv files and ignore staging, processed, scratch, sister artifacts, and temp
+        # directories
         if is_sister_temp_or_meta_file(path.name) or path.suffix.lower() != ".mkv":
             return
         if self._is_ignored_path(path):
@@ -217,7 +232,7 @@ class RipDebounceHandler(FileSystemEventHandler):
             if self._stop_event.wait(timeout=5.0):
                 break
             now = time.time()
-            newly_ready: List[Path] = []
+            newly_ready: list[Path] = []
 
             with self._lock:
                 for path, (prev_size, last_changed) in list(self._candidates.items()):
@@ -298,7 +313,7 @@ class RipDebounceHandler(FileSystemEventHandler):
             if not self._running:
                 break
 
-            next_path: Optional[Path] = None
+            next_path: Path | None = None
             with self._lock:
                 if self._ready_queue:
                     if len(self._ready_queue) > 1 and hasattr(self.pipeline, "_order_standalone_before_compilations"):
@@ -401,21 +416,25 @@ class RipDebounceHandler(FileSystemEventHandler):
     def join(self, timeout: float = 5.0):
         if self._worker_thread.is_alive() and threading.current_thread() is not self._worker_thread:
             self._worker_thread.join(timeout=timeout)
-        if hasattr(self, "_pipeline_thread") and self._pipeline_thread.is_alive() and threading.current_thread() is not self._pipeline_thread:
+        if (
+            hasattr(self, "_pipeline_thread")
+            and self._pipeline_thread.is_alive()
+            and threading.current_thread() is not self._pipeline_thread
+        ):
             self._pipeline_thread.join(timeout=timeout)
 
 
 class MediaWatcher:
     def __init__(
         self,
-        config: Optional[RedroomConfig] = None,
-        on_staged_callback: Optional[Callable[[StagedItem], None]] = None,
+        config: RedroomConfig | None = None,
+        on_staged_callback: Callable[[StagedItem], None] | None = None,
         auto_promote: bool = False,
-        log_callback: Optional[Callable[[str], None]] = None,
-        progress_callback: Optional[Callable[[str, float], None]] = None,
-        status_callback: Optional[Callable[[Path, str, str, float, Optional[StagedItem]], None]] = None,
-        pipeline: Optional[MediaPipeline] = None,
-        promote_callback: Optional[Callable[[StagedItem], bool]] = None,
+        log_callback: Callable[[str], None] | None = None,
+        progress_callback: Callable[[str, float], None] | None = None,
+        status_callback: Callable[[Path, str, str, float, StagedItem | None], None] | None = None,
+        pipeline: MediaPipeline | None = None,
+        promote_callback: Callable[[StagedItem], bool] | None = None,
     ):
         self.config = config or (pipeline.config if pipeline is not None else CONFIG)
         self.pipeline = pipeline if pipeline is not None else MediaPipeline(self.config, log_callback=log_callback)
@@ -429,8 +448,10 @@ class MediaWatcher:
         )
         self.observer = Observer()
 
-    def seed_from_staging(self, extra_completed: Optional[Iterable[Path]] = None) -> int:
-        """Seeds already-staged `.staging` items into `_completed_sources` so Auto Watcher never re-matches finished items."""
+    def seed_from_staging(self, extra_completed: Iterable[Path] | None = None) -> int:
+        """Seeds already-staged `.staging` items into `_completed_sources` so Auto Watcher never re-matches finished
+        items.
+        """
         paths = []
         try:
             for st_item in self.pipeline.load_staged_items():
@@ -449,7 +470,7 @@ class MediaWatcher:
         for f in self.pipeline.scan_source(Path(target_path)):
             self.handler._register_candidate(f)
 
-    def start(self, watch_dir: Optional[Path] = None, extra_completed: Optional[Iterable[Path]] = None):
+    def start(self, watch_dir: Path | None = None, extra_completed: Iterable[Path] | None = None):
         self.config.reset_abort_flag()
         self.pipeline.cancel_requested = False
         seeded_count = self.seed_from_staging(extra_completed=extra_completed)
@@ -458,7 +479,8 @@ class MediaWatcher:
         self.observer.start()
         if seeded_count > 0:
             self.pipeline.log(
-                f"[Watcher] Active on {target_dir} ({seeded_count} already-staged item(s) preserved; watching for new rips)."
+                f"[Watcher] Active on {target_dir} ({seeded_count} already-staged item(s) preserved; watching "
+                "for new rips)."
             )
         else:
             self.pipeline.log(f"[Watcher] Active and monitoring {target_dir} (30s stability + exclusive lock guard).")

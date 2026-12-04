@@ -1,16 +1,16 @@
 # @module: redroom.core.hashing
-# @purpose: Single-pass streaming CRC32 + MD5 + SHA1 + SHA256 file hasher and Universal Sister-App Hash Sidecar v1 formatter/parser.
+# @purpose: Single-pass CRC32/MD5/SHA1/SHA256 file hasher and Universal Hash Sidecar v1 codec.
 # @depends-on: dataclasses, hashlib, pathlib, re, typing, zlib
-# @exports: StreamHashDigest, compute_stream_hashes, compute_file_hashes_single_pass, compute_crc32_hex, compute_sha256_hex, format_hash_sidecar_v1, parse_hash_sidecar_v1, write_hash_sidecar, read_hash_sidecar
+# @exports: StreamHashDigest, compute_stream_hashes, compute_file_hashes_single_pass, format_hash_sidecar_v1
 
 from __future__ import annotations
 
 import hashlib
 import re
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
 
 _SIDECAR_LINE_RE = re.compile(
     r"^(?:#\s*Container:\s*(?P<c_name>[^|]+)\|\s*SIZE:\s*(?P<c_size>\d+)\s*\|\s*CRC32:\s*(?P<c_crc>[0-9A-Fa-f]{8}))"
@@ -39,7 +39,7 @@ def compute_stream_hashes(
     include_sha1: bool = False,
     include_sha256: bool = False,
     chunk_size: int = 8 * 1024 * 1024,
-    progress_callback: Optional[Callable[[int, int], None]] = None,
+    progress_callback: Callable[[int, int], None] | None = None,
 ) -> StreamHashDigest:
     """Computes uppercase CRC32 and optional MD5/SHA1/SHA256 digests in one streaming read pass."""
     target = Path(file_path)
@@ -51,19 +51,22 @@ def compute_stream_hashes(
     bytes_read = 0
     block_bytes = max(65536, int(chunk_size))
 
+    buf = bytearray(min(block_bytes, total_size) if total_size > 0 else block_bytes)
+    mv = memoryview(buf)
     with target.open("rb") as fh:
         while True:
-            buf = fh.read(block_bytes)
-            if not buf:
+            n_read = fh.readinto(mv)
+            if not n_read:
                 break
-            crc_val = zlib.crc32(buf, crc_val)
+            chunk = mv[:n_read]
+            crc_val = zlib.crc32(chunk, crc_val)
             if md5_hasher is not None:
-                md5_hasher.update(buf)
+                md5_hasher.update(chunk)
             if sha1_hasher is not None:
-                sha1_hasher.update(buf)
+                sha1_hasher.update(chunk)
             if sha256_hasher is not None:
-                sha256_hasher.update(buf)
-            bytes_read += len(buf)
+                sha256_hasher.update(chunk)
+            bytes_read += n_read
             if progress_callback is not None:
                 progress_callback(bytes_read, total_size)
 
@@ -82,7 +85,7 @@ def compute_file_hashes_single_pass(
     include_md5: bool = False,
     include_sha1: bool = False,
     chunk_size: int = 8 * 1024 * 1024,
-    progress_callback: Optional[Callable[[int, int], None]] = None,
+    progress_callback: Callable[[int, int], None] | None = None,
     include_sha256: bool = False,
 ) -> StreamHashDigest:
     """Backward-compatible positional wrapper over `compute_stream_hashes`."""
@@ -135,7 +138,7 @@ def format_hash_sidecar_v1(
     )
 
 
-def parse_hash_sidecar_v1(content: str, expected_size: Optional[int] = None) -> Optional[StreamHashDigest]:
+def parse_hash_sidecar_v1(content: str, expected_size: int | None = None) -> StreamHashDigest | None:
     """Parses a Universal Sister-App Hash Sidecar v1 text block and validates size_bytes when provided."""
     for raw_line in (content or "").splitlines():
         match = _SIDECAR_LINE_RE.search(raw_line.strip())
@@ -165,10 +168,10 @@ def parse_hash_sidecar_v1(content: str, expected_size: Optional[int] = None) -> 
 def write_hash_sidecar(
     media_path: str | Path,
     crc32_hex: str,
-    size_bytes: Optional[int] = None,
+    size_bytes: int | None = None,
     md5_hex: str = "",
     sha1_hex: str = "",
-) -> Optional[Path]:
+) -> Path | None:
     """Writes `<media_path>.hash` sidecar alongside `media_path`."""
     target = Path(media_path)
     crc_clean = (crc32_hex or "").strip().upper()
@@ -188,7 +191,7 @@ def write_hash_sidecar(
         return None
 
 
-def read_hash_sidecar(media_path: str | Path, expected_size: Optional[int] = None) -> Optional[StreamHashDigest]:
+def read_hash_sidecar(media_path: str | Path, expected_size: int | None = None) -> StreamHashDigest | None:
     """Reads `<media_path>.hash` and returns parsed `StreamHashDigest` if size matches."""
     target = Path(media_path)
     sidecar_path = target.with_name(f"{target.name}.hash")

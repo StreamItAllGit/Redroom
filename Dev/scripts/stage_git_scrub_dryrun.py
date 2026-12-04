@@ -1,13 +1,13 @@
-"""
-@module: scripts.stage_git_scrub_dryrun
-@purpose: Non-destructive temporary mirror clone, git-filter-repo --analyze, and --dry-run --replace-text preview generator.
-@depends-on: argparse, datetime, json, pathlib, re, shutil, subprocess, sys, tempfile
-@exports: RedactionRule, DryRunResult, build_default_redaction_rules, run_git_scrub_dryrun, main
-"""
+# @module: scripts.stage_git_scrub_dryrun
+# @purpose: Temporary mirror clone, git-filter-repo --analyze, and --dry-run preview generator.
+# @depends-on: argparse, contextlib, dataclasses, datetime, json, pathlib, re, shutil, subprocess, tempfile
+# @exports: RedactionRule, DryRunResult, build_default_redaction_rules, run_git_scrub_dryrun, main
+"""Non-destructive Git history scrub preview generator."""
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -160,10 +160,8 @@ def _scrub_os_junk(root: Path) -> None:
     junk_names = {"desktop.ini", "thumbs.db", "ehthumbs.db", ".ds_store"}
     for path in root.rglob("*"):
         if path.is_file() and (path.name.lower() in junk_names or path.name.startswith("._")):
-            try:
+            with contextlib.suppress(OSError):
                 path.unlink()
-            except OSError:
-                continue
 
 
 def _count_pattern_hits(stream_path: Path, rules: list[RedactionRule]) -> dict[str, int]:
@@ -197,7 +195,8 @@ def _render_markdown_report(result: DryRunResult, rules: list[RedactionRule]) ->
         f"- **Source Repository:** `{result.repo_root}`",
         f"- **Live Repository Mutated:** `{result.live_repo_mutated}`",
         f"- **Commits Scanned:** `{result.commits_scanned}`",
-        f"- **Fast-Export Size (Original -> Filtered):** `{result.fast_export_original_bytes}` -> `{result.fast_export_filtered_bytes}` bytes",
+        f"- **Fast-Export Size (Original -> Filtered):** "
+        f"`{result.fast_export_original_bytes}` -> `{result.fast_export_filtered_bytes}` bytes",
         "",
         "## Redaction Rule Preview",
         "",
@@ -220,7 +219,8 @@ def _render_markdown_report(result: DryRunResult, rules: list[RedactionRule]) ->
     lines.extend(
         [
             "",
-            "> **Non-Destructive Guarantee:** Active `.git/` history and remote `origin` were never modified or contacted.",
+            "> **Non-Destructive Guarantee:** Active `.git/` history and remote `origin` "
+            "were never modified or contacted.",
             "",
         ]
     )
@@ -246,7 +246,7 @@ def run_git_scrub_dryrun(
     report_dir = (
         output_dir.resolve()
         if output_dir is not None
-        else Path(tempfile.gettempdir()) / f"redroom_git_scrub_report_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}"
+        else Path(tempfile.gettempdir()) / f"redroom_git_scrub_report_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}"
     )
     report_dir.mkdir(parents=True, exist_ok=True)
 
@@ -305,13 +305,14 @@ def run_git_scrub_dryrun(
             report_json_path=str(report_json),
             report_md_path=str(report_md),
             temp_workspace=str(temp_root) if keep_temp else None,
-            generated_at_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            generated_at_utc=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         )
         report_json.write_text(json.dumps(asdict(result), indent=2) + "\n", encoding="utf-8")
         report_md.write_text(_render_markdown_report(result, rules), encoding="utf-8")
         return result
     finally:
         if not keep_temp:
+
             def _onerror(_func: Any, path_str: str, _exc: Any) -> None:
                 os.chmod(path_str, 0o700)
                 Path(path_str).unlink(missing_ok=True)
@@ -334,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
         "--output-dir",
         type=Path,
         default=None,
-        help="Directory for dry-run JSON/Markdown summaries (defaults to a %TEMP% folder).",
+        help="Directory for dry-run JSON/Markdown summaries (defaults to a %%TEMP%% folder).",
     )
     parser.add_argument(
         "--rules-file",
@@ -345,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--keep-temp",
         action="store_true",
-        help="Retain the temporary %TEMP% mirror clone directory after completion.",
+        help="Retain the temporary %%TEMP%% mirror clone directory after completion.",
     )
     args = parser.parse_args(argv)
     result = run_git_scrub_dryrun(

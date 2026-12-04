@@ -1,24 +1,35 @@
-# @module stage2_e2e_helpers.py
-# @purpose Modular HTTP/SSE, payload server, Foundation automation, Chromium CDP, PNG validation, and sandbox env helpers for Redroom Stage 2 E2E.
-# @inputs Sandbox config dictionary, Portable ZIP bytes, Chromium executable, and loopback automation/CDP endpoints (@depends-on socket, struct, urllib, json, threading, base64, subprocess)
-# @outputs Reusable helper classes and functions for stage2_e2e_runner.py (@exports build_sandbox_env, find_browser, validate_png, wait_http_ok, http_json, http_raw, read_sse_first_event, stop_proc, free_port, start_payload_server, AutomationClient, find_node, CdpClient, attach_automation, detach_automation, emit_hub_event)
+# @module: scripts.stage2_e2e_helpers
+# @purpose: Sandbox environment, HTTP/SSE, payload server, and tool discovery helpers for Stage 2 E2E.
+# @depends-on: contextlib, http.server, json, os, pathlib, shutil, socket, subprocess, threading, time, urllib
+# @exports: build_sandbox_env, find_browser, find_ffmpeg, free_port, http_json, http_raw, wait_http_ok
+"""Core sandbox environment, HTTP/SSE, process, and payload server helpers for Stage 2 E2E."""
+
 from __future__ import annotations
 
-import base64
 import json
 import os
 import shutil
 import socket
-import struct
 import subprocess
 import threading
 import time
 import urllib.error
 import urllib.request
-import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from stage2_e2e_clients import (
+        AutomationClient as AutomationClient,
+        CdpClient as CdpClient,
+        attach_automation as attach_automation,
+        detach_automation as detach_automation,
+        emit_hub_event as emit_hub_event,
+        find_node as find_node,
+        iter_nodes as iter_nodes,
+        validate_png as validate_png,
+    )
 
 _WINDOWS_SYSTEM_ENV_KEYS = (
     "SystemDrive",
@@ -33,25 +44,41 @@ _WINDOWS_SYSTEM_ENV_KEYS = (
     "SystemRoot",
 )
 
+_CLIENT_EXPORTS = {
+    "AutomationClient",
+    "CdpClient",
+    "attach_automation",
+    "detach_automation",
+    "emit_hub_event",
+    "find_node",
+    "iter_nodes",
+    "validate_png",
+}
+
+
+def __getattr__(name: str) -> Any:
+    if name in _CLIENT_EXPORTS:
+        import stage2_e2e_clients as _clients
+
+        return getattr(_clients, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def sandbox_d_root(cfg: dict[str, Any]) -> Path:
+    """Resolve the active sandbox D: drive root or backing directory."""
+    d_drive = str(cfg.get("drives", {}).get("SANDBOX_D_DRIVE") or "").strip()
+    return Path(f"{d_drive}\\") if d_drive else Path(str(cfg["dBackingDir"]))
+
 
 def free_port() -> int:
+    """Allocate an ephemeral loopback TCP port."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
         return int(s.getsockname()[1])
 
 
-def validate_png(path: Path, *, min_bytes: int = 2048) -> Path:
-    data = path.read_bytes()
-    if len(data) < min_bytes or not data.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise AssertionError(f"Invalid or undersized PNG at '{path}' ({len(data)} bytes).")
-    if len(data) >= 24 and data[12:16] == b"IHDR":
-        w, h = struct.unpack(">II", data[16:24])
-        if w <= 0 or h <= 0:
-            raise AssertionError(f"PNG '{path}' has zero dimensions ({w}x{h}).")
-    return path
-
-
 def wait_http_ok(url: str, *, headers: dict[str, str] | None = None, timeout: float = 15.0) -> None:
+    """Poll url until an HTTP 2xx response is returned or timeout expires."""
     deadline = time.monotonic() + timeout
     last_err = ""
     while time.monotonic() < deadline:
@@ -60,7 +87,7 @@ def wait_http_ok(url: str, *, headers: dict[str, str] | None = None, timeout: fl
             with urllib.request.urlopen(req, timeout=2.0) as resp:
                 if 200 <= int(resp.status) < 300:
                     return
-        except Exception as exc:
+        except (OSError, urllib.error.URLError, TimeoutError, ValueError) as exc:
             last_err = str(exc)
             time.sleep(0.25)
     raise TimeoutError(f"Timed out waiting for 2xx from '{url}': {last_err}")
@@ -74,6 +101,7 @@ def http_raw(
     headers: dict[str, str] | None = None,
     timeout: float = 10.0,
 ) -> tuple[int, dict[str, str], bytes]:
+    """Execute an HTTP request and return (status, lowercased_headers, raw_bytes)."""
     req = urllib.request.Request(url, data=body, headers=headers or {}, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -92,6 +120,7 @@ def http_json(
     headers: dict[str, str] | None = None,
     timeout: float = 10.0,
 ) -> tuple[int, dict[str, str], Any]:
+    """Execute a JSON HTTP request and decode the response body when valid JSON."""
     hdrs = dict(headers or {})
     body = None
     if payload is not None:
@@ -106,6 +135,7 @@ def http_json(
 
 
 def read_sse_first_event(url: str, *, timeout: float = 10.0) -> tuple[int, dict[str, str], str]:
+    """Open an SSE stream and read through the first data: line."""
     req = urllib.request.Request(url, headers={"Accept": "text/event-stream"}, method="GET")
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         hdrs = {k.lower(): v for k, v in resp.headers.items()}
@@ -121,12 +151,13 @@ def read_sse_first_event(url: str, *, timeout: float = 10.0) -> tuple[int, dict[
 
 
 def stop_proc(proc: subprocess.Popen[Any] | None, *, timeout: float = 6.0) -> None:
+    """Terminate a child process gracefully, falling back to forced tree kill."""
     if proc is None or proc.poll() is not None:
         return
     try:
         proc.terminate()
         proc.wait(timeout=timeout)
-    except Exception:
+    except (OSError, subprocess.TimeoutExpired):
         if os.name == "nt":
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], check=False, capture_output=True)
         else:
@@ -140,6 +171,7 @@ def build_sandbox_env(
     offline_no_proxy: bool = False,
     strip_python_from_path: bool = False,
 ) -> dict[str, str]:
+    """Construct an isolated process environment mapped to the 4-drive sandbox directories."""
     env = dict(os.environ)
     env.pop("APP_ISOLATED_TEST", None)
     for key in _WINDOWS_SYSTEM_ENV_KEYS:
@@ -171,7 +203,11 @@ def build_sandbox_env(
         env["HTTP_PROXY"] = "http://127.0.0.1:9"
         env["HTTPS_PROXY"] = "http://127.0.0.1:9"
     if strip_python_from_path:
-        parts = [p for p in env.get("PATH", "").split(os.pathsep) if p and "python" not in p.lower() and ".venv" not in p.lower()]
+        parts = [
+            p
+            for p in env.get("PATH", "").split(os.pathsep)
+            if p and "python" not in p.lower() and ".venv" not in p.lower()
+        ]
         env["PATH"] = os.pathsep.join(parts)
     if extra:
         env.update(extra)
@@ -179,7 +215,12 @@ def build_sandbox_env(
 
 
 def find_browser() -> Path:
-    for root in (os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", ""), os.environ.get("LOCALAPPDATA", "")):
+    """Locate Microsoft Edge or Google Chrome executable for CDP checks."""
+    for root in (
+        os.environ.get("ProgramFiles(x86)", ""),
+        os.environ.get("ProgramFiles", ""),
+        os.environ.get("LOCALAPPDATA", ""),
+    ):
         for rel in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"):
             if root and (p := Path(root) / rel).is_file():
                 return p
@@ -187,10 +228,13 @@ def find_browser() -> Path:
 
 
 def find_ffmpeg() -> str:
+    """Locate ffmpeg executable on PATH or WinGet packages."""
     found = shutil.which("ffmpeg")
     if found:
         return found
-    for cand in Path(os.environ.get("LOCALAPPDATA", "")).glob("Microsoft/WinGet/Packages/Gyan.FFmpeg*/*/bin/ffmpeg.exe"):
+    for cand in Path(os.environ.get("LOCALAPPDATA", "")).glob(
+        "Microsoft/WinGet/Packages/Gyan.FFmpeg*/*/bin/ffmpeg.exe"
+    ):
         if cand.is_file():
             return str(cand)
     raise FileNotFoundError("ffmpeg executable not found on PATH or WinGet packages.")
@@ -208,7 +252,11 @@ class _LocalPayloadHandler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0].lstrip("/")
         if path == "missing.zip":
             srv.missing_hits += 1
-        data = srv.tampered_bytes if path == "tampered.zip" else (srv.portable_bytes if path == srv.portable_name else None)
+        data = (
+            srv.tampered_bytes
+            if path == "tampered.zip"
+            else (srv.portable_bytes if path == srv.portable_name else None)
+        )
         if data is None:
             self.send_response(404)
             self.end_headers()
@@ -224,7 +272,11 @@ class _LocalPayloadHandler(BaseHTTPRequestHandler):
         else:
             chunk = data
             self.send_response(200)
-        for k, v in (("Accept-Ranges", "bytes"), ("Content-Length", str(len(chunk))), ("Content-Type", "application/zip")):
+        for k, v in (
+            ("Accept-Ranges", "bytes"),
+            ("Content-Length", str(len(chunk))),
+            ("Content-Type", "application/zip"),
+        ):
             self.send_header(k, v)
         self.end_headers()
         if not head_only:
@@ -235,6 +287,7 @@ class _LocalPayloadHandler(BaseHTTPRequestHandler):
 
 
 def start_payload_server(portable_zip: Path) -> Any:
+    """Start a local HTTP payload server serving portable_zip, tampered.zip, and 404 tracking."""
     p_bytes = portable_zip.read_bytes()
     srv: Any = ThreadingHTTPServer(("127.0.0.1", 0), _LocalPayloadHandler)
     srv.portable_name = portable_zip.name
@@ -243,159 +296,3 @@ def start_payload_server(portable_zip: Path) -> Any:
     srv.missing_hits = 0
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
-
-
-class AutomationClient:
-    def __init__(self, port: int, token: str, snap_dir: Path) -> None:
-        self.base = f"http://127.0.0.1:{port}"
-        self.headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
-        self.snap_dir = snap_dir
-
-    def wait_ready(self) -> None:
-        wait_http_ok(f"{self.base}/v1/health", headers=self.headers, timeout=20.0)
-
-    def tree(self) -> dict[str, Any]:
-        st, _h, body = http_json("GET", f"{self.base}/v1/tree", headers=self.headers)
-        if st != 200 or not isinstance(body, dict):
-            raise RuntimeError(f"GET /v1/tree failed ({st}): {body}")
-        return dict(body.get("data") or {})
-
-    def click(self, target_id: str) -> None:
-        st, _h, body = http_json("POST", f"{self.base}/v1/pointer", {"action": "click", "targetId": target_id}, headers=self.headers)
-        if st != 200 or not isinstance(body, dict) or not body.get("isPassed"):
-            raise RuntimeError(f"Click '{target_id}' failed ({st}): {body}")
-
-    def snapshot(self, out_png: Path) -> Path:
-        out_png.parent.mkdir(parents=True, exist_ok=True)
-        st, _h, raw = http_raw("GET", f"{self.base}/v1/snapshot.png", headers=self.headers)
-        if st == 200 and raw.startswith(b"\x89PNG"):
-            out_png.write_bytes(raw)
-        else:
-            staged = self.snap_dir / f"snap_{uuid.uuid4().hex[:8]}.png"
-            staged.parent.mkdir(parents=True, exist_ok=True)
-            st2, _h2, body2 = http_json("POST", f"{self.base}/v1/snapshot", {"filePath": str(staged), "snapshotFormat": "png"}, headers=self.headers)
-            if st2 != 200 or not staged.is_file():
-                raise RuntimeError(f"POST /v1/snapshot failed ({st2}): {body2}")
-            out_png.write_bytes(staged.read_bytes())
-        return validate_png(out_png)
-
-
-def iter_nodes(node: dict[str, Any]):
-    yield node
-    for child in node.get("children") or []:
-        yield from iter_nodes(child)
-
-
-def find_node(
-    node: dict[str, Any],
-    node_id: str = "",
-    *,
-    control_type: str = "",
-    text_contains: str = "",
-) -> dict[str, Any] | None:
-    for item in iter_nodes(node):
-        if node_id and item.get("id") == node_id:
-            return item
-        if control_type and control_type.lower() not in str(item.get("controlType", "")).lower():
-            continue
-        if text_contains and text_contains.lower() in str(item.get("text", "")).lower():
-            return item
-    return None
-
-
-class CdpClient:
-    def __init__(self, cdp_port: int, url_fragment: str = "127.0.0.1") -> None:
-        deadline = time.monotonic() + 25.0
-        ws_url = ""
-        while time.monotonic() < deadline and not ws_url:
-            try:
-                _s, _h, pages = http_json("GET", f"http://127.0.0.1:{cdp_port}/json/list")
-                if isinstance(pages, list):
-                    ws_url = next((p.get("webSocketDebuggerUrl", "") for p in pages if p.get("type") == "page" and url_fragment in p.get("url", "")), "")
-            except Exception:
-                time.sleep(0.25)
-        if not ws_url:
-            raise TimeoutError(f"Timed out finding CDP page containing '{url_fragment}'.")
-        host_port, _, path = ws_url.removeprefix("ws://").partition("/")
-        host, _, port_s = host_port.partition(":")
-        self.sock = socket.create_connection((host, int(port_s)), timeout=15)
-        key = base64.b64encode(os.urandom(16)).decode("ascii")
-        self.sock.sendall(
-            f"GET /{path} HTTP/1.1\r\nHost: {host_port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-            f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode("ascii")
-        )
-        buf = b""
-        while b"\r\n\r\n" not in buf:
-            buf += self.sock.recv(1024)
-        self._id = 0
-        self.console_errors: list[str] = []
-
-    def call(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        self._id += 1
-        mid = self._id
-        raw = json.dumps({"id": mid, "method": method, "params": params or {}}).encode("utf-8")
-        mask = os.urandom(4)
-        ln = len(raw)
-        hdr = bytearray([0x81])
-        hdr.extend([0x80 | ln] if ln < 126 else ([0x80 | 126, *struct.pack("!H", ln)] if ln < 65536 else [0x80 | 127, *struct.pack("!Q", ln)]))
-        self.sock.sendall(bytes(hdr) + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(raw)))
-        while True:
-            b1, b2 = self.sock.recv(2)
-            rlen = b2 & 0x7F
-            if rlen == 126:
-                rlen = struct.unpack("!H", self.sock.recv(2))[0]
-            elif rlen == 127:
-                rlen = struct.unpack("!Q", self.sock.recv(8))[0]
-            data = bytearray()
-            while len(data) < rlen:
-                data.extend(self.sock.recv(rlen - len(data)))
-            opcode = b1 & 0x0F
-            if opcode == 0x8:
-                raise EOFError("CDP WebSocket closed.")
-            if opcode in (0x1, 0x2):
-                obj = json.loads(data.decode("utf-8", errors="replace"))
-                if obj.get("method") == "Runtime.exceptionThrown":
-                    self.console_errors.append(json.dumps(obj.get("params", {})))
-                if obj.get("id") == mid:
-                    if "error" in obj:
-                        raise RuntimeError(f"CDP {method} failed: {obj['error']}")
-                    return dict(obj.get("result") or {})
-
-    def eval_js(self, expr: str) -> Any:
-        res = self.call("Runtime.evaluate", {"expression": expr, "awaitPromise": True, "returnByValue": True})
-        if "exceptionDetails" in res:
-            raise RuntimeError(f"JS exception: {res['exceptionDetails']}")
-        return res.get("result", {}).get("value")
-
-    def screenshot(self, out_png: Path) -> Path:
-        out_png.parent.mkdir(parents=True, exist_ok=True)
-        res = self.call("Page.captureScreenshot", {"format": "png"})
-        out_png.write_bytes(base64.b64decode(res.get("data", "")))
-        return validate_png(out_png)
-
-
-def attach_automation(ctl_port: int, auto_port: int, token: str, pid: int, label: str, snap_dir: Path) -> None:
-    if ctl_port <= 0:
-        return
-    try:
-        http_json("POST", f"http://127.0.0.1:{ctl_port}/attach", {"automationPort": auto_port, "automationToken": token, "targetPid": pid, "label": label, "snapshotDir": str(snap_dir)}, timeout=2.0)
-    except Exception:
-        pass
-
-
-def detach_automation(ctl_port: int, auto_port: int, pid: int) -> None:
-    if ctl_port <= 0:
-        return
-    try:
-        http_json("POST", f"http://127.0.0.1:{ctl_port}/detach", {"automationPort": auto_port, "targetPid": pid}, timeout=2.0)
-    except Exception:
-        pass
-
-
-def emit_hub_event(hub_url: str, session_id: str, step_id: str, title: str, status: str, message: str) -> None:
-    if not hub_url:
-        return
-    try:
-        http_json("POST", f"{hub_url.rstrip('/')}/api/v1/event", {"type": "step", "sessionId": session_id, "project": "Redroom v0.2.0", "stepId": step_id, "stepTitle": title, "status": status, "message": message}, timeout=1.5)
-    except Exception:
-        pass

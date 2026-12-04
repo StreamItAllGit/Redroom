@@ -2,10 +2,13 @@
 - LocalASREngine automatic CUDA (missing cublas64_12.dll on init or lazy generator) -> CPU (int8) fallback
 - Redundant DISC x-B1.mkv Play-All compilation fast-hold when >= 2 DISC x-C1..Cn.mkv siblings exist
 - Pure-Python offline QR SVG generator & PWA icon suite generator (192, 512, maskable, 180 apple-touch-icon)
-- Sister-App Tiered Auth (localhost auto-trust, PBKDF2-SHA256 Admin PIN + 30-day HMAC cookie, API token, Tailscale header)
-- Full Starlette Web Dashboard REST API, Auto Watcher strictly OFF on startup, Manual Override, Promote, Remove & History
+- Sister-App Tiered Auth (localhost auto-trust, PBKDF2-SHA256 Admin PIN + 30-day HMAC cookie, API token, Tailscale
+header)
+- Full Starlette Web Dashboard REST API, Auto Watcher strictly OFF on startup, Manual Override, Promote, Remove &
+History
 - Complete retirement of CustomTkinter from redroom/
 """
+
 import ast
 import tempfile
 import unittest
@@ -71,7 +74,9 @@ class TestRedroomWebDashboardV100RC3(unittest.TestCase):
         self.assertEqual(offending, [], f"CustomTkinter import still present: {offending}")
 
     def test_asr_cuda_missing_cublas_falls_back_to_cpu_on_init_and_lazy_iteration(self):
-        """Verifies LocalASREngine automatically retries on CPU (int8) when cublas64_12.dll fails on init or transcription."""
+        """Verifies LocalASREngine automatically retries on CPU (int8) when cublas64_12.dll fails on init or
+        transcription.
+        """
         import wave
 
         fake_wav = self.config.scratch_dir / "sample.wav"
@@ -98,10 +103,12 @@ class TestRedroomWebDashboardV100RC3(unittest.TestCase):
 
         asr1 = LocalASREngine(self.config)
         import faster_whisper  # ensure module imported before patching sys.modules["ctranslate2"]
+
         _ = faster_whisper
         fake_ct2 = SimpleNamespace(get_cuda_device_count=lambda: 1, StorageView=object)
-        with patch.dict("sys.modules", {"ctranslate2": fake_ct2}), patch(
-            "faster_whisper.WhisperModel", FakeModelInitFailOnCuda
+        with (
+            patch.dict("sys.modules", {"ctranslate2": fake_ct2}),
+            patch("faster_whisper.WhisperModel", FakeModelInitFailOnCuda),
         ):
             segs1 = asr1.transcribe_audio(fake_wav)
 
@@ -121,6 +128,7 @@ class TestRedroomWebDashboardV100RC3(unittest.TestCase):
 
             def transcribe(self, _wav_in, **_kw):
                 if self.device == "cuda":
+
                     def _broken_gen():
                         raise RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
                         yield  # pragma: no cover
@@ -130,8 +138,9 @@ class TestRedroomWebDashboardV100RC3(unittest.TestCase):
                 return iter(segs), SimpleNamespace(duration=10.0)
 
         asr2 = LocalASREngine(self.config)
-        with patch.dict("sys.modules", {"ctranslate2": fake_ct2}), patch(
-            "faster_whisper.WhisperModel", FakeModelLazyFailOnCuda
+        with (
+            patch.dict("sys.modules", {"ctranslate2": fake_ct2}),
+            patch("faster_whisper.WhisperModel", FakeModelLazyFailOnCuda),
         ):
             segs2 = asr2.transcribe_audio(fake_wav)
 
@@ -142,7 +151,9 @@ class TestRedroomWebDashboardV100RC3(unittest.TestCase):
         self.assertIn("Recovered cleanly via CPU int8 fallback", segs2[0][2])
 
     def test_redundant_b1_playall_fast_hold_skips_ocr_and_split_when_c_siblings_exist(self):
-        """Verifies DISC 1-B1.mkv skips OCR & compilation splitting when all contiguous DISC 1-C1..C5.mkv siblings are present."""
+        """Verifies DISC 1-B1.mkv skips OCR & compilation splitting when all contiguous DISC 1-C1..C5.mkv siblings are
+        present.
+        """
         s07_dir = self.config.source_dir / "TV Shows" / "Tales from the Crypt" / "Season 07"
         s07_dir.mkdir(parents=True, exist_ok=True)
         b1 = s07_dir / "TALES FROM THE CRYPT SEASON 7 DISC 1-B1.mkv"
@@ -176,7 +187,13 @@ class TestRedroomWebDashboardV100RC3(unittest.TestCase):
         ]
 
         # Pre-seed a stale superseded folder pointing to b1 (e.g. from an earlier mis-stage) to verify Step 5 cleanup
-        stale_b1_dir = self.config.staging_dir / "TV Shows" / "Tales from the Cryptkeeper (1993)" / "Season 01" / "Cryptkeeper - S01E01 [work-0dbb85]"
+        stale_b1_dir = (
+            self.config.staging_dir
+            / "TV Shows"
+            / "Tales from the Cryptkeeper (1993)"
+            / "Season 01"
+            / "Cryptkeeper - S01E01 [work-0dbb85]"
+        )
         stale_b1_dir.mkdir(parents=True, exist_ok=True)
         (stale_b1_dir / ".staged_meta.json").write_text(
             __import__("json").dumps({"source_path": str(b1), "working_uid": "0dbb85"}),
@@ -188,41 +205,58 @@ class TestRedroomWebDashboardV100RC3(unittest.TestCase):
                 # Secondary franchise show with single 131m special/episode that previously tricked Step 3b (>0.35)!
                 return {
                     "season_number": s_num,
-                    "episodes": [{"id": 999, "season_number": 1, "episode_number": 1, "name": "While the Cat's Away", "runtime": 131}],
+                    "episodes": [
+                        {
+                            "id": 999,
+                            "season_number": 1,
+                            "episode_number": 1,
+                            "name": "While the Cat's Away",
+                            "runtime": 131,
+                        }
+                    ],
                 }
             return {"season_number": 7, "episodes": fake_eps}
 
-        with patch.object(pipeline.prober, "probe", return_value=b1_probe), patch.object(
-            pipeline.tmdb,
-            "search_tv_resilient",
-            return_value=[
-                {"id": 2391, "name": "Tales from the Crypt", "first_air_date": "1989-06-10"},
-                {"id": 4629, "name": "Tales from the Cryptkeeper", "first_air_date": "1993-09-18"},
-            ],
-        ), patch.object(
-            pipeline.tmdb,
-            "search_movie_resilient",
-            return_value=[],
-        ), patch.object(
-            pipeline.tmdb,
-            "get_tv_external_ids",
-            return_value={"tvdb_id": 70726},
-        ), patch.object(
-            pipeline.tmdb,
-            "get_tv_season",
-            side_effect=_fake_get_tv_season,
-        ), patch.object(
-            pipeline.sub_mgr,
-            "extract_track_to_srt",
-            side_effect=AssertionError("OCR must NOT run on redundant B1 Play-All!"),
-        ), patch.object(
-            pipeline.sub_mgr,
-            "extract_full_suite",
-            side_effect=AssertionError("Sidecar suite must NOT run on redundant B1 Play-All!"),
-        ), patch.object(
-            pipeline.splitter,
-            "split_compilation",
-            side_effect=AssertionError("Splitter must NOT run on redundant B1 Play-All!"),
+        with (
+            patch.object(pipeline.prober, "probe", return_value=b1_probe),
+            patch.object(
+                pipeline.tmdb,
+                "search_tv_resilient",
+                return_value=[
+                    {"id": 2391, "name": "Tales from the Crypt", "first_air_date": "1989-06-10"},
+                    {"id": 4629, "name": "Tales from the Cryptkeeper", "first_air_date": "1993-09-18"},
+                ],
+            ),
+            patch.object(
+                pipeline.tmdb,
+                "search_movie_resilient",
+                return_value=[],
+            ),
+            patch.object(
+                pipeline.tmdb,
+                "get_tv_external_ids",
+                return_value={"tvdb_id": 70726},
+            ),
+            patch.object(
+                pipeline.tmdb,
+                "get_tv_season",
+                side_effect=_fake_get_tv_season,
+            ),
+            patch.object(
+                pipeline.sub_mgr,
+                "extract_track_to_srt",
+                side_effect=AssertionError("OCR must NOT run on redundant B1 Play-All!"),
+            ),
+            patch.object(
+                pipeline.sub_mgr,
+                "extract_full_suite",
+                side_effect=AssertionError("Sidecar suite must NOT run on redundant B1 Play-All!"),
+            ),
+            patch.object(
+                pipeline.splitter,
+                "split_compilation",
+                side_effect=AssertionError("Splitter must NOT run on redundant B1 Play-All!"),
+            ),
         ):
             staged = pipeline.process_file(b1, auto_escalate=False)
 
@@ -232,7 +266,9 @@ class TestRedroomWebDashboardV100RC3(unittest.TestCase):
         self.assertIn("Redundant Play-All Compilation", staged.match_result.method)
         self.assertEqual(staged.subtitles_generated, [])
         self.assertTrue((staged.staged_dir / ".staged_meta.json").exists())
-        self.assertFalse(stale_b1_dir.exists(), "Superseded .staged_meta.json directory for same source_path must be cleaned up!")
+        self.assertFalse(
+            stale_b1_dir.exists(), "Superseded .staged_meta.json directory for same source_path must be cleaned up!"
+        )
         self.assertEqual(len(pipeline.load_staged_items()), 1)
 
     def test_qr_svg_generator_and_pwa_icon_dimensions(self):
@@ -468,14 +504,18 @@ class TestRedroomWebDashboardV100RC3(unittest.TestCase):
             ensure_windowless_stdio()
             self.assertIsNotNone(sys.stdout)
             self.assertIsNotNone(sys.stderr)
-            uv_cfg = uvicorn.Config(app=app, host="127.0.0.1", port=5180, log_level="warning", log_config=None, access_log=False)
+            uv_cfg = uvicorn.Config(
+                app=app, host="127.0.0.1", port=5180, log_level="warning", log_config=None, access_log=False
+            )
             uv_cfg.configure_logging()
         finally:
             sys.stdout = orig_out
             sys.stderr = orig_err
 
     def test_auto_watcher_and_scan_preserve_finished_staged_items_and_skip_rematching(self):
-        """Regression test (v1.0.0-rc.4): enabling Auto Watcher or clicking Scan & Stage MUST preserve finished staged items."""
+        """Regression test (v1.0.0-rc.4): enabling Auto Watcher or clicking Scan & Stage MUST preserve finished staged
+        items.
+        """
         import json
         import time
 
@@ -503,7 +543,9 @@ class TestRedroomWebDashboardV100RC3(unittest.TestCase):
                     title=title,
                     year=2009,
                     method="Fast-Path Name+Runtime" if verified else "Redundant Play-All Compilation",
-                    confidence_breakdown=ConfidenceBreakdown(final_score=conf, verdict="VERIFIED" if verified else "HOLD"),
+                    confidence_breakdown=ConfidenceBreakdown(
+                        final_score=conf, verdict="VERIFIED" if verified else "HOLD"
+                    ),
                 ),
                 subtitles_generated=["Master.srt"] if verified else [],
                 runtime_seconds=6000.0,
@@ -547,11 +589,15 @@ class TestRedroomWebDashboardV100RC3(unittest.TestCase):
                     deadline = time.monotonic() + 2.0
                     while time.monotonic() < deadline:
                         with orch.watcher.handler._lock:
-                            if ep_new in orch.watcher.handler._candidates or "Brand_New_Rip.mkv" in processed_by_watcher:
+                            if (
+                                ep_new in orch.watcher.handler._candidates
+                                or "Brand_New_Rip.mkv" in processed_by_watcher
+                            ):
                                 break
                         time.sleep(0.05)
 
-                    # CRITICAL ASSERTION 1: Already-staged items MUST still be state == "staged" (NOT overwritten to "queued"!)
+                    # CRITICAL ASSERTION 1: Already-staged items MUST still be state == "staged" (NOT overwritten to
+                    # "queued"!)
                     st_during = client.get("/api/v1/state").json()["queue"]
                     by_name = {it["source_name"]: it for it in st_during["items"]}
                     self.assertEqual(by_name["Coraline (2009).mkv"]["state"], "staged")
@@ -572,7 +618,8 @@ class TestRedroomWebDashboardV100RC3(unittest.TestCase):
                         time.sleep(0.15)
                     self.assertEqual(processed_by_watcher, ["Brand_New_Rip.mkv"])
 
-                    # CRITICAL ASSERTION 3: If an already-staged source file changes byte size (re-ripped), watcher allows re-queue!
+                    # CRITICAL ASSERTION 3: If an already-staged source file changes byte size (re-ripped), watcher
+                    # allows re-queue!
                     ep_review.write_bytes(b"re-ripped MUCH LARGER video payload 999999999999")
                     orch.watcher.handler._register_candidate(ep_review)
                     with orch.watcher.handler._lock:
@@ -584,7 +631,8 @@ class TestRedroomWebDashboardV100RC3(unittest.TestCase):
                 st_after_stop = client.get("/api/v1/state").json()["queue"]
                 self.assertEqual(st_after_stop["counts"]["staged"], 3)
 
-                # CRITICAL ASSERTION 4: Clicking "Scan & Stage Rips" when all 3 files are already staged skips re-matching!
+                # CRITICAL ASSERTION 4: Clicking "Scan & Stage Rips" when all 3 files are already staged skips
+                # re-matching!
                 with patch.object(
                     orch.pipeline,
                     "process_file",

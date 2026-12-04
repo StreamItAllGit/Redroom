@@ -1,10 +1,13 @@
-# @module pkg_docs.py
-# @purpose Sanitize release documentation, compile Dev/docs/USER_GUIDE*.md chapters, and supply Clean Release Root PII patterns.
-# @inputs Dev/docs/USER_GUIDE*.md, Root Quartet, and sanitized release doc templates (@depends-on re, pathlib)
-# @outputs Sanitized release documentation text and PII scan rules (@exports SENSITIVE_PATTERNS, FORBIDDEN_EXTENSIONS, sanitize_doc_text, compile_user_guide_markdown, compile_release_docs)
+# @module: scripts.pkg_docs
+# @purpose: Sanitize release docs, compile USER_GUIDE chapters, and supply PII scan patterns.
+# @depends-on: datetime, pathlib, re
+# @exports: SENSITIVE_PATTERNS, FORBIDDEN_EXTENSIONS, sanitize_doc_text, compile_user_guide_markdown
+"""Release documentation sanitization, user guide compilation, and changelog trimming."""
+
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 DEV_ROOT = Path(__file__).resolve().parent.parent
@@ -15,12 +18,18 @@ SENSITIVE_PATTERNS = [
     ("Local Workspace Path", re.compile(r"(?i)D:[\\/]+Projects[\\/]+")),
     ("Local Production Path", re.compile(r"(?i)D:[\\/]+Programs[\\/]+")),
     ("Tailscale Node Domain", re.compile(r"(?i)[A-Za-z0-9-]+\.tail[0-9a-f]+\.ts\.net")),
-    ("Notion Collection URI", re.compile(r"(?i)collection://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")),
+    (
+        "Notion Collection URI",
+        re.compile(r"(?i)collection://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
+    ),
     ("Google API Key", re.compile(r"AIza[0-9A-Za-z\-_]{35}")),
     ("OpenAI/API Secret Key", re.compile(r"sk-[A-Za-z0-9]{20,}")),
     ("GitHub Token", re.compile(r"gh[pousr]_[A-Za-z0-9]{30,}")),
     ("Private Key Block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
-    ("OAuth Client Secret", re.compile(r"""(?i)(client_secret|refresh_token)\s*[:=]\s*["'][A-Za-z0-9\-_/.]{12,}["']""")),
+    (
+        "OAuth Client Secret",
+        re.compile(r"""(?i)(client_secret|refresh_token)\s*[:=]\s*["'][A-Za-z0-9\-_/.]{12,}["']"""),
+    ),
 ]
 
 FORBIDDEN_EXTENSIONS = {".pdb", ".db", ".sqlite", ".sqlite3", ".log", ".key", ".pfx"}
@@ -102,53 +111,100 @@ def compile_user_guide_markdown(docs_dir: Path | None = None) -> str:
     return compiled
 
 
-def compile_release_docs(root_dir: Path, staging_dir: Path, out_dir: Path, version: str) -> None:
-    """Write sanitized README.md, FEATURES.md, RELEASE_NOTES.md, and CHANGELOG.md into out_dir."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for doc_name in ("README.md", "FEATURES.md", "CHANGELOG.md"):
-        src = root_dir / doc_name
-        if not src.exists():
-            src = staging_dir / "app" / doc_name
-        if src.exists():
-            text = sanitize_doc_text(src.read_text(encoding="utf-8"))
-            (out_dir / doc_name).write_text(text, encoding="utf-8")
-
-    changelog_text = ""
-    if (out_dir / "CHANGELOG.md").exists():
-        changelog_text = (out_dir / "CHANGELOG.md").read_text(encoding="utf-8")
-
-    notes_src = root_dir / "RELEASE_NOTES.md"
-    if notes_src.exists():
-        notes = sanitize_doc_text(notes_src.read_text(encoding="utf-8"))
-    else:
-        notes = _extract_release_notes_from_changelog(changelog_text, version)
-    (out_dir / "RELEASE_NOTES.md").write_text(notes, encoding="utf-8")
+def trim_changelog_minors(changelog_text: str, max_minors: int = 3) -> str:
+    """Retain Unreleased header plus current MINOR and up to 2 prior MINOR versions per Standard 28."""
+    out: list[str] = []
+    seen_minors: list[tuple[int, int]] = []
+    keep_block = True
+    for ln in changelog_text.splitlines():
+        m = re.match(r"^##\s+\[v?(\d+)\.(\d+)\.\d+[^\]]*\]", ln.strip())
+        if m:
+            minor_key = (int(m.group(1)), int(m.group(2)))
+            if minor_key not in seen_minors:
+                keep_block = len(seen_minors) < max_minors
+                if keep_block:
+                    seen_minors.append(minor_key)
+            else:
+                keep_block = True
+        if keep_block:
+            out.append(ln)
+    return "\n".join(out).rstrip() + "\n"
 
 
-def _extract_release_notes_from_changelog(changelog_text: str, version: str) -> str:
-    """Build clean RELEASE_NOTES.md for the active release version from CHANGELOG.md."""
-    base_version = re.sub(r"-(?:alpha|beta|rc|nightly|hf)\.\d+$", "", version, flags=re.IGNORECASE)
-    patterns = [
-        rf"(?ms)^##\s+\[{re.escape(version)}\][^\n]*\n(.*?)(?=^##\s+\[|\Z)",
-        rf"(?ms)^##\s+\[{re.escape(base_version)}\][^\n]*\n(.*?)(?=^##\s+\[|\Z)",
-        r"(?ms)^##\s+\[Unreleased\][^\n]*\n(.*?)(?=^##\s+\[|\Z)",
-    ]
-    extracted = ""
-    for pat in patterns:
-        m = re.search(pat, changelog_text)
-        if m and m.group(1).strip():
-            extracted = m.group(1).strip()
+def _extract_release_highlights(changelog_text: str, version: str) -> str:
+    capturing, extracted = False, []
+    base_ver = re.sub(r"-(?:alpha|beta|rc|nightly|hf)\.\d+$", "", version, flags=re.IGNORECASE)
+    for ln in changelog_text.splitlines():
+        if (
+            ln.startswith(f"## [{version}]")
+            or ln.startswith(f"## [v{version}]")
+            or ln.startswith(f"## [{base_ver}]")
+            or ln.startswith(f"## [v{base_ver}]")
+        ):
+            capturing = True
+            continue
+        if capturing and ln.startswith("## ["):
             break
-    if not extracted:
-        extracted = (
-            f"### Highlights\n"
-            f"- Packaged Redroom `v{version}` with standalone embedded Python 3.13 (`DualSetup8` Offline/Online + Portable).\n"
-            f"- Unified installer host via `Foundation.Installer.StandardInstallerHost` and StreamItAll Mother suite integration.\n"
+        if capturing:
+            extracted.append(ln)
+    return "\n".join(extracted).strip()
+
+
+def compile_release_docs(
+    version: str,
+    target_dir: Path,
+    *,
+    online_exe_name: str = "",
+    offline_exe_name: str = "",
+    portable_zip_name: str = "",
+) -> list[Path]:
+    """Generate sanitized README.md, FEATURES.md, RELEASE_NOTES.md, and CHANGELOG.md in target_dir."""
+    target_dir.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    (target_dir / "README.md").write_text(compile_user_guide_markdown(), encoding="utf-8", newline="\n")
+    written.append(target_dir / "README.md")
+
+    features_src = DEV_ROOT / "docs" / "FEATURES.md"
+    if not features_src.exists():
+        features_src = PROJECT_CONTAINER / "FEATURES.md"
+    if features_src.exists():
+        cleaned_feat = sanitize_doc_text(features_src.read_text(encoding="utf-8"))
+        live_lines = [
+            ln
+            for ln in cleaned_feat.splitlines()
+            if not ln.lstrip().startswith("- [ ]")
+            and not re.search(r"\|\s*`?(?:Planned|Roadmapped|In-Dev)`?\s*\|", ln, re.IGNORECASE)
+        ]
+        (target_dir / "FEATURES.md").write_text("\n".join(live_lines).rstrip() + "\n", encoding="utf-8", newline="\n")
+        written.append(target_dir / "FEATURES.md")
+
+    changelog_src = PROJECT_CONTAINER / "CHANGELOG.md"
+    cleaned_changelog = ""
+    if changelog_src.exists():
+        cleaned_changelog = trim_changelog_minors(
+            sanitize_doc_text(changelog_src.read_text(encoding="utf-8")),
+            max_minors=3,
         )
-    header = (
-        f"# Redroom v{version} Release Notes\n\n"
-        f"> **Package Layout:** `Redroom-Setup-v{version}-win-x64.exe` (Online), "
-        f"`Redroom-Offline-Setup-v{version}-win-x64.exe` (Offline), "
-        f"and `Redroom-v{version}-win-x64-Portable.zip` (Zero-Host-Python Portable).\n\n"
+        (target_dir / "CHANGELOG.md").write_text(cleaned_changelog, encoding="utf-8", newline="\n")
+        written.append(target_dir / "CHANGELOG.md")
+
+    highlights = _extract_release_highlights(cleaned_changelog, version) if cleaned_changelog else ""
+    if not highlights:
+        highlights = (
+            f"### Highlights\n\n"
+            f"- **Redroom v{version}:** Embedded Python 3.13 + cp313 wheelhouse runtime, "
+            f"Foundation StandardInstallerHost wizard, StreamItAll Mother suite integration, "
+            f"dual Online/Offline Windows setup EXEs, and portable archive."
+        )
+    notes = (
+        f"# Redroom v{version} — Release Notes\n\n"
+        f"- **Release Version:** `v{version}`\n"
+        f"- **Online Setup (Default):** `{online_exe_name or f'Redroom-Setup-v{version}-win-x64.exe'}`\n"
+        f"- **Offline Setup (Zero Network):** `{offline_exe_name or f'Redroom-Offline-Setup-v{version}-win-x64.exe'}`\n"
+        f"- **Portable Archive:** `{portable_zip_name or f'Redroom-v{version}-win-x64-Portable.zip'}`\n"
+        f"- **Built At (UTC):** `{datetime.now(UTC).strftime('%Y-%m-%d %H:%M:%S UTC')}`\n\n"
+        f"{highlights}\n"
     )
-    return sanitize_doc_text(header + extracted + "\n")
+    (target_dir / "RELEASE_NOTES.md").write_text(sanitize_doc_text(notes), encoding="utf-8", newline="\n")
+    written.append(target_dir / "RELEASE_NOTES.md")
+    return written

@@ -1,9 +1,13 @@
 """Unit & Regression Tests for Redroom v0.1.22:
-1. Dynamic Schedule Titles & Descriptions (Pure Cadence Prefix: Daily / Weekly / Periodic, zero hardcoded 'Nightly' or 'overnight')
-2. Smart Heavy-Load Auto-Deferral Engine (CPU %, Win32 Fullscreen/D3D Game guard, RAM pressure, active pipeline hold & resumption)
-3. 5-Tier Spawned Task Priority Controls (Per-Schedule dropdown + Scoped thread-local subprocess priority override + Dashboard/Settings selectors)
+1. Dynamic Schedule Titles & Descriptions (Pure Cadence Prefix: Daily / Weekly / Periodic, zero hardcoded 'Nightly'
+or 'overnight')
+2. Smart Heavy-Load Auto-Deferral Engine (CPU %, Win32 Fullscreen/D3D Game guard, RAM pressure, active pipeline hold
+& resumption)
+3. 5-Tier Spawned Task Priority Controls (Per-Schedule dropdown + Scoped thread-local subprocess priority override +
+Dashboard/Settings selectors)
 4. Version Lockstep (v0.1.22 / FileVersion 0.1.22.0)
 """
+
 import json
 import tempfile
 import unittest
@@ -45,7 +49,9 @@ class TestRc19Hf2SchedulesAutoDeferAndPriority(unittest.TestCase):
         self.tmp_dir.cleanup()
 
     def test_1_dynamic_schedule_titles_and_descriptions_pure_cadence_prefix(self) -> None:
-        """Switching cadence/time dynamically updates job title prefix (Daily/Weekly/Periodic) and description with zero 'Nightly'/'overnight'."""
+        """Switching cadence/time dynamically updates job title prefix (Daily/Weekly/Periodic) and description with
+        zero 'Nightly'/'overnight'.
+        """
         status = self.pm.get_scheduler_status()
         by_id = {j["id"]: j for j in status["jobs"]}
 
@@ -64,23 +70,27 @@ class TestRc19Hf2SchedulesAutoDeferAndPriority(unittest.TestCase):
         self.assertEqual(scan_0900["schedule"], "Daily at 09:00")
 
         # Switch daily_integrity_audit to weekly on Wed at 14:30 -> "Weekly Library CRC32 Ledger Verification"
-        res_weekly = self.pm.update_schedule({
-            "id": "daily_integrity_audit",
-            "cadence_type": "weekly",
-            "day_of_week": "wed",
-            "run_time": "14:30",
-        })
+        res_weekly = self.pm.update_schedule(
+            {
+                "id": "daily_integrity_audit",
+                "cadence_type": "weekly",
+                "day_of_week": "wed",
+                "run_time": "14:30",
+            }
+        )
         audit_weekly = {j["id"]: j for j in res_weekly["jobs"]}["daily_integrity_audit"]
         self.assertEqual(audit_weekly["name"], "Weekly Library CRC32 Ledger Verification")
         self.assertIn("every Wed at 14:30", audit_weekly["description"])
         self.assertEqual(audit_weekly["schedule"], "Every Wed at 14:30")
 
         # Switch weekly_scratch_clean to interval (every 12 hours) -> "Periodic Scratch & Orphan Cleanup"
-        res_periodic = self.pm.update_schedule({
-            "id": "weekly_scratch_clean",
-            "cadence_type": "interval",
-            "interval_hours": 12,
-        })
+        res_periodic = self.pm.update_schedule(
+            {
+                "id": "weekly_scratch_clean",
+                "cadence_type": "interval",
+                "interval_hours": 12,
+            }
+        )
         clean_periodic = {j["id"]: j for j in res_periodic["jobs"]}["weekly_scratch_clean"]
         self.assertEqual(clean_periodic["name"], "Periodic Scratch & Orphan Cleanup")
         self.assertIn("every 12 hours", clean_periodic["description"])
@@ -88,17 +98,21 @@ class TestRc19Hf2SchedulesAutoDeferAndPriority(unittest.TestCase):
 
     def test_2_smart_heavy_load_auto_deferral_holds_and_resumes_due_jobs(self) -> None:
         """Due scheduled jobs automatically defer when CPU/Fullscreen/Pipeline load is high and resume once idle."""
-        self.pm.update_schedule({
-            "id": "weekly_scratch_clean",
-            "enabled": True,
-            "auto_defer_enabled": True,
-            "auto_defer_cpu_threshold": 60,
-            "auto_defer_fullscreen": True,
-        })
+        self.pm.update_schedule(
+            {
+                "id": "weekly_scratch_clean",
+                "enabled": True,
+                "auto_defer_enabled": True,
+                "auto_defer_cpu_threshold": 60,
+                "auto_defer_fullscreen": True,
+            }
+        )
 
         # Simulate high CPU load (82%) -> due job should be held in pending_deferred
-        with patch("redroom.web.parity.psutil.cpu_percent", return_value=82.0), \
-             patch.object(ParityServiceManager, "_query_win32_fullscreen_state", return_value=(False, "Normal")):
+        with (
+            patch("redroom.web.parity.psutil.cpu_percent", return_value=82.0),
+            patch.object(ParityServiceManager, "_query_win32_fullscreen_state", return_value=(False, "Normal")),
+        ):
             self.pm._load_cache = (0.0, (), {})
             due_while_busy = self.pm.evaluate_and_pop_due_jobs(
                 pipeline_busy=False,
@@ -113,8 +127,14 @@ class TestRc19Hf2SchedulesAutoDeferAndPriority(unittest.TestCase):
             self.assertIn("Auto-Deferred", job_busy.get("last_result", ""))
 
         # Simulate Fullscreen D3D Game active even after CPU drops to 15% -> still held
-        with patch("redroom.web.parity.psutil.cpu_percent", return_value=15.0), \
-             patch.object(ParityServiceManager, "_query_win32_fullscreen_state", return_value=(True, "Fullscreen D3D Game/Application active")):
+        with (
+            patch("redroom.web.parity.psutil.cpu_percent", return_value=15.0),
+            patch.object(
+                ParityServiceManager,
+                "_query_win32_fullscreen_state",
+                return_value=(True, "Fullscreen D3D Game/Application active"),
+            ),
+        ):
             self.pm._load_cache = (0.0, (), {})
             due_while_game = self.pm.evaluate_and_pop_due_jobs(pipeline_busy=False)
             self.assertEqual(due_while_game, [])
@@ -123,8 +143,10 @@ class TestRc19Hf2SchedulesAutoDeferAndPriority(unittest.TestCase):
             self.assertIn("Fullscreen D3D Game", st_game["auto_defer_reason"])
 
         # Simulate system returning to idle (CPU 12%, Normal window state) -> held job pops and executes!
-        with patch("redroom.web.parity.psutil.cpu_percent", return_value=12.0), \
-             patch.object(ParityServiceManager, "_query_win32_fullscreen_state", return_value=(False, "Normal")):
+        with (
+            patch("redroom.web.parity.psutil.cpu_percent", return_value=12.0),
+            patch.object(ParityServiceManager, "_query_win32_fullscreen_state", return_value=(False, "Normal")),
+        ):
             self.pm._load_cache = (0.0, (), {})
             due_resumed = self.pm.evaluate_and_pop_due_jobs(pipeline_busy=False)
             self.assertEqual(len(due_resumed), 1)
@@ -136,7 +158,9 @@ class TestRc19Hf2SchedulesAutoDeferAndPriority(unittest.TestCase):
             self.assertFalse(job_idle.get("pending_deferred"))
 
     def test_3_five_tier_process_priority_and_per_schedule_scoped_override(self) -> None:
-        """All 5 Win32 priority tiers map accurately and per-schedule scoped priority overrides work without mutating global priority."""
+        """All 5 Win32 priority tiers map accurately and per-schedule scoped priority overrides work without mutating
+        global priority.
+        """
         self.assertEqual(self.cfg.set_process_priority("low", persist=False), IDLE_PRIORITY_CLASS)
         self.assertEqual(self.cfg.process_priority_name, "low")
 

@@ -1,4 +1,7 @@
-"""Unit tests for v1.6.1: MKVExtract v103 Syntax Fix, Google Lens Composite Sheet OCR, Tesseract Fallback & Live Telemetry."""
+"""Unit tests for v1.6.1: MKVExtract v103 Syntax Fix, Google Lens Composite Sheet OCR, Tesseract Fallback & Live
+Telemetry.
+"""
+
 import sys
 import tempfile
 import unittest
@@ -35,11 +38,7 @@ class TestLiveProgressAndSubtitles(unittest.TestCase):
         ticks = []
         cmd = [sys.executable, "-c", "import time; time.sleep(0.35)"]
         res = self.config.run_cmd(
-            cmd,
-            heartbeat_callback=lambda el: ticks.append(el),
-            heartbeat_interval=0.1,
-            capture_output=True,
-            text=True
+            cmd, heartbeat_callback=lambda el: ticks.append(el), heartbeat_interval=0.1, capture_output=True, text=True
         )
         self.assertEqual(res.returncode, 0)
         self.assertGreaterEqual(len(ticks), 2, f"Expected >=2 heartbeat ticks, got {ticks}")
@@ -59,44 +58,48 @@ class TestLiveProgressAndSubtitles(unittest.TestCase):
         ]
 
         for idx, (codec_name, codec_id) in enumerate(codecs_to_test):
-            trk = TrackInfo(
-                id=idx + 2,
-                type="subtitles",
-                codec=codec_name,
-                language="eng",
-                track_name="English"
-            )
+            trk = TrackInfo(id=idx + 2, type="subtitles", codec=codec_name, language="eng", track_name="English")
             out_srt = self.root / f"out_{idx}.srt"
             captured_cmds = []
 
-            def _fake_run_cmd(cmd, **kwargs):
-                captured_cmds.append(list(cmd))
+            def _fake_run_cmd(cmd, _captured=captured_cmds, _cid=codec_id, **kwargs):
+                _captured.append(list(cmd))
                 # Create expected extracted output so the method proceeds cleanly
                 if str(cmd[0]).endswith("mkvextract.exe") or "mkvextract" in str(cmd[0]):
                     target_arg = cmd[3]
                     extracted_path = Path(target_arg.split(":", 1)[1])
                     extracted_path.parent.mkdir(parents=True, exist_ok=True)
                     extracted_path.write_text("1\n00:00:01,000 --> 00:00:03,000\nHello world\n\n", encoding="utf-8")
-                    if codec_id == "S_VOBSUB":
+                    if _cid == "S_VOBSUB":
                         extracted_path.with_suffix(".idx").write_text("# VobSub index", encoding="utf-8")
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-            with patch.object(self.config, "run_cmd", side_effect=_fake_run_cmd), \
-                 patch.object(mgr, "_ocr_bitmap", side_effect=lambda b_path, s_path, **kw: s_path.write_text("1\n00:00:01,000 --> 00:00:03,000\nHello\n\n", encoding="utf-8") or True), \
-                 patch.object(mgr, "_convert_styled_text_to_srt", side_effect=lambda r_path, s_path, **kw: s_path.write_text("1\n00:00:01,000 --> 00:00:03,000\nHello\n\n", encoding="utf-8") or True):
+            with (
+                patch.object(self.config, "run_cmd", side_effect=_fake_run_cmd),
+                patch.object(
+                    mgr,
+                    "_ocr_bitmap",
+                    side_effect=lambda b_path, s_path, **kw: (
+                        s_path.write_text("1\n00:00:01,000 --> 00:00:03,000\nHello\n\n", encoding="utf-8") or True
+                    ),
+                ),
+                patch.object(
+                    mgr,
+                    "_convert_styled_text_to_srt",
+                    side_effect=lambda r_path, s_path, **kw: (
+                        s_path.write_text("1\n00:00:01,000 --> 00:00:03,000\nHello\n\n", encoding="utf-8") or True
+                    ),
+                ),
+            ):
                 ok = mgr.extract_track_to_srt(fake_mkv, trk, out_srt)
                 self.assertTrue(ok, f"Failed for codec {codec_name}")
                 self.assertTrue(captured_cmds, f"No command executed for {codec_name}")
                 mkvextract_cmd = captured_cmds[0]
                 self.assertEqual(
-                    mkvextract_cmd[1],
-                    str(fake_mkv),
-                    f"mkvextract arg[1] must be <mkv_path>, got {mkvextract_cmd}"
+                    mkvextract_cmd[1], str(fake_mkv), f"mkvextract arg[1] must be <mkv_path>, got {mkvextract_cmd}"
                 )
                 self.assertEqual(
-                    mkvextract_cmd[2],
-                    "tracks",
-                    f"mkvextract arg[2] must be 'tracks', got {mkvextract_cmd}"
+                    mkvextract_cmd[2], "tracks", f"mkvextract arg[2] must be 'tracks', got {mkvextract_cmd}"
                 )
 
     def test_google_lens_coord_mapping_and_punctuation_cleanup(self):
@@ -130,7 +133,9 @@ class TestLiveProgressAndSubtitles(unittest.TestCase):
         self.assertEqual(mapped[1][2], "Wait for me.")
 
     def test_ocr_bitmap_falls_back_to_tesseract_when_lens_fails(self):
-        """Verifies _ocr_bitmap falls back to Subtitle Edit Tesseract ('srt', '/ocrengine:tesseract', '/overwrite') when Lens returns False."""
+        """Verifies _ocr_bitmap falls back to Subtitle Edit Tesseract ('srt', '/ocrengine:tesseract', '/overwrite')
+        when Lens returns False.
+        """
         mgr = SubtitleManager(self.config)
         fake_sup = self.root / "test_track.sup"
         fake_sup.write_bytes(b"fake sup")
@@ -144,9 +149,11 @@ class TestLiveProgressAndSubtitles(unittest.TestCase):
             gen_srt.write_text("1\n00:00:01,000 --> 00:00:04,000\nFallback Tesseract Line\n\n", encoding="utf-8")
             return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-        with patch.object(mgr, "_ocr_with_google_lens", return_value=False), \
-             patch("redroom.core.subtitles.Path.exists", return_value=True), \
-             patch.object(self.config, "run_cmd", side_effect=_fake_run_cmd):
+        with (
+            patch.object(mgr, "_ocr_with_google_lens", return_value=False),
+            patch("redroom.core.subtitles.Path.exists", return_value=True),
+            patch.object(self.config, "run_cmd", side_effect=_fake_run_cmd),
+        ):
             ok = mgr._ocr_bitmap(fake_sup, out_srt)
             self.assertTrue(ok)
             self.assertTrue(out_srt.exists())
@@ -175,10 +182,7 @@ class TestLiveProgressAndSubtitles(unittest.TestCase):
         asr._model = fake_model
         events = []
         with patch.object(asr, "_init_model"):
-            text = asr.transcribe_audio(
-                fake_wav,
-                progress_callback=lambda msg, pct: events.append((msg, pct))
-            )
+            text = asr.transcribe_audio(fake_wav, progress_callback=lambda msg, pct: events.append((msg, pct)))
 
         self.assertTrue(any("Opening line one." in seg[2] for seg in text))
         self.assertGreaterEqual(len(events), 3)
@@ -191,14 +195,30 @@ class TestLiveProgressAndSubtitles(unittest.TestCase):
         fake_mkv.write_bytes(b"fake mkv")
         probe = MediaProbeResult(path=fake_mkv, filename="comp.mkv", size_bytes=100, duration_seconds=2700.0)
         segment_targets = [
-            {"rel_dir": "TV Shows\\Show (2000)\\Season 01\\Show - S01E01", "stem": "Show - S01E01", "start_ms": 0, "end_ms": 1350000, "ep_num": 1, "ep_name": "Ep1", "s_num": 1},
-            {"rel_dir": "TV Shows\\Show (2000)\\Season 01\\Show - S01E02", "stem": "Show - S01E02", "start_ms": 1350000, "end_ms": 2700000, "ep_num": 2, "ep_name": "Ep2", "s_num": 1},
+            {
+                "rel_dir": "TV Shows\\Show (2000)\\Season 01\\Show - S01E01",
+                "stem": "Show - S01E01",
+                "start_ms": 0,
+                "end_ms": 1350000,
+                "ep_num": 1,
+                "ep_name": "Ep1",
+                "s_num": 1,
+            },
+            {
+                "rel_dir": "TV Shows\\Show (2000)\\Season 01\\Show - S01E02",
+                "stem": "Show - S01E02",
+                "start_ms": 1350000,
+                "end_ms": 2700000,
+                "ep_num": 2,
+                "ep_name": "Ep2",
+                "s_num": 1,
+            },
         ]
 
         def _fake_split_by_ts(mkv_path, time_ranges, output_dir, output_prefix, progress_callback=None):
             out = []
             for idx in range(len(time_ranges)):
-                p = output_dir / f"{output_prefix}_part-{idx+1:03d}.mkv"
+                p = output_dir / f"{output_prefix}_part-{idx + 1:03d}.mkv"
                 p.write_bytes(b"split part")
                 out.append(p)
             if progress_callback:
@@ -217,7 +237,7 @@ class TestLiveProgressAndSubtitles(unittest.TestCase):
                 segment_time_ranges=[(0, 1350000), (1350000, 2700000)],
                 progress_callback=lambda msg, pct: pcts.append(pct),
                 base_pct=88.0,
-                max_pct=96.0
+                max_pct=96.0,
             )
         self.assertEqual(len(res), 2)
         self.assertTrue(pcts, "Expected progress percentages from split_compilation")

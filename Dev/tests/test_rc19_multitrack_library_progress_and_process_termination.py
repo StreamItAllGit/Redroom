@@ -54,9 +54,7 @@ class TestRC19MultiTrackLibraryAndProcessTermination(unittest.TestCase):
         )
 
     def test_phase1_installer_window_close_and_browser_process_termination(self) -> None:
-        installer_cs = "\n".join(
-            p.read_text(encoding="utf-8") for p in sorted((DEV_ROOT / "installer").glob("*.cs"))
-        )
+        installer_cs = "\n".join(p.read_text(encoding="utf-8") for p in sorted((DEV_ROOT / "installer").glob("*.cs")))
         # Win32 EnumWindows + PostMessage WM_CLOSE
         self.assertIn("CloseRunningRedroomWindows", installer_cs)
         self.assertIn("EnumWindows", installer_cs)
@@ -110,7 +108,9 @@ class TestRC19MultiTrackLibraryAndProcessTermination(unittest.TestCase):
             self.assertEqual(orch.progress_text, "Scanning track 1...")
 
             # 2. Concurrently emit promotion track progress (e.g. 3% copying large file)
-            orch._set_track_progress("promotion", "Copying 3%...", 3.2, batch_label="Promoting Episode", speed_str="8.5 MB/s", active=True)
+            orch._set_track_progress(
+                "promotion", "Copying 3%...", 3.2, batch_label="Promoting Episode", speed_str="8.5 MB/s", active=True
+            )
             self.assertEqual(orch._progress_tracks["promotion"].pct, 3.2)
             self.assertEqual(orch._progress_tracks["promotion"].speed_str, "8.5 MB/s")
 

@@ -3,6 +3,7 @@
 # @depends-on: unittest, pathlib, subprocess, tempfile, redroom
 # @exports: TestAuditAndGuardrailCompliance
 """Audit & Global Engineering Guardrails Compliance Test Suite for Redroom."""
+
 import json
 import os
 import re
@@ -44,7 +45,18 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
         hex_secret_re = re.compile(r'_api_key\s*(?::\s*str)?\s*=\s*["\'][0-9a-fA-F]{16,}["\']')
         user_profile_re = re.compile(r"(?i)[A-Za-z]:[\\/]+Users[\\/]+(?!Public|Default|demo|<)[A-Za-z0-9._-]+")
         cur_user = os.environ.get("USERNAME", "").strip().lower()
-        generic_users = {"user", "demo", "admin", "runner", "runneradmin", "system", "default", "public", "operator", "guest"}
+        generic_users = {
+            "user",
+            "demo",
+            "admin",
+            "runner",
+            "runneradmin",
+            "system",
+            "default",
+            "public",
+            "operator",
+            "guest",
+        }
 
         py_files = list((REPO_ROOT / "redroom").rglob("*.py"))
         self.assertGreater(len(py_files), 20)
@@ -240,12 +252,17 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
         self.assertEqual(_extract_unc_host(""), "")
 
     def test_reproducible_installer_pipeline_and_version_current_single_exe(self):
-        """Verifies Dev installer pipeline, Tier A 4-folder layout (zero legacy Installers/), and optional Releases/ bundle."""
+        """Verifies Dev installer pipeline, Tier A 4-folder layout (zero legacy Installers/), and optional Releases/
+        bundle.
+        """
         if (REPO_ROOT / "installer" / "Redroom.Installer.csproj").exists():
             dev_root = REPO_ROOT
             releases_dir = REPO_ROOT.parent / "Releases"
             legacy_installers_dir = REPO_ROOT.parent / "Installers"
-            self.assertFalse(legacy_installers_dir.exists(), f"Legacy Installers/ folder must remain retired: {legacy_installers_dir}")
+            self.assertFalse(
+                legacy_installers_dir.exists(),
+                f"Legacy Installers/ folder must remain retired: {legacy_installers_dir}",
+            )
             self.assertTrue((dev_root / "installer" / "Program.cs").exists())
             self.assertTrue((dev_root / "installer" / "RedroomInstallerRunner.cs").exists())
             self.assertTrue((dev_root / "installer" / "installer.manifest.json").exists())
@@ -264,7 +281,7 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
                 self.assertEqual(verify_res.returncode, 0, verify_res.stderr or verify_res.stdout)
 
     def test_pipeline_antigravity_log_callback_forwarding(self):
-        """Verifies MediaPipeline wires log_callback=self.log into AntigravityBridge so AI telemetry reaches logs & UI."""
+        """Verifies MediaPipeline wires log_callback into AntigravityBridge so AI telemetry reaches logs."""
         from redroom.core.pipeline import MediaPipeline
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -289,7 +306,9 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
                 cfg.close_logger()
 
     def test_full_season_candidates_retained_for_micro_brief(self):
-        """Verifies 15-episode TV seasons retain all 15 ranked candidates across ProgressiveMatcher and build_micro_prompt."""
+        """Verifies 15-episode TV seasons retain all 15 ranked candidates across ProgressiveMatcher and
+        build_micro_prompt.
+        """
         from redroom.core.antigravity_bridge import AntigravityBridge
         from redroom.core.matcher import ProgressiveMatcher
         from redroom.core.prober import MediaProbeResult
@@ -339,7 +358,9 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
                 cfg.close_logger()
 
     def test_resolve_staging_paths_retains_medium_episode_titles_and_trims_gracefully(self):
-        """Verifies _resolve_staging_paths preserves 17-31 char episode titles under default 240 limit and trims gracefully when constrained."""
+        """Verifies _resolve_staging_paths preserves 17-31 char episode titles under default 240 limit and trims
+        gracefully when constrained.
+        """
         from redroom.core.matcher import MatchResult
         from redroom.core.pipeline import MediaPipeline
 
@@ -370,13 +391,15 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
                     edition_tag="DVD",
                 )
                 short_staging = root / "staging"
-                # Normalize budget relative to short_staging length (equivalent to a 22-char staging root under default 240 limit)
+                # Normalize budget relative to short_staging length (equivalent to a 22-char staging root under
+                # default 240 limit)
                 cfg.max_path_limit = len(str(short_staging)) + (240 - 22)
                 _folder, stem, _tdir, tmkv = pipeline._resolve_staging_paths(mr, short_staging, " [work-877c56]")
                 self.assertIn("A Slight Case of Murder", stem)
                 self.assertLessEqual(len(str(tmkv)), cfg.max_path_limit)
 
-                # When episode_title is ultra-long (85 chars), graceful trimming keeps a meaningful prefix while staying <= max_path_limit
+                # When episode_title is ultra-long (85 chars), graceful trimming keeps a meaningful prefix while
+                # staying <= max_path_limit
                 mr_long = MatchResult(
                     matched=True,
                     confidence=1.0,
@@ -386,7 +409,9 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
                     year=1989,
                     season_num=7,
                     episode_num=12,
-                    episode_title="Ear Today Gone Tomorrow With An Extraordinarily Long Extended Collector Subtitle Suffix",
+                    episode_title=(
+                        "Ear Today Gone Tomorrow With An Extraordinarily Long Extended Collector Subtitle Suffix"
+                    ),
                     source_type="DVD",
                     edition_tag="DVD",
                 )
@@ -395,6 +420,99 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
                 self.assertLessEqual(len(str(tmkv2)), cfg.max_path_limit)
             finally:
                 cfg.close_logger()
+
+    def test_refactored_modules_enforce_sloc_headers_comment_hygiene_and_ruff(self):
+        """Enforces <=400 code SLOC, @module headers, zero PY-003/banner/narrating comments, <=110-line functions,
+        and Ruff format/lint on modularized slices and scripts.
+        """
+        import ast
+        import io
+        import shutil
+        import tokenize
+
+        header_tags = ("@module:", "@purpose:", "@depends-on:", "@exports:")
+        narrating_re = re.compile(
+            r"^\s*#\s*(?:Pass\s+\d+\b|Step\s+\d+\b|Phase\s+\d+\b|\d+\.\s+[A-Z]|Section\s*:|Helpers?\b)",
+            re.I,
+        )
+        directive_re = re.compile(
+            r"^\s*#\s*(?:@module:|@purpose:|@depends-on:|@exports:|@loc-allow\b|noqa\b|type:\s*ignore\b|"
+            r"pragma:\s*|fmt:\s*|!/)",
+            re.I,
+        )
+        banner_re = re.compile(r"^\s*#\s*(?:={12,}|-{12,}|\*{12,}|\[AI-CONTEXT:)")
+
+        modular_files = [
+            REPO_ROOT / "redroom/core/antigravity_bridge.py",
+            REPO_ROOT / "redroom/core/forensic_sandbox.py",
+            REPO_ROOT / "redroom/core/integrity.py",
+            REPO_ROOT / "redroom/core/matcher.py",
+            REPO_ROOT / "redroom/core/pipeline.py",
+            REPO_ROOT / "redroom/core/subtitles.py",
+            *sorted((REPO_ROOT / "redroom/core").glob("config*.py")),
+            *sorted((REPO_ROOT / "redroom/features").rglob("*.py")),
+            *sorted((REPO_ROOT / "redroom/ui").glob("cli*.py")),
+            *sorted((REPO_ROOT / "scripts").glob("*.py")),
+        ]
+        self.assertGreaterEqual(len(modular_files), 60)
+
+        for py_path in modular_files:
+            text = py_path.read_text(encoding="utf-8")
+            lines = text.splitlines()
+            rel = py_path.relative_to(REPO_ROOT)
+
+            code_sloc = sum(1 for ln in lines if ln.strip() and not ln.lstrip().startswith("#"))
+            self.assertLessEqual(code_sloc, 400, f"{rel} exceeded 400 code SLOC ({code_sloc})")
+
+            if code_sloc > 15:
+                hash_head = "\n".join(ln for ln in lines[:15] if ln.lstrip().startswith("#"))
+                for tag in header_tags:
+                    self.assertIn(tag, hash_head, f"{rel} missing {tag} in # header")
+
+            for idx, ln in enumerate(lines, 1):
+                self.assertIsNone(banner_re.match(ln), f"{rel}:{idx} has decorative banner wall")
+
+            comments: list[str] = []
+            for tok in tokenize.generate_tokens(io.StringIO(text + "\n").readline):
+                if tok.type == tokenize.COMMENT:
+                    txt = tok.string.strip()
+                    if not directive_re.match(txt):
+                        comments.append(txt)
+            narrating = [c for c in comments if narrating_re.match(c)]
+            self.assertLess(len(narrating), 3, f"{rel} has {len(narrating)} narrating comments")
+            if code_sloc >= 40:
+                self.assertLess(len(comments), 12, f"{rel} has too many non-directive comments ({len(comments)})")
+
+            tree = ast.parse(text, filename=str(py_path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ExceptHandler):
+                    is_bare_pass = (
+                        isinstance(node.body, list) and len(node.body) == 1 and isinstance(node.body[0], ast.Pass)
+                    )
+                    self.assertFalse(is_bare_pass, f"{rel}:{node.lineno} has silent except: pass (PY-003)")
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and getattr(node, "end_lineno", None):
+                    is_closure_factory = (
+                        len(node.body) <= 3
+                        and any(isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)) for st in node.body)
+                        and isinstance(node.body[-1], ast.Return)
+                    )
+                    if not is_closure_factory:
+                        fn_sloc = sum(
+                            1
+                            for ln in lines[node.lineno - 1 : node.end_lineno]
+                            if ln.strip() and not ln.lstrip().startswith("#")
+                        )
+                        self.assertLessEqual(
+                            fn_sloc, 110, f"{rel}:{node.lineno} function {node.name} has {fn_sloc} code lines (> 110)"
+                        )
+
+        ruff_bin = Path(REPO_ROOT / ".venv" / "Scripts" / "ruff.exe")
+        ruff_cmd = str(ruff_bin) if ruff_bin.is_file() else (shutil.which("ruff") or "")
+        if ruff_cmd:
+            fmt = subprocess.run([ruff_cmd, "format", "--check", "redroom", "scripts", "tests"], cwd=REPO_ROOT)
+            self.assertEqual(fmt.returncode, 0, "ruff format --check failed on Dev/redroom scripts tests")
+            chk = subprocess.run([ruff_cmd, "check", "redroom", "scripts", "tests"], cwd=REPO_ROOT)
+            self.assertEqual(chk.returncode, 0, "ruff check failed on Dev/redroom scripts tests")
 
 
 if __name__ == "__main__":

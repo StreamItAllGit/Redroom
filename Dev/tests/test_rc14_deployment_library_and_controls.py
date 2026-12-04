@@ -9,7 +9,8 @@ Validates:
 4. Multi-Edition Coexistence (`keep_both`) side-by-side in the same folder with edition-scoped sidecars.
 5. Atomic Replacement (`replace`) purging superseded master `.mkv` + companion `.mp4` transcode + stale `.srt` sidecars.
 6. Skip (`skip`) removing `.staging` folder while keeping raw source MKV rip untouched.
-7. Universal Emergency Kill-Switch (`POST /api/v1/engine/stop_all`) & Safe `.staging` Purge (`POST /api/v1/staging/force_clear`).
+7. Universal Emergency Kill-Switch (`POST /api/v1/engine/stop_all`) & Safe `.staging` Purge (`POST
+/api/v1/staging/force_clear`).
 """
 
 import json

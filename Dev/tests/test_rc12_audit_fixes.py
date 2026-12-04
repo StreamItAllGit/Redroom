@@ -1,4 +1,7 @@
-"""Regression test suite for Redroom v1.0.0-rc.12 defect remediation, staging fidelity, auto-promote parity, and Standard 15 §5 crash telemetry."""
+"""Regression test suite for Redroom v1.0.0-rc.12 defect remediation, staging fidelity, auto-promote parity, and
+Standard 15 §5 crash telemetry.
+"""
+
 import json
 import tempfile
 import time
@@ -45,7 +48,9 @@ class TestRC12AuditFixes(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_01_full_length_episode_titles_preserved_without_double_work_uid_overhead(self):
-        """Verifies 32+ character episode titles ('People Who Live in Brass Hearses') are not truncated by double [work-uid] budgeting."""
+        """Verifies 32+ character episode titles ('People Who Live in Brass Hearses') are not truncated by double
+        [work-uid] budgeting.
+        """
         self.cfg.max_path_limit = len(str(self.proc_dir)) + (240 - 18)
         pipeline = MediaPipeline(self.cfg)
         mr = MatchResult(
@@ -64,7 +69,7 @@ class TestRC12AuditFixes(unittest.TestCase):
             edition_tag="DVD",
             method="Test",
         )
-        can_rel, can_stem, target_dir, target_mkv = pipeline._resolve_staging_paths(
+        _can_rel, can_stem, target_dir, target_mkv = pipeline._resolve_staging_paths(
             mr, self.staging_dir, " [work-886fd2]"
         )
         self.assertIn("People Who Live in Brass Hearses", can_stem)
@@ -73,13 +78,18 @@ class TestRC12AuditFixes(unittest.TestCase):
         self.assertNotIn("[work-886fd2]", target_mkv.name)
 
     def test_02_clean_ai_episode_title_strips_show_and_sxxexx_prefixes(self):
-        """Verifies clean_ai_episode_title and _resolve_clean_episode_title strip redundant prefixes and fall back to candidates."""
+        """Verifies clean_ai_episode_title and _resolve_clean_episode_title strip redundant prefixes and fall back to
+        candidates.
+        """
         self.assertEqual(
             clean_ai_episode_title("Tales from the Crypt - S07E01 - Fatal Caper", "Tales from the Crypt"),
             "Fatal Caper",
         )
         self.assertEqual(
-            clean_ai_episode_title("Tales from the Crypt (1989) - S07E01 - Fatal Caper - DVD (Original) {edition-DVD}", "Tales from the Crypt"),
+            clean_ai_episode_title(
+                "Tales from the Crypt (1989) - S07E01 - Fatal Caper - DVD (Original) {edition-DVD}",
+                "Tales from the Crypt",
+            ),
             "Fatal Caper",
         )
         self.assertEqual(
@@ -141,7 +151,12 @@ class TestRC12AuditFixes(unittest.TestCase):
                 match_result=mr1,
                 working_uid="111111",
                 canonical_stem="Tales from the Crypt (1989) - S07E01 - Unknown - DVD (Original) {edition-DVD}",
-                canonical_folder_path=str(Path("TV Shows") / "Tales from the Crypt (1989)" / "Season 07" / "Tales from the Crypt (1989) - S07E01 - Unknown"),
+                canonical_folder_path=str(
+                    Path("TV Shows")
+                    / "Tales from the Crypt (1989)"
+                    / "Season 07"
+                    / "Tales from the Crypt (1989) - S07E01 - Unknown"
+                ),
             )
             orch._update_entry_status(src1, "staged", "⚠️ Review Needed", 100.0, staged_item=item1, working_uid="111111")
             e_key = orch._entry_key(src1, "111111")
@@ -207,7 +222,12 @@ class TestRC12AuditFixes(unittest.TestCase):
                     match_result=mr,
                     working_uid=uid,
                     canonical_stem="Tales from the Crypt (1989) - S02E04 - Til Death - DVD (Original) {edition-DVD}",
-                    canonical_folder_path=str(Path("TV Shows") / "Tales from the Crypt (1989)" / "Season 02" / "Tales from the Crypt (1989) - S02E04 - Til Death"),
+                    canonical_folder_path=str(
+                        Path("TV Shows")
+                        / "Tales from the Crypt (1989)"
+                        / "Season 02"
+                        / "Tales from the Crypt (1989) - S02E04 - Til Death"
+                    ),
                 )
                 orch._update_entry_status(src, "staged", "✅ Verified", 100.0, staged_item=it, working_uid=uid)
 
@@ -222,7 +242,9 @@ class TestRC12AuditFixes(unittest.TestCase):
             orch.shutdown_engine()
 
     def test_05_recursive_promoted_episode_discovery_and_forensic_target_resolution(self):
-        """Verifies _collect_verified_or_promoted_episodes scans nested Episode subfolders and _resolve_target_mkv prefers source_path."""
+        """Verifies _collect_verified_or_promoted_episodes scans nested Episode subfolders and _resolve_target_mkv
+        prefers source_path.
+        """
         orch = RedroomWebOrchestrator(self.cfg)
         try:
             nested_ep_dir = (
@@ -233,7 +255,10 @@ class TestRC12AuditFixes(unittest.TestCase):
                 / "Tales from the Crypt (1989) - S07E03 - Report from the Grave"
             )
             nested_ep_dir.mkdir(parents=True, exist_ok=True)
-            nested_mkv = nested_ep_dir / "Tales from the Crypt (1989) - S07E03 - Report from the Grave - DVD (Original) {edition-DVD}.mkv"
+            nested_mkv = (
+                nested_ep_dir
+                / "Tales from the Crypt (1989) - S07E03 - Report from the Grave - DVD (Original) {edition-DVD}.mkv"
+            )
             nested_mkv.write_bytes(b"MKV")
 
             found = orch._collect_verified_or_promoted_episodes("Tales from the Crypt", tmdb_id=2527)

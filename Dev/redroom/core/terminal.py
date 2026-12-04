@@ -1,4 +1,9 @@
-"""Thread-safe terminal status tracker for in-place live progress overwriting via carriage return (\\r)."""
+# @module: redroom.core.terminal
+# @purpose: Thread-safe terminal status tracker for in-place progress updates.
+# @depends-on: sys, threading
+# @exports: TerminalStatus
+"""Thread-safe terminal status tracker for in-place carriage-return updates."""
+
 import sys
 import threading
 
@@ -9,6 +14,7 @@ class TerminalStatus:
     Provides thread-safe carriage-return updates, safe clearing before permanent log emissions,
     and clean finish newline transitions.
     """
+
     _lock = threading.Lock()
     _active = False
     _last_len = 0

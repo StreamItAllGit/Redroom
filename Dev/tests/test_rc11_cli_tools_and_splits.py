@@ -1,13 +1,21 @@
 """Comprehensive regression & integration suite for Redroom v1.0.0-rc.11:
-- LocalASREngine `transcribe_wav_window()`, `transcribe_wav_file()`, `_get_model()`, CUDA->CPU fallback, and `transcribe_audio_window()`
-- Ephemeral `ForensicLoopbackBridge` + real subprocess `run_forensic_tool.py` CLI tool execution (Tier 3 12 read-only tools vs. Tier 4 20 full sandbox tools)
+- LocalASREngine `transcribe_wav_window()`, `transcribe_wav_file()`, `_get_model()`, CUDA->CPU fallback, and
+`transcribe_audio_window()`
+- Ephemeral `ForensicLoopbackBridge` + real subprocess `run_forensic_tool.py` CLI tool execution (Tier 3 12
+read-only tools vs. Tier 4 20 full sandbox tools)
 - `_invoke_agy_cli()` `--mode auto --dangerously-skip-permissions`, live line streaming, and 5-second thinking heartbeat
-- `_is_valid_topology_resolution()` & `_extract_segment_bounds_sec()` validation across `start_sec`/`end_sec` and `start_timestamp`/`end_timestamp`
-- Tier 4 CLI multi-pass uncapped loop recovering automatically when Pass #1 returns malformed `split_segments` timestamps
-- `_execute_ai_split_segments()` `{start_sec, end_sec}` support, missing-episode deduplication across verified staged items AND promoted library files, mid-file keyframe SRT slicing, 100%-redundant Play-All hold, and `force_split=True` override
+- `_is_valid_topology_resolution()` & `_extract_segment_bounds_sec()` validation across `start_sec`/`end_sec` and
+`start_timestamp`/`end_timestamp`
+- Tier 4 CLI multi-pass uncapped loop recovering automatically when Pass #1 returns malformed `split_segments`
+timestamps
+- `_execute_ai_split_segments()` `{start_sec, end_sec}` support, missing-episode deduplication across verified
+staged items AND promoted library files, mid-file keyframe SRT slicing, 100%-redundant Play-All hold, and
+`force_split=True` override
 - Smart `MediaPipeline.has_individual_disc_episode_siblings()` missing-`C1` gap & `expected_episode_count` detection
-- Direct `min_tier=4` jump on `tier4_unleashed=True` and fast cached `inspect_disc_folder_topology()` without redundant sibling probing.
+- Direct `min_tier=4` jump on `tier4_unleashed=True` and fast cached `inspect_disc_folder_topology()` without
+redundant sibling probing.
 """
+
 import json
 import shutil
 import subprocess
@@ -171,7 +179,9 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
         return st
 
     def test_01_local_asr_engine_window_and_bridge_tool(self):
-        """Verifies LocalASREngine.transcribe_wav_window(), _get_model(), CUDA->CPU fallback, and bridge transcribe_audio_window()."""
+        """Verifies LocalASREngine.transcribe_wav_window(), _get_model(), CUDA->CPU fallback, and bridge
+        transcribe_audio_window().
+        """
         mkv_p = self.cfg.source_dir / "asr_window_test.mkv"
         _synthesize_real_mkv(self.cfg, mkv_p, duration_sec=4.0)
 
@@ -204,7 +214,7 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
         self.assertIn("[00:00:02]", out_txt)  # 1.0s offset + 0.5s -> ~1.5s -> 00:00:02
 
     def test_02_loopback_ipc_bridge_tier3_readonly_vs_tier4_full(self):
-        """Verifies real subprocess `run_forensic_tool.py` execution, Tier 3 vs Tier 4 tool separation, and token auth."""
+        """Verifies real subprocess `run_forensic_tool.py`, Tier 3/4 tool split, and token auth."""
         mkv_p = self.cfg.source_dir / "TALES DISC 1-B1.mkv"
         _synthesize_real_mkv(self.cfg, mkv_p, duration_sec=3.0)
         logs: list[str] = []
@@ -303,7 +313,15 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
             runner4 = t4_sb.work_dir / "run_forensic_tool.py"
 
             r_wr = subprocess.run(
-                [str(py_exe), str(runner4), "sandbox_write_file", "--path", "@WORK/probe.txt", "--content", "forensic-ok"],
+                [
+                    str(py_exe),
+                    str(runner4),
+                    "sandbox_write_file",
+                    "--path",
+                    "@WORK/probe.txt",
+                    "--content",
+                    "forensic-ok",
+                ],
                 capture_output=True,
                 text=True,
                 timeout=15,
@@ -321,7 +339,15 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
             self.assertIn("42", r_py.stdout)
 
             r_ff = subprocess.run(
-                [str(py_exe), str(runner4), "run_registered_media_tool", "--tool_name", "ffprobe", "--args_json", '["-version"]'],
+                [
+                    str(py_exe),
+                    str(runner4),
+                    "run_registered_media_tool",
+                    "--tool_name",
+                    "ffprobe",
+                    "--args_json",
+                    '["-version"]',
+                ],
                 capture_output=True,
                 text=True,
                 timeout=20,
@@ -340,7 +366,14 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
                 assert "--dangerously-skip-permissions" in sys.argv, f"missing skip-perms: {sys.argv}"
                 print("Inspecting container chapters in sandbox...", flush=True)
                 time.sleep(5.4)
-                print(json.dumps({"matched_id": "179292", "resolution_type": "single", "confidence": 0.99, "title": "Fatal Caper", "reasoning": "ok"}), flush=True)
+                payload = {
+                    "matched_id": "179292",
+                    "resolution_type": "single",
+                    "confidence": 0.99,
+                    "title": "Fatal Caper",
+                    "reasoning": "ok",
+                }
+                print(json.dumps(payload), flush=True)
                 """
             ),
             encoding="utf-8",
@@ -364,7 +397,9 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
         self.assertTrue(any("⏳ [AI Tier 4/4 Uncapped CLI]" in ln and "thinking (" in ln for ln in logs), logs)
 
     def test_04_topology_validation_and_tier4_multipass_recovery(self):
-        """Verifies `_is_valid_topology_resolution()` rejects degenerate `split_segments` and Tier 4 CLI loops to Pass #2."""
+        """Verifies `_is_valid_topology_resolution()` rejects degenerate `split_segments` and Tier 4 CLI loops to Pass
+        #2.
+        """
         # Missing timestamps
         self.assertFalse(
             AntigravityBridge._is_valid_topology_resolution(
@@ -425,8 +460,26 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
         brief = {
             "item": {"filename": mkv_p.name, "probed_runtime_min": 52.0},
             "candidates": [
-                {"id": "101", "tmdb_id": 2391, "show_title": "Tales from the Crypt", "year": 1989, "season_number": 7, "episode_number": 1, "title": "Fatal Caper", "expected_min": 26.0},
-                {"id": "102", "tmdb_id": 2391, "show_title": "Tales from the Crypt", "year": 1989, "season_number": 7, "episode_number": 2, "title": "Last Respects", "expected_min": 26.0},
+                {
+                    "id": "101",
+                    "tmdb_id": 2391,
+                    "show_title": "Tales from the Crypt",
+                    "year": 1989,
+                    "season_number": 7,
+                    "episode_number": 1,
+                    "title": "Fatal Caper",
+                    "expected_min": 26.0,
+                },
+                {
+                    "id": "102",
+                    "tmdb_id": 2391,
+                    "show_title": "Tales from the Crypt",
+                    "year": 1989,
+                    "season_number": 7,
+                    "episode_number": 2,
+                    "title": "Last Respects",
+                    "expected_min": 26.0,
+                },
             ],
         }
         pass_prompts: list[str] = []
@@ -450,8 +503,22 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
                 "resolution_type": "split_segments",
                 "confidence": 0.99,
                 "segments": [
-                    {"start_sec": 0.0, "end_sec": 1560.25, "matched_id": "101", "season_number": 7, "episode_number": 1, "title": "Fatal Caper"},
-                    {"start_sec": 1560.25, "end_sec": 3120.5, "matched_id": "102", "season_number": 7, "episode_number": 2, "title": "Last Respects"},
+                    {
+                        "start_sec": 0.0,
+                        "end_sec": 1560.25,
+                        "matched_id": "101",
+                        "season_number": 7,
+                        "episode_number": 1,
+                        "title": "Fatal Caper",
+                    },
+                    {
+                        "start_sec": 1560.25,
+                        "end_sec": 3120.5,
+                        "matched_id": "102",
+                        "season_number": 7,
+                        "episode_number": 2,
+                        "title": "Last Respects",
+                    },
                 ],
                 "reasoning": "Verified chapter boundaries on pass 2",
             }
@@ -476,7 +543,9 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
         self.assertEqual(out_res["segments"][1]["start_timestamp"], "00:26:00.250")
 
     def test_05_split_segments_start_sec_deduplication_and_force_split(self):
-        """Verifies `{start_sec, end_sec}` splitting, deduplication against staged + promoted episodes, 100%-redundant hold, and `force_split=True`."""
+        """Verifies `{start_sec, end_sec}` splitting, deduplication against staged + promoted episodes, 100%-redundant
+        hold, and `force_split=True`.
+        """
         comp_mkv = self.cfg.source_dir / "TALES FROM THE CRYPT SEASON 7 DISC 1-B1.mkv"
         _synthesize_real_mkv(self.cfg, comp_mkv, duration_sec=9.0)
         ep1_mkv = self.cfg.source_dir / "TALES FROM THE CRYPT SEASON 7 DISC 1-C1.mkv"
@@ -515,7 +584,9 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
         # S07E03 is ALREADY PROMOTED in `processed_dir / TV Shows / Tales from the Crypt (1989) / Season 07`!
         prom_season_dir = self.cfg.processed_dir / "TV Shows" / "Tales from the Crypt (1989)" / "Season 07"
         prom_season_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ep1_mkv, prom_season_dir / "Tales from the Crypt (1989) - S07E03 - A Slight Case of Murder - DVD.mkv")
+        shutil.copy2(
+            ep1_mkv, prom_season_dir / "Tales from the Crypt (1989) - S07E03 - A Slight Case of Murder - DVD.mkv"
+        )
 
         comp_item = self._stage_item(
             comp_mkv,
@@ -539,7 +610,8 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
         self.assertEqual(len(promoted_anchors), 1)
         self.assertEqual(promoted_anchors[0]["episode_number"], 3)
 
-        # 1. Deduplicated split (`force_split=False`): skips S07E01 (staged) & S07E03 (promoted), extracts ONLY mid-file S07E02 (3.0..6.0s)!
+        # 1. Deduplicated split (`force_split=False`): skips S07E01 (staged) & S07E03 (promoted), extracts ONLY
+        # mid-file S07E02 (3.0..6.0s)!
         live_comp = next(it for it in orch.staged_items if it.working_uid == "b1comp")
         ai_res = {
             "matched_id": "179292",
@@ -553,10 +625,18 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
             "segments": [
                 {"start_sec": 0.0, "end_sec": 3.0, "season_number": 7, "episode_number": 1, "title": "Fatal Caper"},
                 {"start_sec": 3.0, "end_sec": 6.0, "season_number": 7, "episode_number": 2, "title": "Last Respects"},
-                {"start_sec": 6.0, "end_sec": 9.0, "season_number": 7, "episode_number": 3, "title": "A Slight Case of Murder"},
+                {
+                    "start_sec": 6.0,
+                    "end_sec": 9.0,
+                    "season_number": 7,
+                    "episode_number": 3,
+                    "title": "A Slight Case of Murder",
+                },
             ],
         }
-        applied = orch._apply_ai_resolution_to_item(live_comp, ai_res, default_label="Tier 4 Uncapped", force_split=False)
+        applied = orch._apply_ai_resolution_to_item(
+            live_comp, ai_res, default_label="Tier 4 Uncapped", force_split=False
+        )
         self.assertTrue(applied)
 
         ep2_items = [it for it in orch.staged_items if it.match_result.episode_num == 2]
@@ -571,7 +651,8 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
         self.assertEqual(len([it for it in orch.staged_items if it.match_result.episode_num == 1]), 1)
         self.assertEqual(len([it for it in orch.staged_items if it.match_result.episode_num == 3]), 0)
 
-        # 2. 100%-redundant Play-All (`E01`, `E02`, `E03` are now all verified or promoted!): holds cleanly without extracting duplicates
+        # 2. 100%-redundant Play-All (`E01`, `E02`, `E03` are now all verified or promoted!): holds cleanly without
+        # extracting duplicates
         comp2_mkv = self.cfg.source_dir / "TALES FROM THE CRYPT SEASON 7 DISC 2-B1.mkv"
         shutil.copy2(comp_mkv, comp2_mkv)
         comp2_item = self._stage_item(
@@ -589,7 +670,9 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
         )
         orch.staged_items.append(comp2_item)
         ai_res_all_dup = dict(ai_res)
-        applied_dup = orch._apply_ai_resolution_to_item(comp2_item, ai_res_all_dup, default_label="Tier 4 Uncapped", force_split=False)
+        applied_dup = orch._apply_ai_resolution_to_item(
+            comp2_item, ai_res_all_dup, default_label="Tier 4 Uncapped", force_split=False
+        )
         self.assertTrue(applied_dup)
         self.assertTrue(ai_res_all_dup.get("_deduped_all_redundant"))
         self.assertIn("already verified/promoted", comp2_item.match_result.method.lower())
@@ -597,7 +680,9 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
         # 3. Explicit `force_split=True` (`✂️ Run AI Split Solver`) extracts all requested segments anyway
         ai_res_forced = dict(ai_res)
         ai_res_forced.pop("_deduped_all_redundant", None)
-        applied_forced = orch._apply_ai_resolution_to_item(comp2_item, ai_res_forced, default_label="Manual Split Solver", force_split=True)
+        applied_forced = orch._apply_ai_resolution_to_item(
+            comp2_item, ai_res_forced, default_label="Manual Split Solver", force_split=True
+        )
         self.assertTrue(applied_forced)
         forced_children = [it for it in orch.staged_items if it.source_path == comp2_mkv]
         self.assertEqual(len(forced_children), 3)
@@ -623,7 +708,9 @@ class TestRC11CLIToolsAndSplits(unittest.TestCase):
         self.assertFalse(MediaPipeline.has_individual_disc_episode_siblings(b1, expected_episode_count=6))
 
     def test_07_direct_tier4_jump_and_fast_cached_folder_topology(self):
-        """Verifies `tier4_unleashed=True` sets `min_tier=4` directly and `inspect_disc_folder_topology` skips probing cached verified siblings."""
+        """Verifies `tier4_unleashed=True` sets `min_tier=4` directly and `inspect_disc_folder_topology` skips probing
+        cached verified siblings.
+        """
         raw_target = self.cfg.source_dir / "TALES DISC 3-B2.mkv"
         _synthesize_real_mkv(self.cfg, raw_target, duration_sec=2.0)
 

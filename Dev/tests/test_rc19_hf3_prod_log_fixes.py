@@ -4,6 +4,7 @@
 3. Locked-file probe guard in inspect_disc_folder_topology and inspect_container_and_chapters.
 4. Watcher writer-lock & active-writing log throttling in RipDebounceHandler.
 """
+
 from __future__ import annotations
 
 import json
@@ -22,7 +23,9 @@ from redroom.ui.cli import _cli_echo, _safe_echo
 
 class TestRC19HF3ProdLogFixes(unittest.TestCase):
     def test_version_lockstep_rc19_hf3(self) -> None:
-        active_ver = json.loads((Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig"))["version"]
+        active_ver = json.loads((Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig"))[
+            "version"
+        ]
         self.assertEqual(__version__, active_ver)
 
     def test_headless_cli_echo_suppresses_oserror_errno22(self) -> None:
@@ -89,8 +92,10 @@ class TestRC19HF3ProdLogFixes(unittest.TestCase):
             )
             tool_map = {fn.__name__: fn for fn in tools}
 
-            with patch("redroom.core.prober.Prober.is_file_locked") as mock_locked, \
-                 patch("redroom.core.prober.Prober.probe") as mock_probe:
+            with (
+                patch("redroom.core.prober.Prober.is_file_locked") as mock_locked,
+                patch("redroom.core.prober.Prober.probe") as mock_probe,
+            ):
                 mock_locked.side_effect = lambda p: Path(p).name == active_mkv.name
                 fake_res = MagicMock()
                 fake_res.duration_seconds = 1620.0

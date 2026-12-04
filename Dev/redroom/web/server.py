@@ -1,12 +1,18 @@
-"""Starlette ASGI Server, REST API & SSE Event Stream for Redroom Sister-App Web Dashboard (:5180)."""
+# @module: redroom.web.server
+# @purpose: Starlette ASGI server, REST API routes, and SSE event stream for Redroom.
+# @depends-on: asyncio, contextlib, json, os, pathlib, secrets, sse_starlette, starlette, redroom.web.orchestrator
+# @exports: create_web_app
+"""Starlette ASGI server, REST API, and SSE stream for Redroom Web Dashboard."""
+
 import asyncio
 import contextlib
 import json
 import os
 import secrets
 import subprocess
+from collections.abc import AsyncGenerator
 from pathlib import Path
-from typing import Any, AsyncGenerator, Dict, Optional
+from typing import Any
 
 from sse_starlette.sse import EventSourceResponse
 from starlette.applications import Starlette
@@ -67,7 +73,7 @@ from redroom.web.telemetry import (
 )
 
 
-async def _parse_json_body(request: Request) -> Dict[str, Any]:
+async def _parse_json_body(request: Request) -> dict[str, Any]:
     try:
         raw = await request.body()
         if not raw:
@@ -79,8 +85,8 @@ async def _parse_json_body(request: Request) -> Dict[str, Any]:
 
 
 def create_web_app(
-    config: Optional[RedroomConfig] = None,
-    orchestrator: Optional[RedroomWebOrchestrator] = None,
+    config: RedroomConfig | None = None,
+    orchestrator: RedroomWebOrchestrator | None = None,
 ) -> Starlette:
     """Creates the complete Redroom Web Dashboard Starlette ASGI application."""
     cfg = config or (orchestrator.config if orchestrator else RedroomConfig.load())
@@ -126,25 +132,40 @@ def create_web_app(
         )
 
     async def manifest_route(request: Request):
-        prefix = normalize_forwarded_prefix(request.headers.get("x-forwarded-prefix") or str(request.scope.get("root_path") or ""))
-        return Response(content=build_scoped_manifest_bytes(static_dir / "manifest.webmanifest", prefix), media_type="application/manifest+json", headers={"Cache-Control": "no-cache, must-revalidate"})
+        prefix = normalize_forwarded_prefix(
+            request.headers.get("x-forwarded-prefix") or str(request.scope.get("root_path") or "")
+        )
+        return Response(
+            content=build_scoped_manifest_bytes(static_dir / "manifest.webmanifest", prefix),
+            media_type="application/manifest+json",
+            headers={"Cache-Control": "no-cache, must-revalidate"},
+        )
 
     async def sw_route(request: Request):
-        return FileResponse(static_dir / "sw.js", media_type="application/javascript", headers={"Service-Worker-Allowed": resolve_service_worker_scope(request), "Cache-Control": "no-cache, must-revalidate"})
+        return FileResponse(
+            static_dir / "sw.js",
+            media_type="application/javascript",
+            headers={
+                "Service-Worker-Allowed": resolve_service_worker_scope(request),
+                "Cache-Control": "no-cache, must-revalidate",
+            },
+        )
 
     async def favicon_route(_request: Request):
         return FileResponse(get_icons_dir() / "favicon.ico", media_type="image/x-icon")
 
     async def api_health(_request: Request):
-        return JSONResponse({
-            "ok": True,
-            "app": "redroom",
-            "version": __version__,
-            "pid": os.getpid(),
-            "port": cfg.web_port,
-            "watcher_active": orch.watcher_active,
-            "scan_running": orch.scan_running,
-        })
+        return JSONResponse(
+            {
+                "ok": True,
+                "app": "redroom",
+                "version": __version__,
+                "pid": os.getpid(),
+                "port": cfg.web_port,
+                "watcher_active": orch.watcher_active,
+                "scan_running": orch.scan_running,
+            }
+        )
 
     async def api_auth_status(request: Request):
         verdict = evaluate_request_auth(request, cfg, signing_secret)
@@ -202,7 +223,9 @@ def create_web_app(
             orch.sse.publish("config_updated", orch.serialize_config())
             return JSONResponse({"ok": True, "pin_configured": False})
         if len(new_pin) < 4:
-            return JSONResponse({"ok": False, "error": "Admin PIN/Password must be at least 4 characters."}, status_code=400)
+            return JSONResponse(
+                {"ok": False, "error": "Admin PIN/Password must be at least 4 characters."}, status_code=400
+            )
         cfg.admin_pin_hash = hash_pin(new_pin)
         cfg.save()
         cookie_val = create_session_cookie(signing_secret)
@@ -232,32 +255,44 @@ def create_web_app(
             asyncio.to_thread(get_system_metrics, cfg),
             asyncio.to_thread(get_tool_health, cfg),
         )
-        return JSONResponse({
-            "ok": True,
-            **snap,
-            "telemetry": telemetry,
-            "tools": tools,
-            "autostart": get_windows_autostart_status(),
-            "auth": verdict,
-        })
+        return JSONResponse(
+            {
+                "ok": True,
+                **snap,
+                "telemetry": telemetry,
+                "tools": tools,
+                "autostart": get_windows_autostart_status(),
+                "auth": verdict,
+            }
+        )
 
     async def api_telemetry(_request: Request):
         telemetry, tools = await asyncio.gather(
             asyncio.to_thread(get_system_metrics, cfg),
             asyncio.to_thread(get_tool_health, cfg),
         )
-        return JSONResponse({
-            "ok": True,
-            "app": "redroom",
-            "version": __version__,
-            "telemetry": telemetry,
-            "tools": tools,
-        })
+        return JSONResponse(
+            {
+                "ok": True,
+                "app": "redroom",
+                "version": __version__,
+                "telemetry": telemetry,
+                "tools": tools,
+            }
+        )
 
     async def api_system_drives(_request: Request):
         from foundation_core.sandbox_seam import resolve_sandbox_environment
+
         drives = await asyncio.to_thread(get_drive_strip, cfg)
-        return JSONResponse({"ok": True, "status": "ok", "sandboxActive": bool(resolve_sandbox_environment().is_sandbox_active), "drives": drives})
+        return JSONResponse(
+            {
+                "ok": True,
+                "status": "ok",
+                "sandboxActive": bool(resolve_sandbox_environment().is_sandbox_active),
+                "drives": drives,
+            }
+        )
 
     async def api_events(request: Request):
         sub = orch.sse.subscribe()
@@ -278,7 +313,7 @@ def create_web_app(
                         yield msg
                         if isinstance(msg, dict) and msg.get("event") == "shutdown":
                             break
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         if getattr(orch, "_is_shutting_down", None) is not None and orch._is_shutting_down.is_set():
                             break
                         idle_ticks += 1
@@ -470,16 +505,18 @@ def create_web_app(
         net = await asyncio.to_thread(detect_network_urls, cfg.web_port)
         qr_target = net.get("preferred_remote_url") or net.get("localhost_url")
         qr_svg = generate_qr_svg(qr_target)
-        return JSONResponse({
-            "ok": True,
-            "network": net,
-            "qr_target": qr_target,
-            "qr_svg": qr_svg,
-            "pin_configured": bool((cfg.admin_pin_hash or "").strip()),
-            "trust_localhost": bool(cfg.trust_localhost),
-            "trust_tailscale_headers": bool(cfg.trust_tailscale_headers),
-            "api_token": tok,
-        })
+        return JSONResponse(
+            {
+                "ok": True,
+                "network": net,
+                "qr_target": qr_target,
+                "qr_svg": qr_svg,
+                "pin_configured": bool((cfg.admin_pin_hash or "").strip()),
+                "trust_localhost": bool(cfg.trust_localhost),
+                "trust_tailscale_headers": bool(cfg.trust_tailscale_headers),
+                "api_token": tok,
+            }
+        )
 
     async def api_remote_qr(request: Request):
         url = (request.query_params.get("url") or "").strip()
@@ -510,7 +547,7 @@ def create_web_app(
         asyncio.get_running_loop().call_later(0.15, orch.shutdown_engine)
         return JSONResponse({"ok": True, "shutting_down": True})
 
-    def _enforce_stream_token_folder_scope(request: Request, target_mkv: Path) -> Optional[JSONResponse]:
+    def _enforce_stream_token_folder_scope(request: Request, target_mkv: Path) -> JSONResponse | None:
         verdict = getattr(request.state, "auth", None) or {}
         if verdict.get("mode") == "media_stream_token":
             tok = str(verdict.get("stream_token") or request.query_params.get("st") or "")
@@ -684,7 +721,9 @@ def create_web_app(
             raw_video_url=info["launch"]["raw_url"],
             subtitle_srt_url=sub_url,
         )
-        clean_stem = "".join(c for c in (info.get("title") or "preview") if c.isalnum() or c in " -_()").strip() or "preview"
+        clean_stem = (
+            "".join(c for c in (info.get("title") or "preview") if c.isalnum() or c in " -_()").strip() or "preview"
+        )
         return Response(
             content=m3u_txt.encode("utf-8"),
             media_type="audio/x-mpegurl; charset=utf-8",
@@ -698,7 +737,13 @@ def create_web_app(
         verdict = getattr(request.state, "auth", None) or evaluate_request_auth(request, cfg, signing_secret)
         if not verdict.get("is_localhost"):
             return JSONResponse(
-                {"ok": False, "error": "Local desktop player launch is only valid from localhost; use Mobile/Remote VLC or .m3u stream on remote devices."},
+                {
+                    "ok": False,
+                    "error": (
+                        "Local desktop player launch is only valid from localhost; use Mobile/Remote VLC or .m3u "
+                        "stream on remote devices."
+                    ),
+                },
                 status_code=403,
             )
         body = await _parse_json_body(request)
@@ -832,11 +877,22 @@ def create_web_app(
 
     async def api_system_dependencies(_request: Request):
         from foundation_core import MODULE_VERSION as fc_ver, SDK_VERSION
-        return JSONResponse({
-            "ok": True, "app": "Redroom", "version": __version__,
-            "foundationSdk": {"version": SDK_VERSION, "moduleVersion": fc_ver},
-            "dependencies": {"foundation_core": fc_ver, "Foundation.Core": SDK_VERSION, "Foundation.Installer": SDK_VERSION, "Foundation.Sidecars": SDK_VERSION, "Foundation.Launcher": SDK_VERSION},
-        })
+
+        return JSONResponse(
+            {
+                "ok": True,
+                "app": "Redroom",
+                "version": __version__,
+                "foundationSdk": {"version": SDK_VERSION, "moduleVersion": fc_ver},
+                "dependencies": {
+                    "foundation_core": fc_ver,
+                    "Foundation.Core": SDK_VERSION,
+                    "Foundation.Installer": SDK_VERSION,
+                    "Foundation.Sidecars": SDK_VERSION,
+                    "Foundation.Launcher": SDK_VERSION,
+                },
+            }
+        )
 
     async def api_media_multipart_normalize(request: Request):
         body = await _parse_json_body(request)
@@ -854,7 +910,9 @@ def create_web_app(
         target_dir = Path(dir_str) if dir_str else Path(cfg.processed_dir)
         res = await asyncio.to_thread(normalize_multipart_directory, target_dir, dry_run=dry_run)
         is_ok = bool(res.get("ok") or res.get("status") == "ok")
-        return JSONResponse({"ok": is_ok, "status": "ok" if is_ok else "error", **res}, status_code=200 if is_ok else 400)
+        return JSONResponse(
+            {"ok": is_ok, "status": "ok" if is_ok else "error", **res}, status_code=200 if is_ok else 400
+        )
 
     async def api_media_multipart_merge(request: Request):
         body = await _parse_json_body(request)
@@ -866,9 +924,15 @@ def create_web_app(
         if not part_paths:
             dir_str = str(body.get("directory") or body.get("folder") or "").strip()
             target_dir = Path(dir_str) if dir_str else Path(cfg.processed_dir)
-            groups = {k: v for k, v in group_multipart_media_files(target_dir).items() if len(v) >= 2} if target_dir.exists() else {}
+            groups = (
+                {k: v for k, v in group_multipart_media_files(target_dir).items() if len(v) >= 2}
+                if target_dir.exists()
+                else {}
+            )
             if dry_run or not groups:
-                return JSONResponse({"ok": True, "status": "dry_run" if dry_run else "no_groups", "groups_found": len(groups)})
+                return JSONResponse(
+                    {"ok": True, "status": "dry_run" if dry_run else "no_groups", "groups_found": len(groups)}
+                )
             part_paths = [p.source_path for p in next(iter(groups.values()))]
         delete_parts = bool(body.get("delete_parts", False))
         res = await asyncio.to_thread(

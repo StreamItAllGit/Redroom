@@ -1,4 +1,5 @@
 """Unit tests for subtitle classification, slicing, and root role naming."""
+
 import unittest
 from pathlib import Path
 
@@ -65,7 +66,7 @@ class TestSubtitles(unittest.TestCase):
         self.assertTrue(success)
         self.assertTrue(output_srt.exists())
 
-        with open(output_srt, "r", encoding="utf-8") as f:
+        with open(output_srt, encoding="utf-8") as f:
             sliced = f.read()
 
         # Should only contain Line 2, offset by 50,000 ms -> 00:00:10,000 --> 00:00:15,000

@@ -1,4 +1,5 @@
 """Unit tests for container probing and tag extraction."""
+
 import unittest
 from pathlib import Path
 
@@ -12,19 +13,19 @@ class TestProber(unittest.TestCase):
     def test_extract_tags_from_name(self):
         # Movie edition tag
         fn = "Mortal Kombat (1995) - DVD (Original) {edition-DVD Widescreen}.mkv"
-        ed, disc, src = self.prober.extract_tags_from_name(fn)
+        ed, _disc, src = self.prober.extract_tags_from_name(fn)
         self.assertEqual(ed, "DVD Widescreen")
         self.assertEqual(src, "DVD")
 
         # Disc track identifier
         fn2 = "Doctor Who (2005) - DVD-B1.mkv"
-        ed2, disc2, src2 = self.prober.extract_tags_from_name(fn2)
+        _ed2, disc2, src2 = self.prober.extract_tags_from_name(fn2)
         self.assertEqual(disc2, "DVD-B1")
         self.assertEqual(src2, "DVD")
 
         # Blu-ray detection
         fn3 = "Pacific Rim (2013) - BR (Original) {edition-BR}.mkv"
-        ed3, disc3, src3 = self.prober.extract_tags_from_name(fn3)
+        ed3, _disc3, src3 = self.prober.extract_tags_from_name(fn3)
         self.assertEqual(ed3, "BR")
         self.assertEqual(src3, "BR")
 

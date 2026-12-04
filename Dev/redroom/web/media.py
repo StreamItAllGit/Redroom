@@ -1,6 +1,9 @@
-"""Built-In Web Media Viewer (Fragmented MP4 + Synchronized WebVTT Subtitles),
-HTTP 206 Byte-Range Raw Streamer, Signed Mobile/Remote Device Playlists & Local Desktop Player Launcher.
-"""
+# @module: redroom.web.media
+# @purpose: Built-in web media viewer (fMP4 + WebVTT), HTTP 206 streaming, and mobile playlists.
+# @depends-on: asyncio, collections, hashlib, hmac, pathlib, subprocess, starlette, redroom.core.config
+# @exports: create_media_stream_token, verify_media_stream_token, discover_sidecar_subtitles, srt_to_webvtt
+"""Built-in web media viewer, HTTP 206 streamer, and signed playlist endpoints."""
+
 import asyncio
 import hashlib
 import hmac
@@ -11,8 +14,9 @@ import subprocess
 import time
 import urllib.parse
 from collections import OrderedDict
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
+from typing import Any
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
@@ -25,7 +29,7 @@ _SRT_TIMECODE_RE = re.compile(
     r"^\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})(.*)$"
 )
 
-_SUBTITLE_ROLE_ORDER: Dict[str, Tuple[int, str, str]] = {
+_SUBTITLE_ROLE_ORDER: dict[str, tuple[int, str, str]] = {
     "master.srt": (0, "Master.srt (Verified SDH)", "en"),
     "regular.srt": (1, "Regular.srt (Dialogue)", "en"),
     "auto.srt": (2, "Auto.srt (Embedded / ASR)", "en"),
@@ -36,9 +40,9 @@ _SUBTITLE_ROLE_ORDER: Dict[str, Tuple[int, str, str]] = {
     "extra.srt": (7, "Extra.srt", "en"),
 }
 
-_PROBE_CACHE: OrderedDict[Tuple[str, int, int], MediaProbeResult] = OrderedDict()
+_PROBE_CACHE: OrderedDict[tuple[str, int, int], MediaProbeResult] = OrderedDict()
 _MAX_PROBE_CACHE_ENTRIES = 128
-_NVENC_WORKING: Optional[bool] = None
+_NVENC_WORKING: bool | None = None
 
 
 def _folder_scope_hash(folder_path: Path) -> str:
@@ -64,9 +68,9 @@ def create_media_stream_token(
 
 
 def verify_media_stream_token(
-    token: Optional[str],
+    token: str | None,
     signing_secret: str,
-    folder_path: Optional[Path] = None,
+    folder_path: Path | None = None,
 ) -> bool:
     """Verifies HMAC signature, expiration, and optional exact folder scope of a media stream token."""
     if not token or not signing_secret:
@@ -118,13 +122,13 @@ def is_path_within_allowed_roots(target: Path, config: RedroomConfig) -> bool:
     return False
 
 
-def discover_sidecar_subtitles(mkv_path: Path) -> List[Dict[str, Any]]:
+def discover_sidecar_subtitles(mkv_path: Path) -> list[dict[str, Any]]:
     """Discovers and prioritizes all `.srt` sidecar files in `mkv_path.parent`."""
     folder = mkv_path.parent
     if not folder.exists():
         return []
 
-    found: List[Tuple[int, str, Path, str, str]] = []
+    found: list[tuple[int, str, Path, str, str]] = []
     try:
         for p in folder.iterdir():
             if not p.is_file() or p.suffix.lower() != ".srt":
@@ -146,16 +150,18 @@ def discover_sidecar_subtitles(mkv_path: Path) -> List[Dict[str, Any]]:
         return []
 
     found.sort(key=lambda t: (t[0], t[1]))
-    results: List[Dict[str, Any]] = []
+    results: list[dict[str, Any]] = []
     for idx, (_prio, _lname, path_obj, label, lang) in enumerate(found):
-        results.append({
-            "index": idx,
-            "filename": path_obj.name,
-            "path": path_obj,
-            "label": label,
-            "srclang": lang,
-            "default": idx == 0,
-        })
+        results.append(
+            {
+                "index": idx,
+                "filename": path_obj.name,
+                "path": path_obj,
+                "label": label,
+                "srclang": lang,
+                "default": idx == 0,
+            }
+        )
     return results
 
 
@@ -178,9 +184,9 @@ def _format_vtt_ms(total_ms: int) -> str:
 def srt_to_webvtt(srt_text: str, offset_seconds: float = 0.0) -> str:
     """Converts SubRip (`.srt`) text to W3C `WEBVTT` and shifts timestamps by `-offset_seconds` for synced seeking."""
     cleaned = (srt_text or "").lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
-    offset_ms = max(0, int(round(float(offset_seconds or 0.0) * 1000.0)))
+    offset_ms = max(0, round(float(offset_seconds or 0.0) * 1000.0))
     blocks = re.split(r"\n\s*\n", cleaned.strip())
-    out_blocks: List[str] = ["WEBVTT", ""]
+    out_blocks: list[str] = ["WEBVTT", ""]
 
     for blk in blocks:
         lines = [ln for ln in blk.split("\n") if ln.strip() != ""]
@@ -206,7 +212,7 @@ def srt_to_webvtt(srt_text: str, offset_seconds: float = 0.0) -> str:
         if end_ms <= start_ms:
             end_ms = start_ms + 250
 
-        payload_lines = lines[tc_idx + 1:]
+        payload_lines = lines[tc_idx + 1 :]
         if not payload_lines:
             continue
         out_blocks.append(f"{_format_vtt_ms(start_ms)} --> {_format_vtt_ms(end_ms)}")
@@ -233,9 +239,9 @@ def resolve_media_target(
     item_id: str = "",
     variant: str = "0",
     history_rel: str = "",
-) -> Tuple[Path, str, List[Dict[str, Any]]]:
+) -> tuple[Path, str, list[dict[str, Any]]]:
     """Resolves `(target_mkv_path, display_title, variants_list)` safely within allowed media directories."""
-    variants: List[Dict[str, Any]] = []
+    variants: list[dict[str, Any]] = []
 
     if history_rel:
         allowed_roots = [r for r in [config.processed_dir, *config.get_effective_media_libraries()] if r]
@@ -268,31 +274,37 @@ def resolve_media_target(
     st_item = entry.staged_item
     if st_item is not None:
         if st_item.staged_mkv and st_item.staged_mkv.exists():
-            variants.append({
-                "key": "0",
-                "label": f"Staged • {st_item.canonical_stem}",
-                "filename": st_item.staged_mkv.name,
-                "path": st_item.staged_mkv,
-            })
+            variants.append(
+                {
+                    "key": "0",
+                    "label": f"Staged • {st_item.canonical_stem}",
+                    "filename": st_item.staged_mkv.name,
+                    "path": st_item.staged_mkv,
+                }
+            )
         sec_idx = 1
         for sec_dir in st_item.secondary_staged_dirs or []:
             if sec_dir and sec_dir.exists():
                 for sec_mkv in sorted(sec_dir.glob("*.mkv")):
-                    variants.append({
-                        "key": str(sec_idx),
-                        "label": f"Segment #{sec_idx} • {sec_mkv.stem}",
-                        "filename": sec_mkv.name,
-                        "path": sec_mkv,
-                    })
+                    variants.append(
+                        {
+                            "key": str(sec_idx),
+                            "label": f"Segment #{sec_idx} • {sec_mkv.stem}",
+                            "filename": sec_mkv.name,
+                            "path": sec_mkv,
+                        }
+                    )
                     sec_idx += 1
 
     if entry.source_path and entry.source_path.exists():
-        variants.append({
-            "key": "source",
-            "label": f"Raw Source Rip • {entry.source_path.name}",
-            "filename": entry.source_path.name,
-            "path": entry.source_path,
-        })
+        variants.append(
+            {
+                "key": "source",
+                "label": f"Raw Source Rip • {entry.source_path.name}",
+                "filename": entry.source_path.name,
+                "path": entry.source_path,
+            }
+        )
 
     if not variants:
         raise FileNotFoundError(f"No readable MKV files exist on disk for '{entry.source_path.name}'.")
@@ -304,11 +316,7 @@ def resolve_media_target(
     if not is_path_within_allowed_roots(target_mkv, config):
         raise PermissionError("Target MKV resides outside configured Redroom media roots.")
 
-    disp_title = (
-        st_item.canonical_stem
-        if (st_item is not None and chosen["key"] != "source")
-        else target_mkv.stem
-    )
+    disp_title = st_item.canonical_stem if (st_item is not None and chosen["key"] != "source") else target_mkv.stem
     return target_mkv, disp_title, variants
 
 
@@ -330,36 +338,64 @@ def probe_cached(config: RedroomConfig, mkv_path: Path) -> MediaProbeResult:
     return res
 
 
-def detect_local_media_player() -> Dict[str, Any]:
+def detect_local_media_player() -> dict[str, Any]:
     """Detects the best installed desktop media player on the Windows host (VLC, mpv, PotPlayer, MPC-HC/BE)."""
     env_override = (os.environ.get("REDROOM_PLAYER_EXE") or "").strip()
     if env_override and Path(env_override).exists():
         low_name = Path(env_override).stem.lower()
-        kind = "vlc" if "vlc" in low_name else ("mpv" if "mpv" in low_name else ("potplayer" if "pot" in low_name else ("mpc" if "mpc" in low_name else "custom")))
+        kind = (
+            "vlc"
+            if "vlc" in low_name
+            else (
+                "mpv"
+                if "mpv" in low_name
+                else ("potplayer" if "pot" in low_name else ("mpc" if "mpc" in low_name else "custom"))
+            )
+        )
         return {"found": True, "name": Path(env_override).stem, "kind": kind, "exe": env_override}
 
     local_programs = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / "Programs"
     candidates = [
-        ("VLC Media Player", "vlc", [
-            r"C:\Program Files\VideoLAN\VLC\vlc.exe",
-            r"C:\Program Files (x86)\VideoLAN\VLC\vlc.exe",
-            str(local_programs / "VideoLAN" / "VLC" / "vlc.exe"),
-        ]),
-        ("mpv", "mpv", [
-            r"C:\Program Files\mpv\mpv.exe",
-            str(local_programs / "mpv" / "mpv.exe"),
-        ]),
-        ("PotPlayer", "potplayer", [
-            r"C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe",
-            r"C:\Program Files (x86)\DAUM\PotPlayer\PotPlayerMini.exe",
-        ]),
-        ("MPC-HC", "mpc", [
-            r"C:\Program Files\MPC-HC\mpc-hc64.exe",
-            r"C:\Program Files (x86)\MPC-HC\mpc-hc.exe",
-        ]),
-        ("MPC-BE", "mpc", [
-            r"C:\Program Files\MPC-BE x64\mpc-be64.exe",
-        ]),
+        (
+            "VLC Media Player",
+            "vlc",
+            [
+                r"C:\Program Files\VideoLAN\VLC\vlc.exe",
+                r"C:\Program Files (x86)\VideoLAN\VLC\vlc.exe",
+                str(local_programs / "VideoLAN" / "VLC" / "vlc.exe"),
+            ],
+        ),
+        (
+            "mpv",
+            "mpv",
+            [
+                r"C:\Program Files\mpv\mpv.exe",
+                str(local_programs / "mpv" / "mpv.exe"),
+            ],
+        ),
+        (
+            "PotPlayer",
+            "potplayer",
+            [
+                r"C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe",
+                r"C:\Program Files (x86)\DAUM\PotPlayer\PotPlayerMini.exe",
+            ],
+        ),
+        (
+            "MPC-HC",
+            "mpc",
+            [
+                r"C:\Program Files\MPC-HC\mpc-hc64.exe",
+                r"C:\Program Files (x86)\MPC-HC\mpc-hc.exe",
+            ],
+        ),
+        (
+            "MPC-BE",
+            "mpc",
+            [
+                r"C:\Program Files\MPC-BE x64\mpc-be64.exe",
+            ],
+        ),
     ]
     for friendly, kind, paths in candidates:
         for p in paths:
@@ -374,14 +410,14 @@ def detect_local_media_player() -> Dict[str, Any]:
 
 def launch_local_media_player(
     mkv_path: Path,
-    subtitles: List[Dict[str, Any]],
+    subtitles: list[dict[str, Any]],
     active_sub_name: str = "",
     start_seconds: float = 0.0,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Launches `mkv_path` in the workstation's local media player with all sidecar `.srt` files auto-imported."""
     player = detect_local_media_player()
-    sub_paths: List[Path] = [s["path"] for s in subtitles if isinstance(s.get("path"), Path) and s["path"].exists()]
-    primary_sub: Optional[Path] = None
+    sub_paths: list[Path] = [s["path"] for s in subtitles if isinstance(s.get("path"), Path) and s["path"].exists()]
+    primary_sub: Path | None = None
     if active_sub_name and active_sub_name.lower() != "off":
         primary_sub = next((p for p in sub_paths if p.name.lower() == active_sub_name.lower()), None)
     if primary_sub is None and sub_paths and active_sub_name.lower() != "off":
@@ -449,7 +485,7 @@ def build_media_info_payload(
     item_id: str = "",
     variant: str = "0",
     history_rel: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Builds complete metadata, auto-discovered sidecar subtitles, and device launch URLs for the viewer."""
     target_mkv, disp_title, variants = resolve_media_target(
         orchestrator=orchestrator,
@@ -466,7 +502,7 @@ def build_media_info_payload(
     scheme, origin, proxy_prefix = resolve_proxy_origin_and_prefix(request, fallback_port=config.web_port)
 
     chosen_variant = next((v["key"] for v in variants if v["path"] == target_mkv), variant or "0")
-    q_target: Dict[str, str] = {}
+    q_target: dict[str, str] = {}
     if history_rel:
         q_target["history_rel"] = history_rel
     else:
@@ -479,19 +515,21 @@ def build_media_info_payload(
     stream_base_url = build_prefixed_api_url(origin, proxy_prefix, "/api/v1/media/stream", base_qs)
     playlist_m3u_url = build_prefixed_api_url(origin, proxy_prefix, "/api/v1/media/playlist.m3u", base_qs)
 
-    sub_entries: List[Dict[str, Any]] = []
+    sub_entries: list[dict[str, Any]] = []
     for s in subs:
         sub_qs_vtt = urllib.parse.urlencode({**q_target, "name": s["filename"], "format": "vtt", "st": st_tok})
         sub_qs_srt = urllib.parse.urlencode({**q_target, "name": s["filename"], "format": "srt", "st": st_tok})
-        sub_entries.append({
-            "index": s["index"],
-            "filename": s["filename"],
-            "label": s["label"],
-            "srclang": s["srclang"],
-            "default": s["default"],
-            "vtt_base_url": build_prefixed_api_url(origin, proxy_prefix, "/api/v1/media/subtitles", sub_qs_vtt),
-            "srt_url": build_prefixed_api_url(origin, proxy_prefix, "/api/v1/media/subtitles", sub_qs_srt),
-        })
+        sub_entries.append(
+            {
+                "index": s["index"],
+                "filename": s["filename"],
+                "label": s["label"],
+                "srclang": s["srclang"],
+                "default": s["default"],
+                "vtt_base_url": build_prefixed_api_url(origin, proxy_prefix, "/api/v1/media/subtitles", sub_qs_vtt),
+                "srt_url": build_prefixed_api_url(origin, proxy_prefix, "/api/v1/media/subtitles", sub_qs_srt),
+            }
+        )
 
     primary_srt_url = sub_entries[0]["srt_url"] if sub_entries else ""
     vlc_ios_params = {"url": raw_url}
@@ -527,14 +565,16 @@ def build_media_info_payload(
         t_name = getattr(a_tr, "track_name", "") or ""
         if t_name:
             parts.append(t_name)
-        audio_list.append({
-            "index": idx_a,
-            "track_id": a_tr.id,
-            "codec": a_tr.codec,
-            "language": a_tr.language or "und",
-            "channels": a_tr.channels or 2,
-            "label": " • ".join(parts),
-        })
+        audio_list.append(
+            {
+                "index": idx_a,
+                "track_id": a_tr.id,
+                "codec": a_tr.codec,
+                "language": a_tr.language or "und",
+                "channels": a_tr.channels or 2,
+                "label": " • ".join(parts),
+            }
+        )
 
     duration_sec = float(probe.duration_seconds or 0.0)
     if duration_sec <= 0.0 and item_id:
@@ -542,7 +582,7 @@ def build_media_info_payload(
         if entry_lookup is not None and entry_lookup.staged_item is not None:
             duration_sec = float(entry_lookup.staged_item.runtime_seconds or 0.0)
 
-    chapter_seconds: List[float] = []
+    chapter_seconds: list[float] = []
     for ch in probe.chapters or []:
         if hasattr(ch, "start_time_ms"):
             chapter_seconds.append(round(float(ch.start_time_ms) / 1000.0, 2))
@@ -559,13 +599,10 @@ def build_media_info_payload(
         "filename": target_mkv.name,
         "folder": str(target_mkv.parent),
         "size_bytes": probe.size_bytes,
-        "size_gb": round(probe.size_bytes / (1024 ** 3), 2),
+        "size_gb": round(probe.size_bytes / (1024**3), 2),
         "duration_seconds": round(duration_sec, 2),
         "selected_variant": chosen_variant,
-        "variants": [
-            {"key": v["key"], "label": v["label"], "filename": v["filename"]}
-            for v in variants
-        ],
+        "variants": [{"key": v["key"], "label": v["label"], "filename": v["filename"]} for v in variants],
         "video": {
             "codec": v_track.codec if v_track else "unknown",
             "width": v_track.width if v_track else 0,
@@ -603,8 +640,8 @@ def _build_ffmpeg_fmp4_args(
     has_audio: bool,
     can_copy_video: bool,
     use_nvenc: bool,
-) -> List[str]:
-    cmd: List[str] = [ffmpeg_exe, "-hide_banner", "-loglevel", "error", "-nostdin"]
+) -> list[str]:
+    cmd: list[str] = [ffmpeg_exe, "-hide_banner", "-loglevel", "error", "-nostdin"]
     if start_seconds > 0.05:
         cmd.extend(["-ss", f"{start_seconds:.3f}"])
     cmd.extend(["-i", str(mkv_path), "-map", "0:v:0"])
@@ -615,32 +652,52 @@ def _build_ffmpeg_fmp4_args(
     if can_copy_video:
         cmd.extend(["-c:v", "copy"])
     elif use_nvenc:
-        cmd.extend([
-            "-c:v", "h264_nvenc",
-            "-preset", "p2",
-            "-cq", "24",
-            "-pix_fmt", "yuv420p",
-            "-vf", "scale=trunc(min(1920\\,iw)/2)*2:trunc(ow/dar/2)*2",
-            "-g", "48",
-        ])
+        cmd.extend(
+            [
+                "-c:v",
+                "h264_nvenc",
+                "-preset",
+                "p2",
+                "-cq",
+                "24",
+                "-pix_fmt",
+                "yuv420p",
+                "-vf",
+                "scale=trunc(min(1920\\,iw)/2)*2:trunc(ow/dar/2)*2",
+                "-g",
+                "48",
+            ]
+        )
     else:
-        cmd.extend([
-            "-c:v", "libx264",
-            "-preset", "ultrafast",
-            "-crf", "23",
-            "-pix_fmt", "yuv420p",
-            "-vf", "scale=trunc(min(1920\\,iw)/2)*2:trunc(ow/dar/2)*2",
-            "-g", "48",
-        ])
+        cmd.extend(
+            [
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-crf",
+                "23",
+                "-pix_fmt",
+                "yuv420p",
+                "-vf",
+                "scale=trunc(min(1920\\,iw)/2)*2:trunc(ow/dar/2)*2",
+                "-g",
+                "48",
+            ]
+        )
 
     if has_audio:
         cmd.extend(["-c:a", "aac", "-ac", "2", "-b:a", "192k"])
 
-    cmd.extend([
-        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
-        "-f", "mp4",
-        "pipe:1",
-    ])
+    cmd.extend(
+        [
+            "-movflags",
+            "frag_keyframe+empty_moov+default_base_moof",
+            "-f",
+            "mp4",
+            "pipe:1",
+        ]
+    )
     return cmd
 
 
@@ -651,7 +708,7 @@ async def stream_fmp4_response(
     audio_idx: int = 0,
     force_transcode: bool = False,
 ) -> Response:
-    """Streams `mkv_path` as universal HTML5 Fragmented MP4 (zero-CPU H.264 remux or NVENC -> libx264 live transcode)."""
+    """Streams `mkv_path` as HTML5 Fragmented MP4 (H.264 remux or NVENC/libx264 transcode)."""
     global _NVENC_WORKING
     probe = await asyncio.to_thread(probe_cached, config, mkv_path)
     v_track = probe.video_tracks[0] if probe.video_tracks else None
@@ -764,7 +821,7 @@ async def serve_byte_range_file(
     request: Request,
     file_path: Path,
     content_type: str = "video/x-matroska",
-    inline_filename: Optional[str] = None,
+    inline_filename: str | None = None,
 ) -> Response:
     """Serves `file_path` with RFC 9110 `HTTP 206 Partial Content` byte-range seeking for VLC / Infuse / mpv."""
     total_size = int(file_path.stat().st_size)
@@ -839,7 +896,7 @@ def build_m3u_playlist(
     subtitle_srt_url: str = "",
 ) -> str:
     """Generates a UTF-8 `.m3u` stream launcher bundling the signed video URL and active `.srt` subtitle URL."""
-    dur_int = max(-1, int(round(float(duration_seconds or 0.0)))) or -1
+    dur_int = max(-1, round(float(duration_seconds or 0.0))) or -1
     safe_title = (title or "Redroom Preview").replace("\r", " ").replace("\n", " ")
     lines = [
         "#EXTM3U",

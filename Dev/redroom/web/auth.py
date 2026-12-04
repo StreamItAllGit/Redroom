@@ -1,11 +1,16 @@
-"""Tiered Authentication, Network Discovery & Tailscale Serve HTTPS PWA Provisioner for Redroom (:5180)."""
+# @module: redroom.web.auth
+# @purpose: Pure-ASGI tiered authentication, session cookies, and API token verification.
+# @depends-on: hashlib, hmac, ipaddress, pathlib, secrets, time, starlette, redroom.core.config, redroom.web.network
+# @exports: SESSION_COOKIE_NAME, SESSION_TTL_DAYS, RedroomAuthMiddleware, ensure_api_token, verify_pin_hash
+"""Tiered pure-ASGI authentication and session verification for Redroom."""
+
 import hashlib
 import hmac
 import ipaddress
 import secrets
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -36,7 +41,7 @@ _PUBLIC_EXACT_PATHS = {
 }
 
 
-def is_loopback_host(host: Optional[str]) -> bool:
+def is_loopback_host(host: str | None) -> bool:
     """Returns True for direct loopback sockets and Starlette TestClient."""
     if not host:
         return False
@@ -77,7 +82,7 @@ def ensure_api_token(config: RedroomConfig, persist: bool = True) -> str:
     return tok
 
 
-def hash_pin(pin: str, salt_hex: Optional[str] = None) -> str:
+def hash_pin(pin: str, salt_hex: str | None = None) -> str:
     """Hashes an Admin PIN/Password with PBKDF2-HMAC-SHA256 (100,000 iterations)."""
     clean_pin = (pin or "").strip()
     if not clean_pin:
@@ -113,7 +118,7 @@ def create_session_cookie(signing_secret: str, ttl_days: int = SESSION_TTL_DAYS)
     return f"{payload}.{sig}"
 
 
-def verify_session_cookie(cookie_val: Optional[str], signing_secret: str) -> bool:
+def verify_session_cookie(cookie_val: str | None, signing_secret: str) -> bool:
     """Verifies expiry and constant-time HMAC signature of `rr_session`."""
     if not cookie_val or not signing_secret:
         return False
@@ -158,7 +163,7 @@ def evaluate_request_auth(
     request: Request,
     config: RedroomConfig,
     signing_secret: str,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Evaluates Sister-App Tiered Auth for an incoming HTTP/SSE request."""
     client_host = request.client.host if request.client else ""
     loopback_socket = is_loopback_host(client_host)
@@ -258,7 +263,7 @@ class RedroomAuthMiddleware:
         self.config = config
         self.signing_secret = signing_secret
 
-    async def __call__(self, scope: Dict[str, Any], receive: Any, send: Any) -> None:
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
@@ -292,7 +297,7 @@ def _mask_secret_hint(value: str) -> str:
     return f"***{s[-4:]}" if len(s) >= 4 else "***"
 
 
-def build_secret_status_payload(config: RedroomConfig, ai_rt: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def build_secret_status_payload(config: RedroomConfig, ai_rt: dict[str, Any] | None = None) -> dict[str, Any]:
     """Returns DPAPI-aware secret presence booleans and masked hints without exposing plaintext secrets."""
     rt = ai_rt if isinstance(ai_rt, dict) else {}
     status = config.get_secret_status() if hasattr(config, "get_secret_status") else None

@@ -73,7 +73,11 @@ try {
             $null = Initialize-ExeboxTestViewerPreflight
         }
         $stream = Start-ExeboxDesktopStream -Project "Redroom v$Version" -Fps 20 -SnapshotDir (Join-Path $DevRoot "docs\tests\stream_tmp")
-        Write-Host "[STAGE2] Streaming desktop '$deskName' to http://127.0.0.1:5005 (ControlPort=$($stream.ControlPort))."
+        if ($null -ne $stream) {
+            Write-Host "[STAGE2] Streaming desktop '$deskName' to http://127.0.0.1:5005 (ControlPort=$($stream.ControlPort))."
+        } else {
+            Write-Host "[STAGE2] ExeboxDesktopCapture helper unavailable; continuing Stage 2 runner without live stream."
+        }
     }
 
     $runnerArgs = @(

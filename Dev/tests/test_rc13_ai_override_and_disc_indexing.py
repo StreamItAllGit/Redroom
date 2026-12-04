@@ -62,7 +62,9 @@ class TestRc13AiOverrideAndDiscIndexing(unittest.TestCase):
         self.assertFalse(MediaPipeline.has_individual_disc_episode_siblings(b1, expected_episode_count=3))
 
     def test_explicit_season_prevents_movie_override(self):
-        """When filename has an explicit SEASON N tag and tv_results exist, _call_match_movie does not hijack the match."""
+        """When filename has an explicit SEASON N tag and tv_results exist, _call_match_movie does not hijack the
+        match.
+        """
         from redroom.core.prober import MediaProbeResult
 
         mkv = self.src_dir / "TALES FROM THE CRYPT SEASON 6 DISC 1-B1.mkv"
@@ -138,7 +140,9 @@ class TestRc13AiOverrideAndDiscIndexing(unittest.TestCase):
         self.assertTrue(staged.match_result.candidates_ranked[0].get("ai_recommended"))
 
     def test_tier1_unknown_matched_id_escalates_or_resolves_by_title(self):
-        """Tier 1 matched_id='Unknown' resolves via title_hint when candidate is present or escalates/fetches TMDB when off-list."""
+        """Tier 1 matched_id='Unknown' resolves via title_hint when candidate is present or escalates/fetches TMDB when
+        off-list.
+        """
         bridge = AntigravityBridge(self.cfg)
 
         # Case A: Candidate pool contains TV Season 6 episodes; _lookup_candidate_in_pool resolves via title_hint
@@ -194,7 +198,8 @@ class TestRc13AiOverrideAndDiscIndexing(unittest.TestCase):
         }
         self.assertTrue(bridge._is_valid_topology_resolution(verified_t2, 0.90))
 
-        # Case C: Live consult() where brief has Movie candidates, Tier 1 CLI returns matched_id="Unknown" + title="Only Skin Deep",
+        # Case C: Live consult() where brief has Movie candidates, Tier 1 CLI returns matched_id="Unknown" +
+        # title="Only Skin Deep",
         # and tmdb_client dynamically supplies Season 6 episodes so _evaluate_candidate_hit resolves S06E02!
         mock_tmdb = MagicMock()
         mock_tmdb.search_tv.return_value = [{"id": 2281, "name": "Tales from the Crypt"}]
@@ -215,17 +220,20 @@ class TestRc13AiOverrideAndDiscIndexing(unittest.TestCase):
                 {"id": "11586", "title": "Tales from the Crypt", "year": 1972, "is_movie": True, "runtime": 92}
             ],
         }
-        with patch.object(bridge, "_has_live_sdk_backend", return_value=True), patch.object(
-            bridge,
-            "_consult_via_sdk",
-            return_value={
-                "matched_id": "Unknown",
-                "resolution_type": "single_episode",
-                "title": "Only Skin Deep",
-                "episode_number": 2,
-                "confidence": 0.99,
-                "reasoning": "Identified S06E02 'Only Skin Deep'",
-            },
+        with (
+            patch.object(bridge, "_has_live_sdk_backend", return_value=True),
+            patch.object(
+                bridge,
+                "_consult_via_sdk",
+                return_value={
+                    "matched_id": "Unknown",
+                    "resolution_type": "single_episode",
+                    "title": "Only Skin Deep",
+                    "episode_number": 2,
+                    "confidence": 0.99,
+                    "reasoning": "Identified S06E02 'Only Skin Deep'",
+                },
+            ),
         ):
             res = bridge.consult(brief, tmdb_client=mock_tmdb, max_tier_override=1)
             self.assertEqual(res["matched_id"], "S06E02")
@@ -235,7 +243,9 @@ class TestRc13AiOverrideAndDiscIndexing(unittest.TestCase):
             self.assertIsNotNone(res.get("matched_candidate"))
 
     def test_single_episode_resolution_type_normalized_at_tier3(self):
-        """Tier 3 returning resolution_type='single_episode' is normalized to 'single' and satisfies _is_valid_topology_resolution."""
+        """Tier 3 returning resolution_type='single_episode' is normalized to 'single' and satisfies
+        _is_valid_topology_resolution.
+        """
         self.assertEqual(AntigravityBridge._normalize_resolution_type("single_episode"), "single")
         self.assertEqual(AntigravityBridge._normalize_resolution_type("episode"), "single")
         self.assertEqual(AntigravityBridge._normalize_resolution_type("double_episode"), "multi_episode")
@@ -255,7 +265,7 @@ class TestRc13AiOverrideAndDiscIndexing(unittest.TestCase):
         self.assertTrue(AntigravityBridge._is_valid_topology_resolution(t3_res, 0.90))
 
     def test_ai_tv_override_flips_movie_match_and_pins_candidate(self):
-        """Orchestrator _apply_ai_resolution_to_item flips false Movie match to TV, sets S06E01, and pins AI candidate."""
+        """Orchestrator _apply_ai_resolution_to_item flips false Movie match to TV S06E01."""
         src = self.src_dir / "TALES FROM THE CRYPT SEASON 6 DISC 1-B1.mkv"
         src.write_bytes(b"\x00" * 2048)
         st_dir = self.staging_dir / "Tales_1972"

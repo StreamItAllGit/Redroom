@@ -1,14 +1,21 @@
 """Comprehensive end-to-end test suite for Redroom v1.0.0-rc.6:
-- Antigravity runtime & CLI discovery (`localharness.exe` verified, GUI `Antigravity.exe` excluded, custom `agy` CLI path)
-- Multi-backend SDK configuration (`LocalAgentConfig`, `LocalOpenAIAgentConfig`), `.env` key loading, `clear_gemini_api_key`, and `/api/v1/ai/test`
-- All 9 Tier 2/3 investigative sensory tools (`inspect_subtitle_transcript` 8,000c + multi-track + `[start_sec, end_sec]` + `target_file`,
-  valid-JSON 38-episode `fetch_tmdb_candidates`, `fetch_tmdb_episode_groups` DVD Order, `inspect_container_and_chapters`,
+- Antigravity runtime & CLI discovery (`localharness.exe` verified, GUI `Antigravity.exe` excluded, custom `agy` CLI
+path)
+- Multi-backend SDK configuration (`LocalAgentConfig`, `LocalOpenAIAgentConfig`), `.env` key loading,
+`clear_gemini_api_key`, and `/api/v1/ai/test`
+- All 9 Tier 2/3 investigative sensory tools (`inspect_subtitle_transcript` 8,000c + multi-track + `[start_sec,
+end_sec]` + `target_file`,
+  valid-JSON 38-episode `fetch_tmdb_candidates`, `fetch_tmdb_episode_groups` DVD Order,
+  `inspect_container_and_chapters`,
   `inspect_disc_folder_topology`, `transcribe_audio_window`, and `extract_video_frames_for_vision` via real `ffmpeg`)
 - 5-topology resolution schema (`single`, `multi_episode`, `split_segments`, `part_continuation`, `extra_featurette`)
-- End-to-end irregular cross-file split + stitch (`DISC1_T01.mkv` = `S01E01` + `S01E02 pt1`, `DISC1_T02.mkv` = `S01E02 pt2`)
-  via `POST /api/v1/ai/solve-folder` using real `mkvmerge` splitting & `mkvmerge +` concatenation, timestamp-shifted SRT merging,
+- End-to-end irregular cross-file split + stitch (`DISC1_T01.mkv` = `S01E01` + `S01E02 pt1`, `DISC1_T02.mkv` =
+`S01E02 pt2`)
+  via `POST /api/v1/ai/solve-folder` using real `mkvmerge` splitting & `mkvmerge +` concatenation, timestamp-shifted
+  SRT merging,
   `.staging` reload persistence, and reference-counted raw source cleanup on promotion.
 """
+
 import json
 import os
 import shutil
@@ -193,7 +200,9 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
         )
         self.assertFalse(AntigravityBridge._is_gui_antigravity_binary(Path(r"C:\Tools\agy\agy.exe")))
 
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": "", "ANTIGRAVITY_CLI_PATH": ""}, clear=False):
+        with patch.dict(
+            os.environ, {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": "", "ANTIGRAVITY_CLI_PATH": ""}, clear=False
+        ):
             rt_unauth = AntigravityBridge.discover_runtime_environment(self.cfg)
             self.assertTrue(rt_unauth["sdk_installed"])
             self.assertTrue(rt_unauth["localharness_exists"])
@@ -224,12 +233,11 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
 
             # Multi-backend SDK AgentConfig construction: Gemini API Key vs Zero-Key Local OpenAI
             synthetic_token = f"unit-fixture-{id(self)}"
-            setattr(self.cfg, "gemini_api_key", synthetic_token)
+            self.cfg.gemini_api_key = synthetic_token
             bridge_gem = AntigravityBridge(self.cfg)
             import google.antigravity as agy
-            sdk_cfg_gem = bridge_gem._create_sdk_agent_config(
-                agy, api_key=synthetic_token, model="gemini-2.5-flash"
-            )
+
+            sdk_cfg_gem = bridge_gem._create_sdk_agent_config(agy, api_key=synthetic_token, model="gemini-2.5-flash")
             self.assertIsInstance(sdk_cfg_gem, agy.LocalAgentConfig)
 
             self.cfg.clear_gemini_api_key()
@@ -237,9 +245,7 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
             self.cfg.ai_local_openai_url = "http://127.0.0.1:11434/v1"
             self.cfg.ai_local_model_name = "gemma3"
             bridge_loc = AntigravityBridge(self.cfg)
-            sdk_cfg_loc = bridge_loc._create_sdk_agent_config(
-                agy, api_key="", model="gemini-2.5-flash"
-            )
+            sdk_cfg_loc = bridge_loc._create_sdk_agent_config(agy, api_key="", model="gemini-2.5-flash")
             self.assertIsInstance(sdk_cfg_loc, agy.LocalOpenAIAgentConfig)
             self.cfg.ai_local_openai_url = ""
 
@@ -273,17 +279,19 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
         item1 = self._stage_synthetic_tv_item(
             t1, "aa1101", "Cowboy Bebop", 1998, 1, 1, "Unknown", 5.0, master_t1, extra_srts={"Commentary.srt": comm_t1}
         )
-        self._stage_synthetic_tv_item(
-            t2, "aa1102", "Cowboy Bebop", 1998, 1, 2, "Unknown", 3.0, master_t2
-        )
+        self._stage_synthetic_tv_item(t2, "aa1102", "Cowboy Bebop", 1998, 1, 2, "Unknown", 3.0, master_t2)
 
         orch = RedroomWebOrchestrator(self.cfg)
         orch.reload_staged_from_disk(broadcast=False)
         folder_ctx = orch._build_folder_context_payload(t1)
 
         mock_tmdb = MagicMock()
-        mock_tmdb.search_tv.return_value = [{"id": 1400, "name": "Cowboy Bebop", "first_air_date": "1998-04-03", "overview": "Space bounty hunters."}]
-        mock_tmdb.search_tv_resilient.return_value = [{"id": 1400, "name": "Cowboy Bebop", "first_air_date": "1998-04-03", "overview": "Space bounty hunters."}]
+        mock_tmdb.search_tv.return_value = [
+            {"id": 1400, "name": "Cowboy Bebop", "first_air_date": "1998-04-03", "overview": "Space bounty hunters."}
+        ]
+        mock_tmdb.search_tv_resilient.return_value = [
+            {"id": 1400, "name": "Cowboy Bebop", "first_air_date": "1998-04-03", "overview": "Space bounty hunters."}
+        ]
         mock_tmdb.get_tv_details.return_value = {"id": 1400, "name": "Cowboy Bebop", "first_air_date": "1998-04-03"}
         mock_tmdb.get_tv_external_ids.return_value = {"tvdb_id": 76885}
         # 38 episodes with long synopses that used to truncate mid-JSON at 5,500 chars!
@@ -310,7 +318,13 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
                     "name": "Disc 1",
                     "order": 1,
                     "episodes": [
-                        {"episode_number": 10, "season_number": 1, "name": "Ganymede Elegy", "runtime": 24, "overview": "Jet visits Ganymede."}
+                        {
+                            "episode_number": 10,
+                            "season_number": 1,
+                            "name": "Ganymede Elegy",
+                            "runtime": 24,
+                            "overview": "Jet visits Ganymede.",
+                        }
                     ],
                 }
             ],
@@ -388,6 +402,7 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
 
         # Tool 8: Targeted audio window ASR (real ffmpeg WAV slice + mocked Whisper model)
         from types import SimpleNamespace
+
         with patch("redroom.core.asr.LocalASREngine") as MockASR:
             mock_model = MagicMock()
             mock_model.transcribe.return_value = (
@@ -410,8 +425,9 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
             coro.close()
             return "Frame @ 00:00:01: SESSION #1 ASTEROID BLUES (Written by Keiko Nobumoto)"
 
-        with patch.object(bridge, "_has_live_sdk_backend", return_value=True), patch.object(
-            bridge, "_run_coro_sync", side_effect=_fake_sync_coro
+        with (
+            patch.object(bridge, "_has_live_sdk_backend", return_value=True),
+            patch.object(bridge, "_run_coro_sync", side_effect=_fake_sync_coro),
         ):
             vision_live_txt = extract_frames("1.0", "")
             self.assertIn("ASTEROID BLUES", vision_live_txt)
@@ -471,7 +487,14 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
         bonus_mkv = self.cfg.source_dir / "DISC1_BONUS.mkv"
         _synthesize_real_mkv(self.cfg, bonus_mkv, duration_sec=2.5)
         staged_bonus = self._stage_synthetic_tv_item(
-            bonus_mkv, "bb2201", "Avatar", 2005, 1, 99, "Unknown Track", 2.5,
+            bonus_mkv,
+            "bb2201",
+            "Avatar",
+            2005,
+            1,
+            99,
+            "Unknown Track",
+            2.5,
             "1\n00:00:00,500 --> 00:00:02,000\nCreating Avatar featurette.\n",
         )
         orch = RedroomWebOrchestrator(self.cfg)
@@ -525,16 +548,10 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
             "1\n00:00:00,500 --> 00:00:02,500\n[MUSIC] Episode One opening line!\n\n"
             "2\n00:00:04,300 --> 00:00:05,700\nEpisode Two Part One cliffhanger start!\n"
         )
-        srt_t2 = (
-            "1\n00:00:00,400 --> 00:00:02,600\nEpisode Two Part Two conclusion line!\n"
-        )
+        srt_t2 = "1\n00:00:00,400 --> 00:00:02,600\nEpisode Two Part Two conclusion line!\n"
 
-        self._stage_synthetic_tv_item(
-            raw_t1, "cc3301", "Mystery Show", 2021, 1, 1, "Unverified T1", 6.0, srt_t1
-        )
-        self._stage_synthetic_tv_item(
-            raw_t2, "cc3302", "Mystery Show", 2021, 1, 2, "Unverified T2", 3.0, srt_t2
-        )
+        self._stage_synthetic_tv_item(raw_t1, "cc3301", "Mystery Show", 2021, 1, 1, "Unverified T1", 6.0, srt_t1)
+        self._stage_synthetic_tv_item(raw_t2, "cc3302", "Mystery Show", 2021, 1, 2, "Unverified T2", 3.0, srt_t2)
 
         orch = RedroomWebOrchestrator(self.cfg)
         self.assertEqual(len(orch.staged_items), 2)
@@ -641,7 +658,9 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
                 # Promote stitched S01E02 -> passes derived-container CRC32 verification AND purges BOTH raw sources!
                 prom2 = client.post(f"/api/v1/items/{ep2_id}/promote", json={"force": True}).json()
                 self.assertTrue(prom2["ok"])
-                self.assertFalse(raw_t1.exists(), "DISC1_T01.mkv should be purged after final dependent segment promotes")
+                self.assertFalse(
+                    raw_t1.exists(), "DISC1_T01.mkv should be purged after final dependent segment promotes"
+                )
                 self.assertFalse(raw_t2.exists(), "DISC1_T02.mkv should be purged after stitched episode promotes")
 
         # Confirm both promoted episodes exist in Processed library
@@ -678,13 +697,30 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
         _synthesize_real_mkv(self.cfg, t_b, duration_sec=2.0)
 
         self._stage_synthetic_tv_item(
-            t_a, "dd4401", "Space Show", 1999, 2, 1, "Guess", 1440.0,
+            t_a,
+            "dd4401",
+            "Space Show",
+            1999,
+            2,
+            1,
+            "Guess",
+            1440.0,
             "1\n00:00:01,000 --> 00:00:03,000\nWelcome to Venus Waltz in the floating Venus biosphere with Faye!\n",
             candidates_ranked=cands,
         )
         self._stage_synthetic_tv_item(
-            t_b, "dd4402", "Space Show", 1999, 2, 2, "Guess", 1440.0,
-            "1\n00:00:01,000 --> 00:00:03,000\nGalactic Heist begins as Spike steals the bounty aboard the casino cruiser!\n",
+            t_b,
+            "dd4402",
+            "Space Show",
+            1999,
+            2,
+            2,
+            "Guess",
+            1440.0,
+            (
+                "1\n00:00:01,000 --> 00:00:03,000\nGalactic Heist begins as Spike steals the bounty aboard the "
+                "casino cruiser!\n"
+            ),
             candidates_ranked=cands,
         )
 

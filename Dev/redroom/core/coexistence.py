@@ -1,16 +1,17 @@
-"""
-@module: redroom.core.coexistence
-@purpose: Inter-app media library coexistence engine (.hklock, .mkv.hash sidecars, .coexistence.json & peer probing).
-@depends-on: json, os, time, urllib.request, contextlib, pathlib, typing, foundation_core.locks, redroom.__version__, redroom.core.hashing
-@exports: is_sister_temp_or_meta_file, has_active_foreign_hklock, acquire_directory_hklock, write_mkv_hash_sidecar, try_read_mkv_hash_sidecar, get_coexistence_status, sync_coexistence_manifest
-"""
+# @module: redroom.core.coexistence
+# @purpose: Inter-app media library coexistence engine (.hklock, .mkv.hash, .coexistence.json).
+# @depends-on: contextlib, json, os, pathlib, time, urllib.request, foundation_core.locks, redroom, redroom.core.hashing
+# @exports: is_sister_temp_or_meta_file, has_active_foreign_hklock, acquire_directory_hklock, get_coexistence_status
+"""Inter-app media library coexistence engine for Redroom and sister apps."""
+
 import json
 import os
 import time
 import urllib.request
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any
 
 from foundation_core.locks import PidSentinelLock, get_process_state, utc_iso_ms
 from redroom import __version__
@@ -38,12 +39,12 @@ def _is_local_pid_alive(pid: int) -> bool:
     return alive
 
 
-def has_active_foreign_hklock(target_dir: Path, stop_root: Optional[Path] = None) -> Optional[Dict[str, Any]]:
+def has_active_foreign_hklock(target_dir: Path, stop_root: Path | None = None) -> dict[str, Any] | None:
     """Checks `target_dir` and its parent chain up to `stop_root` for an active foreign `.hklock` file."""
     my_pid = os.getpid()
     now_ts = time.time()
 
-    search_dirs: List[Path] = []
+    search_dirs: list[Path] = []
     cur = Path(target_dir)
     stop_resolved = None
     if stop_root is not None:
@@ -130,21 +131,21 @@ def acquire_directory_hklock(target_dir: Path, operation: str = "promotion") -> 
 def write_mkv_hash_sidecar(
     mkv_path: Path,
     crc32_hex: str,
-    size_bytes: Optional[int] = None,
-    mtime_ns: Optional[int] = None,
-) -> Optional[Path]:
+    size_bytes: int | None = None,
+    mtime_ns: int | None = None,
+) -> Path | None:
     """Writes `<File>.mkv.hash` sidecar alongside `mkv_path`."""
     _ = mtime_ns
     return write_hash_sidecar(mkv_path, crc32_hex, size_bytes=size_bytes)
 
 
-def try_read_mkv_hash_sidecar(mkv_path: Path, expected_size: Optional[int] = None) -> Optional[str]:
+def try_read_mkv_hash_sidecar(mkv_path: Path, expected_size: int | None = None) -> str | None:
     """Reads `<File>.mkv.hash` if present and returns its 8-char uppercase CRC32 if byte size matches."""
     digest = read_hash_sidecar(mkv_path, expected_size=expected_size)
     return digest.crc32 if digest is not None else None
 
 
-def _probe_sister_status(url: str, timeout_s: float = 0.25) -> Optional[Dict[str, Any]]:
+def _probe_sister_status(url: str, timeout_s: float = 0.25) -> dict[str, Any] | None:
     try:
         req = urllib.request.Request(url, headers={"Accept": "application/json"})
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
@@ -156,7 +157,7 @@ def _probe_sister_status(url: str, timeout_s: float = 0.25) -> Optional[Dict[str
     return None
 
 
-def _count_active_hklocks(roots: List[str]) -> int:
+def _count_active_hklocks(roots: list[str]) -> int:
     count = 0
     now_ts = time.time()
     for r_str in roots:
@@ -172,13 +173,13 @@ def _count_active_hklocks(roots: List[str]) -> int:
     return count
 
 
-def get_coexistence_status(config: Any) -> Dict[str, Any]:
+def get_coexistence_status(config: Any) -> dict[str, Any]:
     """Builds sister-app coexistence payload and synchronizes `<MediaLibraryRoot>\\.coexistence.json`."""
-    roots: List[str] = []
+    roots: list[str] = []
     proc = getattr(config, "processed_dir", None)
     if proc:
         roots.append(str(proc))
-    for lib_r in (getattr(config, "media_libraries", None) or []):
+    for lib_r in getattr(config, "media_libraries", None) or []:
         s_r = str(lib_r)
         if s_r and s_r not in roots:
             roots.append(s_r)
@@ -186,13 +187,21 @@ def get_coexistence_status(config: Any) -> Dict[str, Any]:
     auto_align = bool(getattr(config, "auto_align_with_sister_apps", False))
     write_hash = bool(getattr(config, "write_hash_sidecars_on_promote", True))
 
-    detected_conflicts: List[Dict[str, Any]] = []
-    peers_seen: Dict[str, Any] = {}
-    peer_statuses: Dict[str, Dict[str, Any]] = {}
+    detected_conflicts: list[dict[str, Any]] = []
+    peers_seen: dict[str, Any] = {}
+    peer_statuses: dict[str, dict[str, Any]] = {}
 
     peer_Specs = (
-        ("housekeeping", 5178, ("http://127.0.0.1:5178/api/v1/coexistence/status", "http://127.0.0.1:5178/api/v1/health")),
-        ("shadowlibrary", 5179, ("http://127.0.0.1:5179/api/v1/coexistence/status", "http://127.0.0.1:5179/api/v1/health")),
+        (
+            "housekeeping",
+            5178,
+            ("http://127.0.0.1:5178/api/v1/coexistence/status", "http://127.0.0.1:5178/api/v1/health"),
+        ),
+        (
+            "shadowlibrary",
+            5179,
+            ("http://127.0.0.1:5179/api/v1/coexistence/status", "http://127.0.0.1:5179/api/v1/health"),
+        ),
         ("greenroom", 8420, ("http://127.0.0.1:8420/api/v1/coexistence/status", "http://127.0.0.1:8420/api/v1/health")),
     )
     for peer_app, port, urls in peer_Specs:
@@ -224,22 +233,26 @@ def get_coexistence_status(config: Any) -> Dict[str, Any]:
 
     hk = peers_seen.get("housekeeping")
     if isinstance(hk, dict) and (hk.get("settings") or {}).get("preserveSubtitleSuite") is False:
-        detected_conflicts.append({
-            "peerApp": "housekeeping",
-            "code": "subtitle_sidecar_prune_risk",
-            "message": "Housekeeping has preserveSubtitleSuite disabled on shared media root.",
-            "recommendedPreset": "align_housekeeping_media_parity",
-        })
+        detected_conflicts.append(
+            {
+                "peerApp": "housekeeping",
+                "code": "subtitle_sidecar_prune_risk",
+                "message": "Housekeeping has preserveSubtitleSuite disabled on shared media root.",
+                "recommendedPreset": "align_housekeeping_media_parity",
+            }
+        )
     if not write_hash:
-        detected_conflicts.append({
-            "peerApp": "housekeeping",
-            "code": "hash_sidecar_bridge_disabled",
-            "message": "Redroom .mkv.hash sidecar emission is disabled for shared media library roots.",
-            "recommendedPreset": "align_housekeeping_media_parity",
-        })
+        detected_conflicts.append(
+            {
+                "peerApp": "housekeeping",
+                "code": "hash_sidecar_bridge_disabled",
+                "message": "Redroom .mkv.hash sidecar emission is disabled for shared media library roots.",
+                "recommendedPreset": "align_housekeeping_media_parity",
+            }
+        )
 
     hklock_count = _count_active_hklocks(roots)
-    status_payload: Dict[str, Any] = {
+    status_payload: dict[str, Any] = {
         "ok": True,
         "appId": "redroom",
         "version": __version__,
@@ -264,7 +277,7 @@ def get_coexistence_status(config: Any) -> Dict[str, Any]:
     return status_payload
 
 
-def sync_coexistence_manifest(config: Any, status_payload: Optional[Dict[str, Any]] = None) -> None:
+def sync_coexistence_manifest(config: Any, status_payload: dict[str, Any] | None = None) -> None:
     """Publishes Redroom's coexistence state to `<ProcessedDir>\\.coexistence.json`."""
     proc = getattr(config, "processed_dir", None)
     if not proc:
@@ -273,7 +286,7 @@ def sync_coexistence_manifest(config: Any, status_payload: Optional[Dict[str, An
     if not proc_path.exists():
         return
     coex_file = proc_path / ".coexistence.json"
-    existing: Dict[str, Any] = {"schemaVersion": 1, "apps": {}}
+    existing: dict[str, Any] = {"schemaVersion": 1, "apps": {}}
     if coex_file.exists():
         try:
             loaded = json.loads(coex_file.read_text(encoding="utf-8"))

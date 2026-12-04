@@ -6,6 +6,7 @@
 - ASR duration limit: duration_seconds=None extracts full rip without '-t 300.0'.
 - Batch micro-prompt building and consultation via AntigravityBridge.
 """
+
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -25,13 +26,14 @@ class TestPipelineV120(unittest.TestCase):
             staging_dir=Path(r"F:\Scratch\you\staging_v120_test"),
             processed_dir=Path(r"F:\Scratch\you\processed_v120_test"),
             scratch_dir=Path(r"F:\Scratch\you"),
-            log_dir=Path(r"F:\Scratch\you\staging_v120_test\logs")
+            log_dir=Path(r"F:\Scratch\you\staging_v120_test\logs"),
         )
         self.config.staging_dir.mkdir(parents=True, exist_ok=True)
         self.pipeline = MediaPipeline(self.config)
 
     def tearDown(self):
         import shutil
+
         self.config.close_logger()
         shutil.rmtree(self.config.staging_dir, ignore_errors=True)
 
@@ -44,22 +46,48 @@ class TestPipelineV120(unittest.TestCase):
             path=fake_mkv,
             filename=fake_mkv.name,
             size_bytes=1000000,
-            duration_seconds=2700.0, # 45 minutes
+            duration_seconds=2700.0,  # 45 minutes
             subtitle_tracks=[TrackInfo(0, "subtitles", "subrip", "en", "English", False, False)],
-            chapters=[]
+            chapters=[],
         )
 
-        with patch.object(self.pipeline.prober, "probe", return_value=mock_probe), \
-             patch.object(self.pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True), \
-             patch.object(self.pipeline.sub_mgr, "extract_dialogue_samples", return_value={"opening": "run", "all": "run for your life"}), \
-             patch.object(self.pipeline.tmdb, "search_tv", return_value=[{"id": 1, "name": "Doctor Who", "first_air_date": "2005-03-26"}]), \
-             patch.object(self.pipeline.tmdb, "search_movie", return_value=[{"id": 99, "title": "Doctor Who: The Movie", "release_date": "1996-05-12", "runtime": 89}]), \
-             patch.object(self.pipeline.tmdb, "get_tv_season", return_value={"episodes": [
-                 {"episode_number": 1, "name": "Rose", "runtime": 45, "overview": "Rose Tyler meets a mysterious Doctor."}
-             ]}), \
-             patch.object(self.pipeline, "safe_link_or_copy"):
-
+        with (
+            patch.object(self.pipeline.prober, "probe", return_value=mock_probe),
+            patch.object(self.pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True),
+            patch.object(
+                self.pipeline.sub_mgr,
+                "extract_dialogue_samples",
+                return_value={"opening": "run", "all": "run for your life"},
+            ),
+            patch.object(
+                self.pipeline.tmdb,
+                "search_tv",
+                return_value=[{"id": 1, "name": "Doctor Who", "first_air_date": "2005-03-26"}],
+            ),
+            patch.object(
+                self.pipeline.tmdb,
+                "search_movie",
+                return_value=[
+                    {"id": 99, "title": "Doctor Who: The Movie", "release_date": "1996-05-12", "runtime": 89}
+                ],
+            ),
+            patch.object(
+                self.pipeline.tmdb,
+                "get_tv_season",
+                return_value={
+                    "episodes": [
+                        {
+                            "episode_number": 1,
+                            "name": "Rose",
+                            "runtime": 45,
+                            "overview": "Rose Tyler meets a mysterious Doctor.",
+                        }
+                    ]
+                },
+            ),
+            patch.object(self.pipeline, "safe_link_or_copy"),
+        ):
             item = self.pipeline.process_file(fake_mkv, staging_root=self.config.staging_dir)
 
             self.assertIsNotNone(item)
@@ -77,17 +105,27 @@ class TestPipelineV120(unittest.TestCase):
             path=fake_mkv,
             filename=fake_mkv.name,
             size_bytes=2000000,
-            duration_seconds=5400.0, # 90 minutes
+            duration_seconds=5400.0,  # 90 minutes
             subtitle_tracks=[TrackInfo(0, "subtitles", "subrip", "en", "English", False, False)],
             chapters=[
                 ChapterInfo(1, 0, "00:00:00.000", "Chapter 1"),
-                ChapterInfo(2, 2700000, "00:45:00.000", "Chapter 2") # Split at 45 min
-            ]
+                ChapterInfo(2, 2700000, "00:45:00.000", "Chapter 2"),  # Split at 45 min
+            ],
         )
 
         episodes = [
-            {"episode_number": 5, "name": "Haunted Castle", "runtime": 45, "overview": "Ghost castle mystery with knights and specters."},
-            {"episode_number": 6, "name": "Space Station", "runtime": 45, "overview": "Astronauts explore an abandoned satellite."}
+            {
+                "episode_number": 5,
+                "name": "Haunted Castle",
+                "runtime": 45,
+                "overview": "Ghost castle mystery with knights and specters.",
+            },
+            {
+                "episode_number": 6,
+                "name": "Space Station",
+                "runtime": 45,
+                "overview": "Astronauts explore an abandoned satellite.",
+            },
         ]
 
         def fake_slice_srt(src, start_ms, end_ms, dst):
@@ -100,20 +138,39 @@ class TestPipelineV120(unittest.TestCase):
                 return {"opening": "haunted castle ghost knight", "all": "specters in the castle"}
             return {"opening": "space station satellite astronaut", "all": "orbiting space station"}
 
-        split_part1 = self.config.staging_dir / "TV Shows" / "Cartoon Show (2010)" / "Season 01" / "Cartoon Show (2010) - S01E05" / "p1.mkv"
-        split_part2 = self.config.staging_dir / "TV Shows" / "Cartoon Show (2010)" / "Season 01" / "Cartoon Show (2010) - S01E06" / "p2.mkv"
+        split_part1 = (
+            self.config.staging_dir
+            / "TV Shows"
+            / "Cartoon Show (2010)"
+            / "Season 01"
+            / "Cartoon Show (2010) - S01E05"
+            / "p1.mkv"
+        )
+        split_part2 = (
+            self.config.staging_dir
+            / "TV Shows"
+            / "Cartoon Show (2010)"
+            / "Season 01"
+            / "Cartoon Show (2010) - S01E06"
+            / "p2.mkv"
+        )
 
-        with patch.object(self.pipeline.prober, "probe", return_value=mock_probe), \
-             patch.object(self.pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True), \
-             patch.object(self.pipeline.sub_mgr, "slice_srt", side_effect=fake_slice_srt), \
-             patch.object(self.pipeline.sub_mgr, "extract_dialogue_samples", side_effect=fake_extract_samples), \
-             patch.object(self.pipeline.tmdb, "search_tv", return_value=[{"id": 10, "name": "Cartoon Show", "first_air_date": "2010-01-01"}]), \
-             patch.object(self.pipeline.tmdb, "search_movie", return_value=[]), \
-             patch.object(self.pipeline.tmdb, "get_tv_season", return_value={"episodes": episodes}), \
-             patch.object(self.pipeline.splitter, "split_compilation", return_value=[split_part1, split_part2]), \
-             patch.object(self.pipeline, "safe_link_or_copy"):
-
+        with (
+            patch.object(self.pipeline.prober, "probe", return_value=mock_probe),
+            patch.object(self.pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True),
+            patch.object(self.pipeline.sub_mgr, "slice_srt", side_effect=fake_slice_srt),
+            patch.object(self.pipeline.sub_mgr, "extract_dialogue_samples", side_effect=fake_extract_samples),
+            patch.object(
+                self.pipeline.tmdb,
+                "search_tv",
+                return_value=[{"id": 10, "name": "Cartoon Show", "first_air_date": "2010-01-01"}],
+            ),
+            patch.object(self.pipeline.tmdb, "search_movie", return_value=[]),
+            patch.object(self.pipeline.tmdb, "get_tv_season", return_value={"episodes": episodes}),
+            patch.object(self.pipeline.splitter, "split_compilation", return_value=[split_part1, split_part2]),
+            patch.object(self.pipeline, "safe_link_or_copy"),
+        ):
             item = self.pipeline.process_file(fake_mkv, staging_root=self.config.staging_dir)
 
             self.assertIsNotNone(item)
@@ -135,7 +192,7 @@ class TestPipelineV120(unittest.TestCase):
             size_bytes=1000,
             duration_seconds=1000.0,
             subtitle_tracks=[TrackInfo(0, "subtitles", "S_HDMV/PGS", "en", "English", is_hearing_impaired=True)],
-            chapters=[]
+            chapters=[],
         )
 
         with patch.object(sub_mgr, "extract_track_to_srt") as mock_extract:
@@ -155,22 +212,44 @@ class TestPipelineV120(unittest.TestCase):
             size_bytes=1000000,
             duration_seconds=2700.0,
             subtitle_tracks=[TrackInfo(0, "subtitles", "subrip", "en", "English", False, False)],
-            chapters=[]
+            chapters=[],
         )
 
         s1_episodes = [{"episode_number": 1, "name": "S1 Ep", "runtime": 45, "overview": "unrelated pilot plot"}]
-        s2_episodes = [{"episode_number": 3, "name": "The Great Match", "runtime": 45, "overview": "treasure island pirate gold"}]
+        s2_episodes = [
+            {"episode_number": 3, "name": "The Great Match", "runtime": 45, "overview": "treasure island pirate gold"}
+        ]
 
-        with patch.object(self.pipeline.prober, "probe", return_value=mock_probe), \
-             patch.object(self.pipeline.prober, "is_file_locked", return_value=False), \
-             patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True), \
-             patch.object(self.pipeline.sub_mgr, "extract_dialogue_samples", return_value={"opening": "The Great Match treasure island pirate gold", "all": "The Great Match treasure island pirate gold"}), \
-             patch.object(self.pipeline.tmdb, "search_tv", return_value=[{"id": 50, "name": "Adventure Series", "first_air_date": "2015-01-01"}]), \
-             patch.object(self.pipeline.tmdb, "search_movie", return_value=[]), \
-             patch.object(self.pipeline.tmdb, "get_tv_details", return_value={"seasons": [{"season_number": 1}, {"season_number": 2}]}), \
-             patch.object(self.pipeline.tmdb, "get_tv_season", side_effect=lambda sid, snum: {"episodes": s1_episodes} if snum == 1 else {"episodes": s2_episodes}), \
-             patch.object(self.pipeline, "safe_link_or_copy"):
-
+        with (
+            patch.object(self.pipeline.prober, "probe", return_value=mock_probe),
+            patch.object(self.pipeline.prober, "is_file_locked", return_value=False),
+            patch.object(self.pipeline.sub_mgr, "extract_track_to_srt", return_value=True),
+            patch.object(
+                self.pipeline.sub_mgr,
+                "extract_dialogue_samples",
+                return_value={
+                    "opening": "The Great Match treasure island pirate gold",
+                    "all": "The Great Match treasure island pirate gold",
+                },
+            ),
+            patch.object(
+                self.pipeline.tmdb,
+                "search_tv",
+                return_value=[{"id": 50, "name": "Adventure Series", "first_air_date": "2015-01-01"}],
+            ),
+            patch.object(self.pipeline.tmdb, "search_movie", return_value=[]),
+            patch.object(
+                self.pipeline.tmdb,
+                "get_tv_details",
+                return_value={"seasons": [{"season_number": 1}, {"season_number": 2}]},
+            ),
+            patch.object(
+                self.pipeline.tmdb,
+                "get_tv_season",
+                side_effect=lambda sid, snum: {"episodes": s1_episodes} if snum == 1 else {"episodes": s2_episodes},
+            ),
+            patch.object(self.pipeline, "safe_link_or_copy"),
+        ):
             item = self.pipeline.process_file(fake_mkv, staging_root=self.config.staging_dir)
 
             self.assertIsNotNone(item)
@@ -197,11 +276,13 @@ class TestPipelineV120(unittest.TestCase):
 
             # Check last call
             with patch.object(self.config, "run_cmd") as mock_spy:
+
                 def spy_run_cmd(cmd, stdout=None, stderr=None):
                     out_wav.write_bytes(b"RIFF" + b"\x00" * 2000)
                     mock_res = MagicMock()
                     mock_res.returncode = 0
                     return mock_res
+
                 mock_spy.side_effect = spy_run_cmd
 
                 asr.extract_audio_segment(mkv_path, start_seconds=0.0, duration_seconds=None, output_wav=out_wav)
@@ -226,8 +307,8 @@ class TestPipelineV120(unittest.TestCase):
                 "dialogue_samples": {"opening": "rocket launch station"},
                 "candidates": [
                     {"id": "S01E01", "name": "Blast Off", "runtime": 45, "overview": "rocket launch station countdown"},
-                    {"id": "S01E02", "name": "Orbit", "runtime": 45, "overview": "floating in zero gravity"}
-                ]
+                    {"id": "S01E02", "name": "Orbit", "runtime": 45, "overview": "floating in zero gravity"},
+                ],
             },
             {
                 "key": "disc1_t02.mkv",
@@ -237,9 +318,9 @@ class TestPipelineV120(unittest.TestCase):
                 "dialogue_samples": {"opening": "floating in zero gravity"},
                 "candidates": [
                     {"id": "S01E01", "name": "Blast Off", "runtime": 45, "overview": "rocket launch station countdown"},
-                    {"id": "S01E02", "name": "Orbit", "runtime": 45, "overview": "floating in zero gravity"}
-                ]
-            }
+                    {"id": "S01E02", "name": "Orbit", "runtime": 45, "overview": "floating in zero gravity"},
+                ],
+            },
         ]
 
         batch_brief = bridge.build_batch_micro_prompt(items)

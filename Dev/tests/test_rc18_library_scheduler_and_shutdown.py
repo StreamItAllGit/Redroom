@@ -79,15 +79,11 @@ class TestRC18LibrarySchedulerAndShutdown(unittest.TestCase):
             with patch.object(orch.sse, "publish") as mock_pub:
                 orch.shutdown_engine()
                 self.assertTrue(orch._is_shutting_down.is_set())
-                self.assertTrue(
-                    any(call.args and call.args[0] == "shutdown" for call in mock_pub.call_args_list)
-                )
+                self.assertTrue(any(call.args and call.args[0] == "shutdown" for call in mock_pub.call_args_list))
             cfg.close_logger()
 
     def test_phase2_installer_encoded_command_and_redroom_exe_termination(self) -> None:
-        installer_cs = "\n".join(
-            p.read_text(encoding="utf-8") for p in sorted((DEV_ROOT / "installer").glob("*.cs"))
-        )
+        installer_cs = "\n".join(p.read_text(encoding="utf-8") for p in sorted((DEV_ROOT / "installer").glob("*.cs")))
         self.assertIn("-EncodedCommand", installer_cs)
         self.assertIn("Convert.ToBase64String(Encoding.Unicode.GetBytes(", installer_cs)
         self.assertIn('Process.GetProcessesByName("Redroom")', installer_cs)
@@ -116,9 +112,7 @@ class TestRC18LibrarySchedulerAndShutdown(unittest.TestCase):
                     confidence=0.96,
                 ),
             )
-            (job_dir / ".staged_meta.json").write_text(
-                json.dumps(staged_item.to_dict(), indent=2), encoding="utf-8"
-            )
+            (job_dir / ".staged_meta.json").write_text(json.dumps(staged_item.to_dict(), indent=2), encoding="utf-8")
 
             cfg = RedroomConfig(
                 source_dir=root / "Source",
@@ -133,17 +127,12 @@ class TestRC18LibrarySchedulerAndShutdown(unittest.TestCase):
             )
             cfg.save()
 
-            with patch.object(
-                RedroomWebOrchestrator, "_promote_verified_if_auto_enabled"
-            ) as mock_promote:
+            with patch.object(RedroomWebOrchestrator, "_promote_verified_if_auto_enabled") as mock_promote:
                 orch = RedroomWebOrchestrator(config=cfg, defer_initial_scan=True)
                 orch.start_async_hydration()
                 orch.wait_for_hydration(timeout=5.0)
                 self.assertTrue(
-                    any(
-                        call.args and call.args[0] == "Initial Hydration"
-                        for call in mock_promote.call_args_list
-                    ),
+                    any(call.args and call.args[0] == "Initial Hydration" for call in mock_promote.call_args_list),
                     "Expected _promote_verified_if_auto_enabled('Initial Hydration') on startup",
                 )
 

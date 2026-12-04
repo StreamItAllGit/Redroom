@@ -1,4 +1,5 @@
 """Unit tests for the watcher debouncing, MKV filtering, and lock verification logic."""
+
 import tempfile
 import unittest
 from pathlib import Path

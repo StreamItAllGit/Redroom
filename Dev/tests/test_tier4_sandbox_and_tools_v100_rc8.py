@@ -3,13 +3,18 @@
   seeded `TOOL_REGISTRY.json`, `FOLDER_MANIFEST.json`, `srts/`, full sandbox file CRUD, and `finally:` teardown)
 - Triple-layered fail-closed sandbox containment:
   1. `resolve_sandbox_path` blocking `..`, host drive paths, `.internal/` tampering, and symlinks
-  2. CPython `sys.addaudithook` inside `sandbox_run_python_script` blocking out-of-sandbox file writes/deletes and `subprocess.Popen`
-  3. Antigravity SDK `build_sdk_pre_tool_hook` (`@hooks.pre_tool_call_decide`) blocking `run_command` and out-of-sandbox `create_file`/`edit_file`
+  2. CPython `sys.addaudithook` inside `sandbox_run_python_script` blocking out-of-sandbox file writes/deletes and
+  `subprocess.Popen`
+  3. Antigravity SDK `build_sdk_pre_tool_hook` (`@hooks.pre_tool_call_decide`) blocking `run_command` and
+  out-of-sandbox `create_file`/`edit_file`
 - Maintained & pathed Media Toolchain Registry (`RedroomConfig.forensic_tool_paths`, `run_registered_media_tool`):
-  real `ffprobe`, `mkvmerge -J`, `ffmpeg` frame crop -> `sandbox_inspect_image`, and `mkvextract tracks` -> Python analysis on a real `.mkv`,
-  plus strict blocking of OS shells (`cmd`, `powershell`), in-place mutators (`mkvpropedit`), and out-of-sandbox output paths
+  real `ffprobe`, `mkvmerge -J`, `ffmpeg` frame crop -> `sandbox_inspect_image`, and `mkvextract tracks` -> Python
+  analysis on a real `.mkv`,
+  plus strict blocking of OS shells (`cmd`, `powershell`), in-place mutators (`mkvpropedit`), and out-of-sandbox
+  output paths
 - End-to-end Tier 4 `consult()` & Web API (`GET /api/v1/state`, `POST /api/v1/config` HTTP 400 shell blocklist)
 """
+
 import asyncio
 import hashlib
 import json
@@ -51,10 +56,24 @@ def _synthesize_forensic_mkv(cfg: RedroomConfig, out_mkv: Path, duration_sec: fl
     ff_cmd = [
         cfg.ffmpeg_path,
         "-y",
-        "-f", "lavfi", "-i", f"testsrc=size=320x180:rate=10:duration={duration_sec}",
-        "-f", "lavfi", "-i", f"sine=frequency=440:duration={duration_sec}",
-        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "64k",
+        "-f",
+        "lavfi",
+        "-i",
+        f"testsrc=size=320x180:rate=10:duration={duration_sec}",
+        "-f",
+        "lavfi",
+        "-i",
+        f"sine=frequency=440:duration={duration_sec}",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "64k",
         str(raw_avi),
     ]
     r1 = subprocess.run(ff_cmd, capture_output=True, text=True, timeout=30)
@@ -64,11 +83,15 @@ def _synthesize_forensic_mkv(cfg: RedroomConfig, out_mkv: Path, duration_sec: fl
     if Path(cfg.mkvmerge_path).exists():
         mm_cmd = [
             cfg.mkvmerge_path,
-            "-o", str(out_mkv),
-            "--title", "DISC2_PLAYLIST_00802",
+            "-o",
+            str(out_mkv),
+            "--title",
+            "DISC2_PLAYLIST_00802",
             str(raw_avi),
-            "--language", "0:eng",
-            "--track-name", "0:Production Slate Subtitles",
+            "--language",
+            "0:eng",
+            "--track-name",
+            "0:Production Slate Subtitles",
             str(sub_srt),
         ]
         r2 = subprocess.run(mm_cmd, capture_output=True, text=True, timeout=30)
@@ -112,7 +135,9 @@ class TestTier4ForensicSandboxAndToolchainV100RC8(unittest.TestCase):
     # 1. Pre-Initialized Sandbox Seeding, Full File CRUD & Clean Teardown
     # ------------------------------------------------------------------
     def test_sandbox_preinit_seeding_full_crud_and_orphan_cleanup(self):
-        expected_ver = json.loads((Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig"))["version"]
+        expected_ver = json.loads(
+            (Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig")
+        )["version"]
         self.assertEqual(redroom.__version__, expected_ver)
 
         raw_mkv = self.cfg.source_dir / "Show S07" / "DISC2_T01.mkv"
@@ -153,9 +178,7 @@ class TestTier4ForensicSandboxAndToolchainV100RC8(unittest.TestCase):
             self.assertTrue(w_res["ok"])
             self.assertTrue((sandbox_dir / "work" / "notes" / "clue1.txt").exists())
 
-            e_res = json.loads(
-                tools["sandbox_edit_file"]("work/notes/clue1.txt", "S07E06", "S07E06 (The Soup Nazi)")
-            )
+            e_res = json.loads(tools["sandbox_edit_file"]("work/notes/clue1.txt", "S07E06", "S07E06 (The Soup Nazi)"))
             self.assertTrue(e_res["ok"])
 
             r_text = tools["sandbox_read_file"]("work/notes/clue1.txt")
@@ -250,6 +273,7 @@ class TestTier4ForensicSandboxAndToolchainV100RC8(unittest.TestCase):
 
             # Layer 3: Antigravity SDK `@hooks.pre_tool_call_decide` (`build_sdk_pre_tool_hook`)
             import google.antigravity as agy_mod
+
             hook_entry = sb.build_sdk_pre_tool_hook(agy_mod)
             hook_fn = getattr(hook_entry, "handler", None) or getattr(hook_entry, "func", None) or hook_entry
             if not callable(hook_fn) and hasattr(hook_entry, "__dict__"):
@@ -319,7 +343,9 @@ class TestTier4ForensicSandboxAndToolchainV100RC8(unittest.TestCase):
             fp_res = json.loads(
                 run_tool(
                     "ffprobe",
-                    json.dumps(["-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", "@TARGET_MKV"]),
+                    json.dumps(
+                        ["-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", "@TARGET_MKV"]
+                    ),
                 )
             )
             self.assertTrue(fp_res["ok"], f"ffprobe failed: {fp_res}")
@@ -330,28 +356,34 @@ class TestTier4ForensicSandboxAndToolchainV100RC8(unittest.TestCase):
             ff_res = json.loads(
                 run_tool(
                     "ffmpeg",
-                    json.dumps([
-                        "-ss", "0.5",
-                        "-i", "@TARGET_MKV",
-                        "-vf", "crop=iw*0.8:ih*0.5:iw*0.1:ih*0.25",
-                        "-frames:v", "1",
-                        "crop_card.png",
-                    ]),
+                    json.dumps(
+                        [
+                            "-ss",
+                            "0.5",
+                            "-i",
+                            "@TARGET_MKV",
+                            "-vf",
+                            "crop=iw*0.8:ih*0.5:iw*0.1:ih*0.25",
+                            "-frames:v",
+                            "1",
+                            "crop_card.png",
+                        ]
+                    ),
                 )
             )
             self.assertTrue(ff_res["ok"], f"ffmpeg frame crop failed: {ff_res}")
             self.assertTrue((sb.work_dir / "crop_card.png").exists())
 
-            img_res = json.loads(
-                tools["sandbox_inspect_image"]("work/crop_card.png", "Read burned-in slate code")
-            )
+            img_res = json.loads(tools["sandbox_inspect_image"]("work/crop_card.png", "Read burned-in slate code"))
             self.assertTrue(img_res["ok"])
             self.assertIn("#7F09", json.dumps(img_res))
             self.assertEqual(len(seen_images), 1)
             self.assertGreater(seen_images[0][1], 100)
 
             # C. `mkvmerge -J @TARGET_MKV` + `mkvextract tracks @TARGET_MKV 2:demuxed_slate.srt`
-            if self.cfg.resolve_forensic_tool_binary("mkvmerge") and self.cfg.resolve_forensic_tool_binary("mkvextract"):
+            if self.cfg.resolve_forensic_tool_binary("mkvmerge") and self.cfg.resolve_forensic_tool_binary(
+                "mkvextract"
+            ):
                 mm_res = json.loads(run_tool("mkvmerge", json.dumps(["-J", "@TARGET_MKV"])))
                 self.assertTrue(mm_res["ok"], f"mkvmerge -J failed: {mm_res}")
                 mm_info = json.loads(mm_res["stdout"])
@@ -375,9 +407,7 @@ class TestTier4ForensicSandboxAndToolchainV100RC8(unittest.TestCase):
 
             # Output path outside sandbox_root via ffmpeg
             outside_out = str(self.cfg.processed_dir / "unauthorized.png")
-            esc_ff = json.loads(
-                run_tool("ffmpeg", json.dumps(["-i", "@TARGET_MKV", "-frames:v", "1", outside_out]))
-            )
+            esc_ff = json.loads(run_tool("ffmpeg", json.dumps(["-i", "@TARGET_MKV", "-frames:v", "1", outside_out])))
             self.assertFalse(esc_ff["ok"], "ffmpeg output outside sandbox_root must be rejected")
             self.assertFalse(Path(outside_out).exists())
 
@@ -455,21 +485,23 @@ class TestTier4ForensicSandboxAndToolchainV100RC8(unittest.TestCase):
                 py_out = json.loads(tmap["sandbox_run_python_script"]("scripts/parse_meta.py"))
                 observed["py_ok"] = py_out.get("ok") and "S07E06" in py_out.get("stdout", "")
 
-                return _FakeResp({
-                    "matched_id": "S07E06",
-                    "confidence": 0.98,
-                    "reasoning": "Verified via sandboxed ffprobe + custom Python metadata script.",
-                    "resolution_type": "single",
-                    "is_movie": False,
-                    "show_title": "Seinfeld",
-                    "title": "The Soup Nazi",
-                    "year": 1989,
-                    "season_number": 7,
-                    "episode_number": 6,
-                    "tmdb_id": 1400,
-                    "segments": [],
-                    "exhausted_all_evidence": False,
-                })
+                return _FakeResp(
+                    {
+                        "matched_id": "S07E06",
+                        "confidence": 0.98,
+                        "reasoning": "Verified via sandboxed ffprobe + custom Python metadata script.",
+                        "resolution_type": "single",
+                        "is_movie": False,
+                        "show_title": "Seinfeld",
+                        "title": "The Soup Nazi",
+                        "year": 1989,
+                        "season_number": 7,
+                        "episode_number": 6,
+                        "tmdb_id": 1400,
+                        "segments": [],
+                        "exhausted_all_evidence": False,
+                    }
+                )
 
         brief = {
             "item_title": raw_mkv.name,
@@ -506,7 +538,9 @@ class TestTier4ForensicSandboxAndToolchainV100RC8(unittest.TestCase):
         orch = RedroomWebOrchestrator(config=self.cfg)
         app = create_web_app(config=self.cfg, orchestrator=orch)
         with TestClient(app, base_url="http://127.0.0.1:5180") as client:
-            expected_ver = json.loads((Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig"))["version"]
+            expected_ver = json.loads(
+                (Path(__file__).resolve().parents[2] / "active.state").read_text(encoding="utf-8-sig")
+            )["version"]
             st = client.get("/api/v1/state").json()
             self.assertEqual(st["version"], expected_ver)
             reg_ids = {t["id"] for t in st["config"]["forensic_tools"]}

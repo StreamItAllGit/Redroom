@@ -4,6 +4,7 @@
 - Batch micro-prompt instruction excludes reasoning to prevent JSON truncation
 - consult_batch programmatically injects reasoning and title from shared pool
 """
+
 import json
 import unittest
 from pathlib import Path
@@ -21,7 +22,7 @@ class TestPipelineV140(unittest.TestCase):
             source_dir=Path(r"D:\Media\Rips"),
             staging_dir=Path(r"F:\Scratch\you\staging_v140_test"),
             processed_dir=Path(r"F:\Scratch\you\processed_v140_test"),
-            scratch_dir=Path(r"F:\Scratch\you")
+            scratch_dir=Path(r"F:\Scratch\you"),
         )
         self.config.staging_dir.mkdir(parents=True, exist_ok=True)
         self.splitter = LosslessSplitter(self.config)
@@ -29,6 +30,7 @@ class TestPipelineV140(unittest.TestCase):
 
     def tearDown(self):
         import shutil
+
         shutil.rmtree(self.config.staging_dir, ignore_errors=True)
 
     def test_split_by_timestamps_parses_actual_keyframes_from_stdout(self):
@@ -60,8 +62,8 @@ class TestPipelineV140(unittest.TestCase):
             results = self.splitter.split_by_timestamps(mkv_path, ranges, out_dir, output_prefix="seg")
 
             self.assertEqual(len(results), 2)
-            part1_path, part1_start, part1_end = results[0]
-            part2_path, part2_start, part2_end = results[1]
+            _part1_path, part1_start, part1_end = results[0]
+            _part2_path, part2_start, part2_end = results[1]
 
             # Keyframe was at 00:22:04.500 = 1,324,500 ms
             expected_keyframe_ms = timestamp_to_ms("00:22:04.500")
@@ -86,12 +88,22 @@ class TestPipelineV140(unittest.TestCase):
             size_bytes=1000000,
             duration_seconds=2880.0,
             subtitle_tracks=[TrackInfo(0, "subtitles", "subrip", "en", "English", False, False)],
-            chapters=[]
+            chapters=[],
         )
 
         target_info = [
-            {"stem": "Show - S01E01", "rel_dir": "TV Shows/Show/Season 01/Show - S01E01", "start_ms": 0, "end_ms": 1320000},
-            {"stem": "Show - S01E02", "rel_dir": "TV Shows/Show/Season 01/Show - S01E02", "start_ms": 1320000, "end_ms": 2880000}
+            {
+                "stem": "Show - S01E01",
+                "rel_dir": "TV Shows/Show/Season 01/Show - S01E01",
+                "start_ms": 0,
+                "end_ms": 1320000,
+            },
+            {
+                "stem": "Show - S01E02",
+                "rel_dir": "TV Shows/Show/Season 01/Show - S01E02",
+                "start_ms": 1320000,
+                "end_ms": 2880000,
+            },
         ]
 
         dummy_seg1 = self.config.scratch_dir / "seg-01.mkv"
@@ -101,25 +113,23 @@ class TestPipelineV140(unittest.TestCase):
 
         # Mock split_by_timestamps returning true keyframe boundaries
         # Requested cut was 1,320,000 ms, but keyframe was 1,324,500 ms
-        mock_split_results = [
-            (dummy_seg1, 0, 1324500),
-            (dummy_seg2, 1324500, 2880000)
-        ]
+        mock_split_results = [(dummy_seg1, 0, 1324500), (dummy_seg2, 1324500, 2880000)]
 
         # Put a Master.srt in staging_dir next to mkv_path
         master_srt = mkv_path.parent / "Master.srt"
         master_srt.write_text("1\n00:00:01,000 --> 00:00:02,000\nHello\n", encoding="utf-8")
 
-        with patch.object(self.splitter, "split_by_timestamps", return_value=mock_split_results), \
-             patch.object(self.splitter.sub_mgr, "slice_srt") as mock_slice:
-
+        with (
+            patch.object(self.splitter, "split_by_timestamps", return_value=mock_split_results),
+            patch.object(self.splitter.sub_mgr, "slice_srt") as mock_slice,
+        ):
             staged = self.splitter.split_compilation(
                 mkv_path=mkv_path,
                 probe=mock_probe,
                 segment_targets=target_info,
                 staging_root=self.config.staging_dir,
                 source_subs_dir=mkv_path.parent,
-                segment_time_ranges=[(0, 1320000), (1320000, 2880000)]
+                segment_time_ranges=[(0, 1320000), (1320000, 2880000)],
             )
 
             self.assertEqual(len(staged), 2)
@@ -145,7 +155,7 @@ class TestPipelineV140(unittest.TestCase):
                 "filename": "disc1_t01.mkv",
                 "runtime_seconds": 1500.0,
                 "dialogue_samples": {"opening": "detective enters office"},
-                "candidates": [{"id": "S01E01", "name": "Pilot", "runtime": 25, "overview": "Office case"}]
+                "candidates": [{"id": "S01E01", "name": "Pilot", "runtime": 25, "overview": "Office case"}],
             }
         ]
         brief = self.bridge.build_batch_micro_prompt(items)
@@ -160,19 +170,21 @@ class TestPipelineV140(unittest.TestCase):
             "instruction": "Disambiguate",
             "shared_candidates": {
                 "S01E01": {"title": "The First Case", "expected_min": 25.0, "synopsis_sample": "First case"},
-                "S01E02": {"title": "The Second Case", "expected_min": 25.0, "synopsis_sample": "Second case"}
+                "S01E02": {"title": "The Second Case", "expected_min": 25.0, "synopsis_sample": "Second case"},
             },
             "items": [
                 {"key": "disc1_t01.mkv", "candidate_ids": ["S01E01", "S01E02"]},
-                {"key": "disc1_t02.mkv", "candidate_ids": ["S01E01", "S01E02"]}
-            ]
+                {"key": "disc1_t02.mkv", "candidate_ids": ["S01E01", "S01E02"]},
+            ],
         }
 
         # Simulated minified LLM output without reasoning or title
-        llm_raw_output = json.dumps({
-            "disc1_t01.mkv": {"matched_id": "S01E01", "confidence": 0.95},
-            "disc1_t02.mkv": {"matched_id": "S01E02", "confidence": 0.88}
-        })
+        llm_raw_output = json.dumps(
+            {
+                "disc1_t01.mkv": {"matched_id": "S01E01", "confidence": 0.95},
+                "disc1_t02.mkv": {"matched_id": "S01E02", "confidence": 0.88},
+            }
+        )
 
         mock_res = MagicMock()
         mock_res.returncode = 0
@@ -214,9 +226,9 @@ class TestPipelineV140(unittest.TestCase):
                     "filename": "disc1_t01.mkv",
                     "probed_runtime_min": 25.0,
                     "dialogue_fragments": ["first", "case"],
-                    "candidate_ids": ["S01E01"]
+                    "candidate_ids": ["S01E01"],
                 }
-            ]
+            ],
         }
         # antigravity_bin is None or not existing
         self.bridge.antigravity_bin = None
@@ -225,7 +237,9 @@ class TestPipelineV140(unittest.TestCase):
         self.assertIn("disc1_t01.mkv", results)
         self.assertEqual(results["disc1_t01.mkv"]["matched_id"], "S01E01")
         self.assertEqual(results["disc1_t01.mkv"]["title"], "The First Case")
-        self.assertEqual(results["disc1_t01.mkv"]["reasoning"], "Resolved via batch Antigravity disambiguation (S01E01)")
+        self.assertEqual(
+            results["disc1_t01.mkv"]["reasoning"], "Resolved via batch Antigravity disambiguation (S01E01)"
+        )
 
     def test_batch_micro_prompt_and_return_json_preserves_tmdb_and_tvdb_ids(self):
         """build_batch_micro_prompt and consult_batch include and preserve tmdb_id and tvdb_id."""
@@ -246,7 +260,7 @@ class TestPipelineV140(unittest.TestCase):
                         "season_number": 1,
                         "episode_number": 1,
                         "runtime": 22,
-                        "overview": "The gang investigates a black knight in the museum."
+                        "overview": "The gang investigates a black knight in the museum.",
                     },
                     {
                         "id": "S01E02",
@@ -257,9 +271,9 @@ class TestPipelineV140(unittest.TestCase):
                         "season_number": 1,
                         "episode_number": 2,
                         "runtime": 43,
-                        "overview": "Batman and Robin team up with Scooby."
-                    }
-                ]
+                        "overview": "Batman and Robin team up with Scooby.",
+                    },
+                ],
             },
             {
                 "key": "scooby_t02.mkv",
@@ -277,7 +291,7 @@ class TestPipelineV140(unittest.TestCase):
                         "season_number": 1,
                         "episode_number": 1,
                         "runtime": 22,
-                        "overview": "The gang investigates a black knight in the museum."
+                        "overview": "The gang investigates a black knight in the museum.",
                     },
                     {
                         "id": "S01E02",
@@ -288,10 +302,10 @@ class TestPipelineV140(unittest.TestCase):
                         "season_number": 1,
                         "episode_number": 2,
                         "runtime": 43,
-                        "overview": "Batman and Robin team up with Scooby."
-                    }
-                ]
-            }
+                        "overview": "Batman and Robin team up with Scooby.",
+                    },
+                ],
+            },
         ]
 
         batch_brief = self.bridge.build_batch_micro_prompt(items)
@@ -329,14 +343,18 @@ class TestPipelineV140(unittest.TestCase):
             episode_num=2,
             episode_title="The Dynamic Scooby-Doo Affair",
             tmdb_id=1052,
-            tvdb_id=76066
+            tvdb_id=76066,
         )
 
         item = StagedItem(
             source_path=Path("D:/Media/Rips/scooby_t02.mkv"),
             staged_dir=self.config.staging_dir / "TV Shows" / "The New Scooby-Doo Movies (1972)" / "Season 01",
-            staged_mkv=self.config.staging_dir / "TV Shows" / "The New Scooby-Doo Movies (1972)" / "Season 01" / "ep2.mkv",
-            match_result=mr
+            staged_mkv=self.config.staging_dir
+            / "TV Shows"
+            / "The New Scooby-Doo Movies (1972)"
+            / "Season 01"
+            / "ep2.mkv",
+            match_result=mr,
         )
 
         serialized = item.to_dict()

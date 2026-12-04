@@ -1,24 +1,28 @@
 # @module: redroom.core.library_scanner
 # @purpose: High-speed os.scandir() media library walker, Housekeeping .mkv rung grouping, and master parser
 # @depends-on: os, re, time, collections, dataclasses, pathlib, redroom.core.coexistence
-# @exports: ExistingMasterEntry, iter_media_leaf_folders_fast, scan_single_media_folder_fast, parse_mkv_master, normalize_lookup_title, normalize_edition_token
+# @exports: ExistingMasterEntry, iter_media_leaf_folders_fast, scan_single_media_folder_fast, parse_mkv_master
 """High-speed `os.scandir()` media library scanner and `.mkv` master parser for Redroom."""
+
 from __future__ import annotations
 
 import os
 import re
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
+from typing import Any
 
 from redroom.core.coexistence import is_sister_temp_or_meta_file
 
 _TITLE_YEAR_RE = re.compile(r"^(?P<title>.+?)\s*\((?P<year>(?:19|20)\d{2})\)")
 _EDITION_BRACE_RE = re.compile(r"\{edition-(?P<ed>[^}]+)\}", re.IGNORECASE)
-_SXXEXX_RE = re.compile(r"[Ss](?P<season>(?:\d{1,2}|(?:19|20)\d{2}))[Ee](?P<ep1>\d{1,3})(?:[-–]?[Ee]?(?P<ep2>\d{1,3}))?")
+_SXXEXX_RE = re.compile(
+    r"[Ss](?P<season>(?:\d{1,2}|(?:19|20)\d{2}))[Ee](?P<ep1>\d{1,3})(?:[-" "\u2013" r"]?[Ee]?(?P<ep2>\d{1,3}))?"
+)
 _PART_NUM_RE = re.compile(r"(?:\s+-\s+|\s+)pt(?P<pt>\d+)$", re.IGNORECASE)
 _SOURCE_TOKEN_RE = re.compile(
     r"(?:\b|\[|\{)(?P<tok>UHD|2160p|4K|BluRay|Blu-Ray|BDRip|BRRip|BR|BD|1080p|DVD|DVDRip|480p)(?:\b|\]|\})",
@@ -31,31 +35,82 @@ _MKV_TRANSCODE_RUNG_RE = re.compile(
 _RES_TOKEN_STRIP_RE = re.compile(r"\((?:Original|144p|240p|360p|480p|720p|1080p|1440p|2160p|4K)\)", re.IGNORECASE)
 _TRANSCODE_EXTS = {".mp4", ".m4v"}
 _SIDECAR_SUB_EXTS = {".srt", ".ass", ".ssa", ".sub", ".idx", ".sup", ".vtt"}
-_EXTRA_FOLDER_NAMES = {"extras", "featurettes", "behind the scenes", "deleted scenes", "interviews", "scenes", "shorts", "trailers", "other"}
+_EXTRA_FOLDER_NAMES = {
+    "extras",
+    "featurettes",
+    "behind the scenes",
+    "deleted scenes",
+    "interviews",
+    "scenes",
+    "shorts",
+    "trailers",
+    "other",
+}
 _SKIP_FOLDER_NAMES = {
-    "__pycache__", "scratch", "cache", "logs", "backup", ".backups", "music", "photos", "pictures", "images",
-    "audiobooks", "podcasts", "books", "comics", "manga", "games", "software", "isos", "roms",
-    "$recycle.bin", "system volume information", "found.000", "recycler",
+    "__pycache__",
+    "scratch",
+    "cache",
+    "logs",
+    "backup",
+    ".backups",
+    "music",
+    "photos",
+    "pictures",
+    "images",
+    "audiobooks",
+    "podcasts",
+    "books",
+    "comics",
+    "manga",
+    "games",
+    "software",
+    "isos",
+    "roms",
+    "$recycle.bin",
+    "system volume information",
+    "found.000",
+    "recycler",
 } | _EXTRA_FOLDER_NAMES
-_PRIORITY_VIDEO_CATEGORIES = ("movies", "tv shows", "japanese movies", "japanese tv shows", "anime", "series", "films", "videos")
+_PRIORITY_VIDEO_CATEGORIES = (
+    "movies",
+    "tv shows",
+    "japanese movies",
+    "japanese tv shows",
+    "anime",
+    "series",
+    "films",
+    "videos",
+)
 _TV_CATEGORY_NAMES = {"tv shows", "japanese tv shows", "anime", "series", "shows", "television"}
 _GENERIC_MOVIE_SIDECARS = {
-    "master.srt", "regular.srt", "auto.srt", "translation.srt", "forced.srt", "commentary.srt",
-    "jpn.srt", "extra.srt", "plain.srt", "sdh.srt", "tagged.srt", "master_sdh.srt", "transcript.srt", "hearing_impaired.srt",
+    "master.srt",
+    "regular.srt",
+    "auto.srt",
+    "translation.srt",
+    "forced.srt",
+    "commentary.srt",
+    "jpn.srt",
+    "extra.srt",
+    "plain.srt",
+    "sdh.srt",
+    "tagged.srt",
+    "master_sdh.srt",
+    "transcript.srt",
+    "hearing_impaired.srt",
 }
 _MAX_STAT_CACHE_ENTRIES = 25_000
-_RECENT_FOLDER_MTIME_NS: Dict[str, int] = {}
-_RECENT_FILE_STATS: Dict[str, Tuple[int, int]] = {}
+_RECENT_FOLDER_MTIME_NS: dict[str, int] = {}
+_RECENT_FILE_STATS: dict[str, tuple[int, int]] = {}
 
 
-def _put_bounded(cache: Dict[str, Any], key: str, val: Any) -> None:
+def _put_bounded(cache: dict[str, Any], key: str, val: Any) -> None:
     if key not in cache and len(cache) >= _MAX_STAT_CACHE_ENTRIES:
         for k in list(cache.keys())[: max(1, _MAX_STAT_CACHE_ENTRIES // 5)]:
             cache.pop(k, None)
     cache[key] = val
 
 
-def _normalize_rung_base_stem(raw_stem: str) -> Tuple[str, Optional[int]]:
+def _normalize_rung_base_stem(raw_stem: str) -> tuple[str, int | None]:
     pt_m = _PART_NUM_RE.search(raw_stem or "")
     pt_num = int(pt_m.group("pt")) if pt_m else None
     s = _RES_TOKEN_STRIP_RE.sub("", _EDITION_BRACE_RE.sub("", _PART_NUM_RE.sub("", raw_stem or "")))
@@ -100,39 +155,41 @@ class ExistingMasterEntry:
     normalized_title: str
     year: int = 0
     season_num: int = 0
-    episode_numbers: List[int] = field(default_factory=list)
+    episode_numbers: list[int] = field(default_factory=list)
     episode_title: str = ""
-    part_num: Optional[int] = None
+    part_num: int | None = None
     edition_tag: str = ""
     source_type: str = ""
     normalized_edition: str = "STANDARD"
     size_bytes: int = 0
     mtime_ns: int = 0
-    companion_transcodes: List[str] = field(default_factory=list)
-    sidecar_subtitles: List[str] = field(default_factory=list)
+    companion_transcodes: list[str] = field(default_factory=list)
+    sidecar_subtitles: list[str] = field(default_factory=list)
 
     @property
-    def companion_subtitles(self) -> List[str]:
+    def companion_subtitles(self) -> list[str]:
         return self.sidecar_subtitles
 
     @property
     def episode_num(self) -> int:
         return self.episode_numbers[0] if self.episode_numbers else 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
-        d.update({
-            "mkv_path": self.path,
-            "mkv_name": self.filename,
-            "episode_num": self.episode_num,
-            "partNum": self.part_num,
-            "companion_mp4_paths": list(self.companion_transcodes),
-            "companion_srt_paths": list(self.sidecar_subtitles),
-        })
+        d.update(
+            {
+                "mkv_path": self.path,
+                "mkv_name": self.filename,
+                "episode_num": self.episode_num,
+                "partNum": self.part_num,
+                "companion_mp4_paths": list(self.companion_transcodes),
+                "companion_srt_paths": list(self.sidecar_subtitles),
+            }
+        )
         return d
 
     @classmethod
-    def from_dict(cls, raw: Dict[str, Any]) -> "ExistingMasterEntry":
+    def from_dict(cls, raw: dict[str, Any]) -> ExistingMasterEntry:
         raw_pt = raw.get("part_num") if raw.get("part_num") is not None else raw.get("partNum")
         return cls(
             path=str(raw.get("path") or raw.get("mkv_path") or ""),
@@ -156,13 +213,13 @@ class ExistingMasterEntry:
         )
 
 
-def get_cached_folder_mtime_ns(folder: Path) -> Optional[int]:
+def get_cached_folder_mtime_ns(folder: Path) -> int | None:
     return _RECENT_FOLDER_MTIME_NS.get(str(folder))
 
 
 def iter_media_leaf_folders_fast(
-    lib_root: Path, staging_resolved: Optional[Path] = None, deadline: Optional[float] = None, max_depth: int = 6
-) -> Tuple[List[Path], bool]:
+    lib_root: Path, staging_resolved: Path | None = None, deadline: float | None = None, max_depth: int = 6
+) -> tuple[list[Path], bool]:
     folders, seen, timed_out = [], set(), False
     staging_norm = os.path.normcase(os.path.normpath(str(staging_resolved))) if staging_resolved is not None else ""
 
@@ -176,7 +233,7 @@ def iter_media_leaf_folders_fast(
                 return True
         return False
 
-    queue: Deque[Tuple[Path, int]] = deque([(lib_root, 0)])
+    queue: deque[tuple[Path, int]] = deque([(lib_root, 0)])
     while queue:
         if deadline is not None and time.monotonic() > deadline:
             timed_out = True
@@ -227,8 +284,8 @@ def iter_media_leaf_folders_fast(
 
 
 def scan_single_media_folder_fast(
-    folder: Path, lib_root: Path, parse_fn: Optional[Callable[..., Optional[ExistingMasterEntry]]] = None
-) -> List[ExistingMasterEntry]:
+    folder: Path, lib_root: Path, parse_fn: Callable[..., ExistingMasterEntry | None] | None = None
+) -> list[ExistingMasterEntry]:
     if folder.name.lower() in _EXTRA_FOLDER_NAMES:
         return []
     mkv_files, transcode_files, subtitle_files = [], [], []
@@ -273,14 +330,30 @@ def scan_single_media_folder_fast(
     single_master = len(master_mkvs) == 1
     parser = parse_fn or parse_mkv_master
     return [
-        entry for mkv in master_mkvs
-        if (entry := parser(mkv=mkv, folder=folder, lib_root=lib_root, transcode_files=transcode_files, subtitle_files=subtitle_files, single_master_in_folder=single_master)) is not None
+        entry
+        for mkv in master_mkvs
+        if (
+            entry := parser(
+                mkv=mkv,
+                folder=folder,
+                lib_root=lib_root,
+                transcode_files=transcode_files,
+                subtitle_files=subtitle_files,
+                single_master_in_folder=single_master,
+            )
+        )
+        is not None
     ]
 
 
 def parse_mkv_master(
-    mkv: Path, folder: Path, lib_root: Path, transcode_files: List[Path], subtitle_files: List[Path], single_master_in_folder: bool
-) -> Optional[ExistingMasterEntry]:
+    mkv: Path,
+    folder: Path,
+    lib_root: Path,
+    transcode_files: list[Path],
+    subtitle_files: list[Path],
+    single_master_in_folder: bool,
+) -> ExistingMasterEntry | None:
     stem, filename = mkv.stem, mkv.name
     if is_sister_temp_or_meta_file(filename):
         return None
@@ -322,7 +395,7 @@ def parse_mkv_master(
             episode_numbers = [ep1]
 
         tail_after_ep = stem[ep_match.end() :].strip()
-        tail_after_ep = re.sub(r"^[-–_.\s]+", "", tail_after_ep)
+        tail_after_ep = re.sub(r"^[-" "\u2013" r"_.\s]+", "", tail_after_ep)
         tail_no_pt = _PART_NUM_RE.sub("", tail_after_ep).strip()
         tail_no_ed = re.sub(r"\s*\{edition-[^}]+\}.*$", "", tail_no_pt, flags=re.IGNORECASE).strip()
         tail_no_src = re.sub(
@@ -334,10 +407,19 @@ def parse_mkv_master(
         if tail_no_src and not re.match(r"^(?:DVD|BR|UHD|4K)\b", tail_no_src, re.IGNORECASE):
             episode_title = tail_no_src
 
-        season_dir = next((anc for anc in [folder, *folder.parents] if anc != lib_root and anc.name.lower().startswith("season")), None)
+        season_dir = next(
+            (anc for anc in [folder, *folder.parents] if anc != lib_root and anc.name.lower().startswith("season")),
+            None,
+        )
         if season_dir is not None:
             show_folder = season_dir.parent
-            if folder != season_dir and folder.parent != season_dir and not _SXXEXX_RE.search(folder.name) and not _TITLE_YEAR_RE.match(folder.name) and not edition_tag:
+            if (
+                folder != season_dir
+                and folder.parent != season_dir
+                and not _SXXEXX_RE.search(folder.name)
+                and not _TITLE_YEAR_RE.match(folder.name)
+                and not edition_tag
+            ):
                 edition_tag = folder.name.strip()
         else:
             show_folder = folder
@@ -347,7 +429,12 @@ def parse_mkv_master(
                 if _TITLE_YEAR_RE.match(anc.name):
                     show_folder = anc
                     break
-            if folder != show_folder and not _SXXEXX_RE.search(folder.name) and not _TITLE_YEAR_RE.match(folder.name) and not edition_tag:
+            if (
+                folder != show_folder
+                and not _SXXEXX_RE.search(folder.name)
+                and not _TITLE_YEAR_RE.match(folder.name)
+                and not edition_tag
+            ):
                 edition_tag = folder.name.strip()
 
         if m_show := _TITLE_YEAR_RE.match(show_folder.name):
@@ -377,26 +464,45 @@ def parse_mkv_master(
         return None
     stem_lower, master_ed_l = stem.lower(), edition_tag.lower()
     master_base, _ = _normalize_rung_base_stem(stem)
-    matched_transcodes: List[str] = []
+    matched_transcodes: list[str] = []
     for tf in transcode_files:
         tf_s, tf_low = tf.stem, tf.stem.lower()
         tf_base, tf_pt = _normalize_rung_base_stem(tf_s)
         tf_ed_l = m_ted.group("ed").strip().lower() if (m_ted := _EDITION_BRACE_RE.search(tf_s)) else ""
         ed_ok = not tf_ed_l or not master_ed_l or tf_ed_l == master_ed_l
         if (single_master_in_folder and (tf_pt is None or tf_pt == part_num)) or (
-            ed_ok and tf_pt == part_num and (tf_low.startswith(stem_lower) or (bool(master_base) and tf_base.startswith(master_base)))
+            ed_ok
+            and tf_pt == part_num
+            and (tf_low.startswith(stem_lower) or (bool(master_base) and tf_base.startswith(master_base)))
         ):
             matched_transcodes.append(str(tf))
     pt_token_low = f" pt{part_num}." if part_num is not None else ""
     matched_subtitles = [
-        str(sf) for sf in subtitle_files
-        if sf.stem.lower() == stem_lower or sf.stem.lower().startswith(stem_lower + ".") or sf.stem.lower().startswith(stem_lower + "_")
+        str(sf)
+        for sf in subtitle_files
+        if sf.stem.lower() == stem_lower
+        or sf.stem.lower().startswith(stem_lower + ".")
+        or sf.stem.lower().startswith(stem_lower + "_")
         or (pt_token_low and pt_token_low in sf.name.lower())
         or (single_master_in_folder and part_num is None and sf.name.lower() in _GENERIC_MOVIE_SIDECARS)
     ]
     return ExistingMasterEntry(
-        path=str(mkv), filename=filename, library_root=str(lib_root), is_movie=not is_tv, title=title, normalized_title=norm_title,
-        year=year, season_num=season_num, episode_numbers=episode_numbers, episode_title=episode_title, part_num=part_num,
-        edition_tag=edition_tag, source_type=source_type, normalized_edition=norm_ed, size_bytes=size_bytes, mtime_ns=mtime_ns,
-        companion_transcodes=sorted(matched_transcodes), sidecar_subtitles=sorted(matched_subtitles),
+        path=str(mkv),
+        filename=filename,
+        library_root=str(lib_root),
+        is_movie=not is_tv,
+        title=title,
+        normalized_title=norm_title,
+        year=year,
+        season_num=season_num,
+        episode_numbers=episode_numbers,
+        episode_title=episode_title,
+        part_num=part_num,
+        edition_tag=edition_tag,
+        source_type=source_type,
+        normalized_edition=norm_ed,
+        size_bytes=size_bytes,
+        mtime_ns=mtime_ns,
+        companion_transcodes=sorted(matched_transcodes),
+        sidecar_subtitles=sorted(matched_subtitles),
     )

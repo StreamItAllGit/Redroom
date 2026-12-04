@@ -1,4 +1,9 @@
-"""Network Discovery & Tailscale Serve HTTPS PWA Provisioning for Redroom (:5180)."""
+# @module: redroom.web.network
+# @purpose: Network URL discovery and Tailscale Serve HTTPS PWA provisioning.
+# @depends-on: ipaddress, json, os, pathlib, re, shutil, socket, subprocess, redroom.core.config
+# @exports: detect_network_urls, get_tailscale_pwa_status, enable_tailscale_https, disable_tailscale_https
+"""Network discovery and Tailscale Serve HTTPS PWA provisioning for Redroom."""
+
 import ipaddress
 import json
 import os
@@ -7,13 +12,13 @@ import shutil
 import socket
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from redroom.core.config import CREATE_NO_WINDOW
 from redroom.web import DEFAULT_WEB_PORT
 
 
-def _find_tailscale_exe() -> Optional[str]:
+def _find_tailscale_exe() -> str | None:
     found = shutil.which("tailscale")
     if found:
         return found
@@ -27,11 +32,11 @@ def _find_tailscale_exe() -> Optional[str]:
     return None
 
 
-def detect_network_urls(port: int = DEFAULT_WEB_PORT) -> Dict[str, Any]:
+def detect_network_urls(port: int = DEFAULT_WEB_PORT) -> dict[str, Any]:
     """Discovers Localhost, LAN IPv4, Tailscale IPv4 (`100.64.0.0/10`), and Tailscale MagicDNS URLs."""
     localhost_url = f"http://127.0.0.1:{port}"
-    lan_ips: List[str] = []
-    tailscale_ips: List[str] = []
+    lan_ips: list[str] = []
+    tailscale_ips: list[str] = []
     cg_net = ipaddress.ip_network("100.64.0.0/10")
 
     def _classify_ip(ip_str: str) -> None:
@@ -59,6 +64,7 @@ def detect_network_urls(port: int = DEFAULT_WEB_PORT) -> Dict[str, Any]:
 
     try:
         import psutil
+
         for _nic, snics in psutil.net_if_addrs().items():
             for snic in snics:
                 if snic.family == socket.AF_INET and snic.address:
@@ -91,7 +97,7 @@ def detect_network_urls(port: int = DEFAULT_WEB_PORT) -> Dict[str, Any]:
     }
 
 
-def get_tailscale_pwa_status(port: int = DEFAULT_WEB_PORT) -> Dict[str, Any]:
+def get_tailscale_pwa_status(port: int = DEFAULT_WEB_PORT) -> dict[str, Any]:
     """Queries Tailscale CLI status and `tailscale serve status --json` without blocking >1.5s."""
     ts_exe = _find_tailscale_exe()
     if not ts_exe:
@@ -107,7 +113,7 @@ def get_tailscale_pwa_status(port: int = DEFAULT_WEB_PORT) -> Dict[str, Any]:
     flags = CREATE_NO_WINDOW if os.name == "nt" else 0
     dns_name = ""
     running = False
-    ts_ips: List[str] = []
+    ts_ips: list[str] = []
     try:
         res = subprocess.run(
             [ts_exe, "status", "--json"],
@@ -147,7 +153,9 @@ def get_tailscale_pwa_status(port: int = DEFAULT_WEB_PORT) -> Dict[str, Any]:
                     if m_host:
                         h_name = m_host.group(1)
                         h_port = m_host.group(2)
-                        https_url = f"https://{h_name}:{h_port}" if (h_port and h_port != "443") else f"https://{h_name}"
+                        https_url = (
+                            f"https://{h_name}:{h_port}" if (h_port and h_port != "443") else f"https://{h_name}"
+                        )
                     elif dns_name:
                         https_url = f"https://{dns_name}"
         except Exception:
@@ -163,7 +171,7 @@ def get_tailscale_pwa_status(port: int = DEFAULT_WEB_PORT) -> Dict[str, Any]:
     }
 
 
-def enable_tailscale_https(port: int = DEFAULT_WEB_PORT) -> Tuple[bool, str, Dict[str, Any]]:
+def enable_tailscale_https(port: int = DEFAULT_WEB_PORT) -> tuple[bool, str, dict[str, Any]]:
     """Enables Tailscale Serve HTTPS proxying (`tailscale serve --bg --https=8580`) for Redroom."""
     ts_exe = _find_tailscale_exe()
     if not ts_exe:
@@ -195,7 +203,7 @@ def enable_tailscale_https(port: int = DEFAULT_WEB_PORT) -> Tuple[bool, str, Dic
         return False, str(exc), get_tailscale_pwa_status(port)
 
 
-def disable_tailscale_https(port: int = DEFAULT_WEB_PORT) -> Tuple[bool, str, Dict[str, Any]]:
+def disable_tailscale_https(port: int = DEFAULT_WEB_PORT) -> tuple[bool, str, dict[str, Any]]:
     """Disables Tailscale Serve HTTPS proxying for Redroom."""
     ts_exe = _find_tailscale_exe()
     if not ts_exe:
