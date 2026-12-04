@@ -24,13 +24,18 @@
   "openReportCount": 0,
   "discordPost": {
     "isEnabled": true,
-    "serverName": null,
-    "guildId": null,
-    "channelName": null,
-    "channelId": null,
-    "deliveryMethod": "webhook",
+    "serverName": "Stream & Friends",
+    "guildId": "106436280111349760",
+    "channelName": "updates",
+    "channelId": "1571994990165368962",
     "secretEnvKey": "DISCORD_WEBHOOK_FOUNDATION",
-    "autoPostOnRelease": true
+    "releaseChannelName": "releases",
+    "releaseChannelId": "1571995051322646558",
+    "releaseSecretEnvKey": "DISCORD_WEBHOOK_STREAMDOESDEV_RELEASES",
+    "deliveryMethod": "webhook",
+    "autoPostOnCommit": true,
+    "autoPostOnRelease": true,
+    "postMode": "direct"
   },
   "gates": {
     "isGate0ScopePassed": true,
@@ -41,7 +46,8 @@
   },
   "notes": "v0.2.1 Public Beta patch verified & packaged locally 2026-11-30 (302/302 unit tests PASS in 104.83s, ruff/mypy/0W0E .NET builds PASS, Stage 2 4-Drive Sandbox E2E + shipped 0.2.0->0.2.1 upgrade hostDiffCount=0, DualSetup8 audit FindingCount=0, Gate 2 PASS, @inspecter PASS, @julian PASS, @tessa synced). Held at Pre-Public Human Review Gate (isPublicRepo=false, requireHumanReviewBeforePush=true) prior to remote push, visibility flip, and GitHub Release publish. Next active milestone: v0.3.0.",
   "lastUpdated": "2026-11-30T20:06:00Z",
-  "updatedAtUtc": "2026-12-03T02:31:00Z",
+  "updatedAtUtc": "2026-12-03T02:53:01Z",
   "projectRole": "product",
-  "projectCluster": "Mother Suite"
+  "projectCluster": "Mother Suite",
+  "projectStage": "build"
 }
