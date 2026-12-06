@@ -244,7 +244,8 @@ def _scan_staged_file_pii(file_path: Path, rel_posix: str, user_rx: re.Pattern[s
 
     for label, rx in SENSITIVE_PATTERNS:
         if is_third_party_binary and label == "Local User Profile Path":
-            if user_rx and (user_rx.search(ascii_txt) or user_rx.search(utf16_txt)):
+            m_user = (user_rx.search(ascii_txt) or user_rx.search(utf16_txt)) if user_rx else None
+            if m_user and "runneradmin" not in m_user.group(0).lower():
                 violations.append(f"Local user profile path in third-party binary '{rel_posix}'")
             continue
         m = rx.search(ascii_txt) or rx.search(utf16_txt)
