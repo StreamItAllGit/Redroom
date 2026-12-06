@@ -1,27 +1,31 @@
 # @module: redroom.core.library_index
-# @purpose: Multi-library master index, mtime-keyed cache manager, and duplicate/edition collision detector
-# @depends-on: json, os, sys, tempfile, time, dataclasses, pathlib, redroom.core.config, redroom.core.library_scanner
+# @purpose: Multi-library master index and duplicate/edition collision detector for Redroom
+# @depends-on: contextlib, sys, collections, dataclasses, pathlib, redroom.core.config, library_index_cache
 # @exports: ExistingMasterEntry, MasterCollisionReport, LibraryMasterIndex, normalize_lookup_title
 """Multi-library master index and duplicate/edition collision detector for Redroom."""
 
 from __future__ import annotations
 
-import json
-import os
+import contextlib
 import sys
-import tempfile
-import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from redroom.core.config import RedroomConfig
+from redroom.core.library_index_cache import (
+    append_cached_folder,
+    is_ephemeral_temp_entry_path,
+    load_cached_folder_map,
+    load_cached_master_entries,
+    root_has_video_categories,
+    save_master_cache,
+    scan_library_root_entries,
+)
 from redroom.core.library_scanner import (
     _PART_NUM_RE,
-    _PRIORITY_VIDEO_CATEGORIES,
     ExistingMasterEntry,
-    get_cached_folder_mtime_ns,
     iter_media_leaf_folders_fast,
     normalize_edition_token,
     normalize_lookup_title,
@@ -29,17 +33,7 @@ from redroom.core.library_scanner import (
     scan_single_media_folder_fast,
 )
 
-
-def _is_ephemeral_temp_entry_path(raw_path: str) -> bool:
-    if not raw_path:
-        return True
-    norm_p = os.path.normcase(os.path.normpath(raw_path))
-    tmp_root = os.path.normcase(os.path.normpath(tempfile.gettempdir()))
-    if norm_p.startswith(tmp_root + os.sep):
-        first_seg = norm_p[len(tmp_root) + 1 :].split(os.sep, 1)[0]
-        if first_seg.startswith(("tmp", "pytest", "redroom_unittest")):
-            return True
-    return False
+_is_ephemeral_temp_entry_path = is_ephemeral_temp_entry_path
 
 
 @dataclass
@@ -90,70 +84,72 @@ class LibraryMasterIndex:
         return list(self._entries)
 
     def _root_has_video_categories(self, lib_root: Path) -> bool:
-        try:
-            with os.scandir(str(lib_root)) as it:
-                for entry in it:
-                    if entry.is_dir(follow_symlinks=False) and entry.name.lower() in _PRIORITY_VIDEO_CATEGORIES:
-                        return True
-                    if entry.is_file(follow_symlinks=False) and entry.name.lower().endswith(".mkv"):
-                        return True
-        except OSError:
-            return False
-        return False
+        return root_has_video_categories(lib_root)
 
     def load_from_cache_or_refresh(self, root_timeout_seconds: float = 2.5) -> list[ExistingMasterEntry]:
         if self._loaded and self._entries:
             return list(self._entries)
         in_unittest = bool(self.config.isolated_test or "unittest" in sys.modules or "pytest" in sys.modules)
         libraries = self.config.get_effective_media_libraries()
-        lib_prefixes = [os.path.normcase(os.path.normpath(str(p))) for p in libraries]
-
-        if self.cache_path.exists():
-            try:
-                raw_cache = json.loads(self.cache_path.read_text(encoding="utf-8"))
-                folders_dict = raw_cache.get("folders") if isinstance(raw_cache, dict) else None
-                if isinstance(folders_dict, dict):
-                    discovered, seen, covered_roots = [], set(), set()
-                    for fk, c_item in folders_dict.items():
-                        if not isinstance(c_item, dict) or not isinstance(c_item.get("entries"), list):
-                            continue
-                        if not in_unittest and _is_ephemeral_temp_entry_path(fk):
-                            continue
-                        fk_norm = os.path.normcase(os.path.normpath(fk))
-                        matched_root = next(
-                            (lp for lp in lib_prefixes if fk_norm == lp or fk_norm.startswith(lp + os.sep)), None
-                        )
-                        if matched_root is None and lib_prefixes:
-                            continue
-                        for raw_ent in c_item["entries"]:
-                            if not isinstance(raw_ent, dict):
-                                continue
-                            ent_obj = ExistingMasterEntry.from_dict(raw_ent)
-                            if (
-                                not ent_obj.path
-                                or (not in_unittest and _is_ephemeral_temp_entry_path(ent_obj.path))
-                                or not os.path.exists(ent_obj.path)
-                            ):
-                                continue
-                            norm_p = os.path.normcase(ent_obj.path)
-                            if norm_p not in seen:
-                                seen.add(norm_p)
-                                discovered.append(ent_obj)
-                                if matched_root:
-                                    covered_roots.add(matched_root)
-
-                    missing_populated_root = any(
-                        lp_norm not in covered_roots and self._root_has_video_categories(lib_p)
-                        for lib_p, lp_norm in zip(libraries, lib_prefixes, strict=False)
-                    )
-                    if discovered and not missing_populated_root:
-                        self._entries = discovered
-                        self._rebuild_lookup_tables()
-                        self._loaded = True
-                        return list(self._entries)
-            except Exception:
-                pass
+        cached_entries = load_cached_master_entries(self.cache_path, libraries, in_unittest=in_unittest)
+        if cached_entries:
+            self._entries = cached_entries
+            self._rebuild_lookup_tables()
+            self._loaded = True
+            return list(self._entries)
         return self.refresh(force=False, root_timeout_seconds=max(2.5, float(root_timeout_seconds)))
+
+    @staticmethod
+    def _append_cached_folder(
+        f_key: str,
+        c_item: dict[str, Any],
+        *,
+        in_unittest: bool,
+        new_cached_folders: dict[str, dict[str, Any]],
+        seen_mkv_paths: set[str],
+        discovered_entries: list[ExistingMasterEntry],
+    ) -> bool:
+        return append_cached_folder(
+            f_key,
+            c_item,
+            in_unittest=in_unittest,
+            new_cached_folders=new_cached_folders,
+            seen_mkv_paths=seen_mkv_paths,
+            discovered_entries=discovered_entries,
+        )
+
+    def _scan_library_root(
+        self,
+        lib_root: Path,
+        idx: int,
+        total_libs: int,
+        *,
+        force: bool,
+        in_unittest: bool,
+        root_timeout_seconds: float,
+        staging_resolved: Path | None,
+        cached_folders: dict[str, dict[str, Any]],
+        new_cached_folders: dict[str, dict[str, Any]],
+        seen_mkv_paths: set[str],
+        discovered_entries: list[ExistingMasterEntry],
+        progress_callback: Callable[[str, float], None] | None,
+    ) -> None:
+        scan_library_root_entries(
+            lib_root,
+            idx,
+            total_libs,
+            force=force,
+            in_unittest=in_unittest,
+            root_timeout_seconds=root_timeout_seconds,
+            staging_resolved=staging_resolved,
+            cached_folders=cached_folders,
+            new_cached_folders=new_cached_folders,
+            seen_mkv_paths=seen_mkv_paths,
+            discovered_entries=discovered_entries,
+            iter_leaf_fn=self._iter_media_leaf_WriteFolders,
+            scan_folder_fn=self._scan_single_media_folder,
+            progress_callback=progress_callback,
+        )
 
     def refresh(
         self,
@@ -165,122 +161,30 @@ class LibraryMasterIndex:
         total_libs = max(1, len(libraries))
         try:
             staging_resolved: Path | None = self.config.staging_dir.resolve()
-        except Exception:
+        except OSError:
             staging_resolved = self.config.staging_dir
 
         in_unittest = bool(self.config.isolated_test or "unittest" in sys.modules or "pytest" in sys.modules)
-        cached_folders: dict[str, dict[str, Any]] = {}
-        if not force and self.cache_path.exists():
-            try:
-                raw_cache = json.loads(self.cache_path.read_text(encoding="utf-8"))
-                if isinstance(raw_cache, dict) and isinstance(raw_cache.get("folders"), dict):
-                    cached_folders = {
-                        k: v
-                        for k, v in raw_cache["folders"].items()
-                        if in_unittest or not _is_ephemeral_temp_entry_path(k)
-                    }
-            except Exception:
-                cached_folders = {}
-
+        cached_folders = load_cached_folder_map(self.cache_path, force=force, in_unittest=in_unittest)
         new_cached_folders: dict[str, dict[str, Any]] = {}
         discovered_entries: list[ExistingMasterEntry] = []
         seen_mkv_paths: set[str] = set()
 
-        def _append_cached_folder(f_key: str, c_item: dict[str, Any]) -> bool:
-            if not isinstance(c_item.get("entries"), list):
-                return False
-            folder_entries: list[ExistingMasterEntry] = []
-            for raw_ent in c_item["entries"]:
-                if not isinstance(raw_ent, dict):
-                    return False
-                ent_obj = ExistingMasterEntry.from_dict(raw_ent)
-                if not ent_obj.path or (not in_unittest and _is_ephemeral_temp_entry_path(ent_obj.path)):
-                    return False
-                folder_entries.append(ent_obj)
-            new_cached_folders[f_key] = c_item
-            for ent in folder_entries:
-                norm_p = os.path.normcase(ent.path)
-                if norm_p not in seen_mkv_paths:
-                    seen_mkv_paths.add(norm_p)
-                    discovered_entries.append(ent)
-            return True
-
         for idx, lib_root in enumerate(libraries, 1):
-            lib_name = lib_root.name or str(lib_root)
-            if progress_callback:
-                progress_callback(
-                    f"Scanning library [{idx}/{total_libs}] {lib_name}...", ((idx - 1) / total_libs) * 100.0
-                )
-
-            discovery_deadline = time.monotonic() + max(0.5, float(root_timeout_seconds))
-            try:
-                resolved_lib = lib_root.resolve()
-            except Exception:
-                resolved_lib = lib_root
-            lib_prefix_low = os.path.normcase(str(resolved_lib))
-            try:
-                root_available = resolved_lib.exists() and resolved_lib.is_dir()
-            except OSError:
-                root_available = False
-
-            if not root_available:
-                if not force:
-                    for ck, cv in cached_folders.items():
-                        if os.path.normcase(ck).startswith(lib_prefix_low) and ck not in new_cached_folders:
-                            _append_cached_folder(ck, cv)
-                continue
-
-            leaf_folders, discovery_timed_out = self._iter_media_leaf_WriteFolders(
-                resolved_lib, staging_resolved, deadline=discovery_deadline
+            self._scan_library_root(
+                lib_root,
+                idx,
+                total_libs,
+                force=force,
+                in_unittest=in_unittest,
+                root_timeout_seconds=root_timeout_seconds,
+                staging_resolved=staging_resolved,
+                cached_folders=cached_folders,
+                new_cached_folders=new_cached_folders,
+                seen_mkv_paths=seen_mkv_paths,
+                discovered_entries=discovered_entries,
+                progress_callback=progress_callback,
             )
-            scan_deadline = time.monotonic() + max(2.0, float(root_timeout_seconds) * 3.0)
-            scan_timed_out = False
-            total_leafs = max(1, len(leaf_folders))
-            for f_idx, folder in enumerate(leaf_folders, 1):
-                if time.monotonic() > scan_deadline:
-                    scan_timed_out = True
-                    break
-                if progress_callback and (f_idx % 25 == 0 or f_idx == total_leafs):
-                    sub_pct = ((idx - 1) + (f_idx / total_leafs)) / total_libs * 100.0
-                    progress_callback(
-                        f"Indexing [{idx}/{total_libs}] {lib_name}: {folder.name} ({f_idx}/{total_leafs})...",
-                        min(99.0, sub_pct),
-                    )
-
-                folder_key = str(folder)
-                folder_mtime_ns = get_cached_folder_mtime_ns(folder)
-                if folder_mtime_ns is None:
-                    try:
-                        folder_mtime_ns = int(folder.stat().st_mtime_ns)
-                    except OSError:
-                        continue
-
-                cached_item = cached_folders.get(folder_key)
-                if (
-                    not force
-                    and cached_item
-                    and cached_item.get("mtime_ns") == folder_mtime_ns
-                    and isinstance(cached_item.get("entries"), list)
-                    and cached_item["entries"]
-                ):
-                    if _append_cached_folder(folder_key, cached_item):
-                        continue
-
-                scanned_folder_entries = self._scan_single_media_folder(folder, resolved_lib)
-                new_cached_folders[folder_key] = {
-                    "mtime_ns": folder_mtime_ns,
-                    "entries": [asdict(e) for e in scanned_folder_entries],
-                }
-                for ent in scanned_folder_entries:
-                    norm_p = os.path.normcase(ent.path)
-                    if norm_p not in seen_mkv_paths:
-                        seen_mkv_paths.add(norm_p)
-                        discovered_entries.append(ent)
-
-            if (discovery_timed_out or scan_timed_out) and not force:
-                for ck, cv in cached_folders.items():
-                    if os.path.normcase(ck).startswith(lib_prefix_low) and ck not in new_cached_folders:
-                        _append_cached_folder(ck, cv)
 
         self._entries = discovered_entries
         self._rebuild_lookup_tables()
@@ -291,21 +195,7 @@ class LibraryMasterIndex:
         return self._entries
 
     def _save_cache(self, folders_map: dict[str, dict[str, Any]]) -> None:
-        tmp_path: Path | None = None
-        try:
-            self.config.cache_dir.mkdir(parents=True, exist_ok=True)
-            payload = json.dumps({"version": 2, "folders": folders_map}, separators=(",", ":"))
-            fd, tmp_name = tempfile.mkstemp(prefix=".lib_cache_", suffix=".tmp", dir=str(self.config.cache_dir))
-            tmp_path = Path(tmp_name)
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(payload)
-            os.replace(tmp_path, self.cache_path)
-        except Exception:
-            if tmp_path is not None and tmp_path.exists():
-                try:
-                    tmp_path.unlink()
-                except OSError:
-                    pass
+        save_master_cache(self.config.cache_dir, self.cache_path, folders_map)
 
     def _iter_media_leaf_WriteFolders(
         self, lib_root: Path, staging_resolved: Path | None, deadline: float | None = None
@@ -418,7 +308,6 @@ class LibraryMasterIndex:
             episode_title=episode_title,
             exclude_paths=exclude_paths,
         )
-        # Sibling pt1..ptN exemption: promoting pt2 alongside pt1 is not a collision
         matches = [
             m
             for m in raw_matches
@@ -433,8 +322,7 @@ class LibraryMasterIndex:
                 recommended_resolution="promote",
             )
         existing_editions: list[str] = []
-        same_edition_hit = False
-        cross_slot_hit = False
+        same_edition_hit, cross_slot_hit = False, False
         for m in matches:
             ed_label = m.normalized_edition or m.edition_tag or m.source_type or "STANDARD"
             if ed_label not in existing_editions:
@@ -462,10 +350,8 @@ class LibraryMasterIndex:
         for attr in ("staged_mkv", "source_path", "staged_mkv_path", "original_mkv_path"):
             if p := getattr(item, attr, None):
                 exclude.add(str(p))
-                try:
+                with contextlib.suppress(OSError, ValueError):
                     exclude.add(str(Path(p).resolve()))
-                except Exception:
-                    pass
         staged_p = getattr(item, "staged_mkv", None) or getattr(item, "staged_mkv_path", None) or Path("")
         ep_end = getattr(mr, "episode_end_num", None)
         if ep_end is None:

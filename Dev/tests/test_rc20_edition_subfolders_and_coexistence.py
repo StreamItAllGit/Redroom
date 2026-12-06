@@ -132,7 +132,7 @@ class TestRC20EditionSubfoldersAndCoexistence(unittest.TestCase):
         Keep Both must keep unprefixed Master.srt isolated per <Edition> subfolder, and Replace must
         purge the old edition and prune its empty <Edition> subfolder."""
         with tempfile.TemporaryDirectory() as tmp:
-            tmp_p = Path(tmp)
+            tmp_p = Path(tmp).resolve()
             src_dir = tmp_p / "source"
             proc_dir = tmp_p / "processed"
             src_dir.mkdir(parents=True)
@@ -281,7 +281,7 @@ class TestRC20EditionSubfoldersAndCoexistence(unittest.TestCase):
         self.assertFalse(is_sister_temp_or_meta_file("Film (2024) - BR (Original).mkv"))
 
         with tempfile.TemporaryDirectory() as tmp:
-            tmp_p = Path(tmp)
+            tmp_p = Path(tmp).resolve()
             target_dir = tmp_p / "Movies" / "Alien (1979)" / "BR"
             target_dir.mkdir(parents=True)
 
@@ -338,7 +338,7 @@ class TestRC20EditionSubfoldersAndCoexistence(unittest.TestCase):
         check.
         """
         with tempfile.TemporaryDirectory() as tmp:
-            tmp_p = Path(tmp)
+            tmp_p = Path(tmp).resolve()
             cfg = RedroomConfig(
                 source_dir=tmp_p / "src",
                 staging_dir=tmp_p / "src" / ".staging",
@@ -380,7 +380,7 @@ class TestRC20EditionSubfoldersAndCoexistence(unittest.TestCase):
         """Verify 'BR' parent folder is ignored as noise, restage_item purges stale secondary_staged_dirs,
         and transactional_promote_item never overwrites secondary split episodes with the 22 GB raw compilation."""
         with tempfile.TemporaryDirectory() as tmp:
-            tmp_p = Path(tmp)
+            tmp_p = Path(tmp).resolve()
             src_dir = tmp_p / "source"
             proc_dir = tmp_p / "processed"
             src_dir.mkdir(parents=True)

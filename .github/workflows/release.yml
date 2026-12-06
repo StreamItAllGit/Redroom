@@ -75,6 +75,18 @@ jobs:
             if (Test-Path -LiteralPath $metaPath) { Copy-Item $metaPath (Join-Path "Dev/lib" $metaName) -Force }
           }
 
+      - name: Install system media tools (ffmpeg & mkvtoolnix)
+        shell: pwsh
+        run: |
+          choco install ffmpeg mkvtoolnix -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $mkvDir = "C:\Program Files\MKVToolNix"
+          if (Test-Path -LiteralPath $mkvDir) {
+            Add-Content -Path $env:GITHUB_PATH -Value $mkvDir
+          }
+          ffmpeg -version | Select-Object -First 1
+          & (Join-Path $mkvDir "mkvmerge.exe") --version
+
       - name: Install Python dependencies & run Stage 1 checks
         shell: pwsh
         run: |
@@ -85,9 +97,21 @@ jobs:
           pip install ruff mypy
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          python -m ruff check Dev/redroom Dev/tests
+          python -m ruff format --check Dev/redroom Dev/scripts Dev/tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m mypy --config-file Dev/pyproject.toml Dev/redroom/core/hashing.py Dev/redroom/core/secrets_dpapi.py Dev/redroom/core/settings_v2.py Dev/redroom/core/quarantine_store.py Dev/redroom/web/subpath_proxy.py
+          python -m ruff check Dev/redroom Dev/scripts Dev/tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m mypy --config-file Dev/pyproject.toml `
+            Dev/redroom/core/antigravity_bridge.py `
+            Dev/redroom/core/config.py `
+            Dev/redroom/core/hashing.py `
+            Dev/redroom/core/secrets_dpapi.py `
+            Dev/redroom/core/settings_v2.py `
+            Dev/redroom/core/settings_v2_schema.py `
+            Dev/redroom/core/settings_v2_codec.py `
+            Dev/redroom/core/quarantine_store.py `
+            Dev/redroom/features `
+            Dev/redroom/web/subpath_proxy.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           $env:PYTHONPATH = "$PWD\Dev;$PWD\Dev\lib"

@@ -6,6 +6,7 @@
 """
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -18,20 +19,22 @@ from redroom.core.splitter import LosslessSplitter, timestamp_to_ms
 
 class TestPipelineV140(unittest.TestCase):
     def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
         self.config = RedroomConfig(
-            source_dir=Path(r"D:\Media\Rips"),
-            staging_dir=Path(r"F:\Scratch\you\staging_v140_test"),
-            processed_dir=Path(r"F:\Scratch\you\processed_v140_test"),
-            scratch_dir=Path(r"F:\Scratch\you"),
+            source_dir=self.root / "Rips",
+            staging_dir=self.root / "staging_v140_test",
+            processed_dir=self.root / "processed_v140_test",
+            scratch_dir=self.root,
+            log_dir=self.root / "logs",
         )
         self.config.staging_dir.mkdir(parents=True, exist_ok=True)
         self.splitter = LosslessSplitter(self.config)
         self.bridge = AntigravityBridge(self.config)
 
     def tearDown(self):
-        import shutil
-
-        shutil.rmtree(self.config.staging_dir, ignore_errors=True)
+        self.config.close_logger()
+        self.tmp.cleanup()
 
     def test_split_by_timestamps_parses_actual_keyframes_from_stdout(self):
         """split_by_timestamps parses 'Splitting before video keyframe at HH:MM:SS.mmm' lines from stdout."""

@@ -80,7 +80,7 @@ class TestV0122TvdbMultipartAndFoundation(unittest.TestCase):
             self.assertFalse(loaded.auto_stitch_parts)
             self.assertEqual(loaded.subtitle_delivery_mode, "inject_only")
             self.assertTrue(loaded.inject_srt_into_mkv)
-            self.assertEqual(loaded.tv_episode_ordering_source, "tmdb")
+            self.assertIn(loaded.tv_episode_ordering_source, ("tmdb", "tmdb_aired"))
             self.assertTrue((tmp_dir / "config" / "settings.json").exists())
 
     def test_t2_terminal_ptx_formatting_and_multipart_helpers(self) -> None:

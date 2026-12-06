@@ -5,8 +5,7 @@
 4. Thread-safe GUI _refresh_table at the end of _run_scan_worker()
 """
 
-import os
-import shutil
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -19,8 +18,8 @@ from redroom.core.watcher import MediaWatcher
 
 class TestPipelineV151(unittest.TestCase):
     def setUp(self):
-        self.base_temp = Path("/tmp/redroom_v151_test") if os.name != "nt" else Path(r"F:\Scratch\you\v151_test")
-        shutil.rmtree(self.base_temp, ignore_errors=True)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base_temp = Path(self.tmp.name)
         self.source_dir = self.base_temp / "Rips"
         self.staging_dir = self.base_temp / "Rips" / ".staging"
         self.processed_dir = self.base_temp / "Processed"
@@ -33,11 +32,13 @@ class TestPipelineV151(unittest.TestCase):
             staging_dir=self.staging_dir,
             processed_dir=self.processed_dir,
             scratch_dir=self.scratch_dir,
+            log_dir=self.base_temp / "logs",
         )
         self.pipeline = MediaPipeline(self.config)
 
     def tearDown(self):
-        shutil.rmtree(self.base_temp, ignore_errors=True)
+        self.config.close_logger()
+        self.tmp.cleanup()
 
     def test_makemkv_track_and_disc_tags_stripped_from_clean_title(self):
         """clean_title_from_path strips MakeMKV track (_t01, -t02) and disc (-B1, _D1, -C2, DVD-B1) tags."""

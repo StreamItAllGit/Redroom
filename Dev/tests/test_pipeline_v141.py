@@ -3,6 +3,7 @@
 - Force True-Keyframe Parsing for Chapter Splits: chapter-based splits route through segment_time_ranges
 """
 
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -15,20 +16,22 @@ from redroom.core.splitter import LosslessSplitter
 
 class TestPipelineV141(unittest.TestCase):
     def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
         self.config = RedroomConfig(
-            source_dir=Path(r"D:\Media\Rips"),
-            staging_dir=Path(r"F:\Scratch\you\staging_v141_test"),
-            processed_dir=Path(r"F:\Scratch\you\processed_v141_test"),
-            scratch_dir=Path(r"F:\Scratch\you"),
+            source_dir=self.root / "Rips",
+            staging_dir=self.root / "staging_v141_test",
+            processed_dir=self.root / "processed_v141_test",
+            scratch_dir=self.root,
+            log_dir=self.root / "logs",
         )
         self.config.staging_dir.mkdir(parents=True, exist_ok=True)
         self.pipeline = MediaPipeline(self.config)
         self.splitter = LosslessSplitter(self.config)
 
     def tearDown(self):
-        import shutil
-
-        shutil.rmtree(self.config.staging_dir, ignore_errors=True)
+        self.config.close_logger()
+        self.tmp.cleanup()
 
     def test_compilation_movie_does_not_dual_stage_over_itself(self):
         """When match_result.is_movie is True and is_compilation is True, does NOT attempt to dual-stage movie to

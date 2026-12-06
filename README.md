@@ -14,11 +14,11 @@ Autonomous physical-media disc-rip ingestion, 8-role subtitle OCR/ASR, episode/m
 
 </div>
 
-> **Status:** `Beta (Pre-1.0)` — Current Release `v0.2.1` (Public Beta Ready; Held Locally Pending Maintainer Review) | Next Target `v0.3.0` | Major Goal `v1.0.0` GA
+> **Status:** `Alpha (v0.3.0 Wave 1)` — Current Pre-Release `v0.3.0-alpha.1` | Previous Beta Baseline `v0.2.1` | Major Goal `v1.0.0` GA
 
 | Key | Value |
 | :--- | :--- |
-| **Version** | `v0.2.1` (Next Milestone: `v0.3.0`) |
+| **Version** | `v0.3.0-alpha.1` (Baseline: `v0.2.1`, Target: `v0.3.0`) |
 | **Lifecycle State** | [`active.state`](active.state) |
 | **Project Charter** | [`Dev/docs/CHARTER.md`](Dev/docs/CHARTER.md) |
 | **License** | `MPL-2.0` ([`LICENSE`](LICENSE)) |

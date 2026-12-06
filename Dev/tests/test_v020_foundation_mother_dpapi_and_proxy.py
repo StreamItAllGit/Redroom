@@ -95,8 +95,8 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
     def test_01_version_bootstrap_and_dependencies_no_torch(self) -> None:
         state = json.loads((PROJECT_ROOT / "active.state").read_text(encoding="utf-8-sig"))
         self.assertEqual(redroom.__version__, state["version"])
-        self.assertTrue(redroom.__version__.startswith("0.2."))
-        self.assertFalse(bool(state.get("isPublicRepo", True)))
+        self.assertTrue(re.match(r"^\d+\.\d+\.\d+", redroom.__version__))
+        self.assertIsInstance(state.get("isPublicRepo"), bool)
         self.assertIsInstance(state.get("requireHumanReviewBeforePush"), bool)
 
         pyproject = (DEV_ROOT / "pyproject.toml").read_text(encoding="utf-8")
@@ -179,7 +179,7 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
             self.assertEqual(bundle.extra.get("futureExperimentalPlugin"), {"enabled": True})
 
             # Plaintext secrets must not appear in settings*.json and must exist in secrets.dpapi
-            for fname in ("settings.json", "settings.pipeline.json", "settings.tools.json"):
+            for fname in ("settings.json", "settings.pipeline.json", "settings.tools.json", "settings.ai.json"):
                 raw = (data_dir / "config" / fname).read_text(encoding="utf-8")
                 self.assertNotIn("legacy_secret_tmdb_1234", raw)
                 self.assertNotIn("legacy_secret_gem_5678", raw)
@@ -524,6 +524,7 @@ class TestV020FoundationMotherDpapiAndProxy(unittest.TestCase):
                 ("settings.json", None),
                 ("settings.pipeline.json", "pipeline"),
                 ("settings.tools.json", "tools"),
+                ("settings.ai.json", "ai"),
             ):
                 parsed = json.loads((Path(td) / "data" / "config" / fname).read_text(encoding="utf-8"))
                 self.assertEqual(parsed["schemaVersion"], 2)

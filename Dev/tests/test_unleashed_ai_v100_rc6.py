@@ -16,11 +16,13 @@ end_sec]` + `target_file`,
   `.staging` reload persistence, and reference-counted raw source cleanup on promotion.
 """
 
+import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -203,10 +205,14 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
         with patch.dict(
             os.environ, {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": "", "ANTIGRAVITY_CLI_PATH": ""}, clear=False
         ):
+            has_real_sdk = importlib.util.find_spec("google.antigravity") is not None
             rt_unauth = AntigravityBridge.discover_runtime_environment(self.cfg)
-            self.assertTrue(rt_unauth["sdk_installed"])
-            self.assertTrue(rt_unauth["localharness_exists"])
-            self.assertIn("localharness.exe", rt_unauth["localharness_path"].lower())
+            if has_real_sdk:
+                self.assertTrue(rt_unauth["sdk_installed"])
+                self.assertTrue(rt_unauth["localharness_exists"])
+                self.assertIn("localharness.exe", rt_unauth["localharness_path"].lower())
+            else:
+                self.assertFalse(rt_unauth["sdk_installed"])
             self.assertFalse(rt_unauth["ready"])
             self.assertEqual(rt_unauth["active_backend"], "offline_heuristic")
 
@@ -235,7 +241,21 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
             synthetic_token = f"unit-fixture-{id(self)}"
             self.cfg.gemini_api_key = synthetic_token
             bridge_gem = AntigravityBridge(self.cfg)
-            import google.antigravity as agy
+            if has_real_sdk:
+                import google.antigravity as agy
+            else:
+                agy = types.ModuleType("google.antigravity")
+
+                class _LocalCfg:
+                    def __init__(self, **kw):
+                        self.kw = kw
+
+                class _LocalOpenAICfg:
+                    def __init__(self, **kw):
+                        self.kw = kw
+
+                agy.LocalAgentConfig = _LocalCfg
+                agy.LocalOpenAIAgentConfig = _LocalOpenAICfg
 
             sdk_cfg_gem = bridge_gem._create_sdk_agent_config(agy, api_key=synthetic_token, model="gemini-2.5-flash")
             self.assertIsInstance(sdk_cfg_gem, agy.LocalAgentConfig)

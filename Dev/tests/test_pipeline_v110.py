@@ -6,6 +6,7 @@
 """
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -16,41 +17,48 @@ from redroom.core.pipeline import MediaPipeline, StagedItem
 
 class TestPipelineV110(unittest.TestCase):
     def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
         self.config = RedroomConfig(
-            source_dir=Path(r"D:\Media\Rips"),
-            staging_dir=Path(r"F:\Scratch\you\staging_test"),
-            processed_dir=Path(r"F:\Scratch\you\processed_test"),
-            scratch_dir=Path(r"F:\Scratch\you"),
+            source_dir=self.root / "Rips",
+            staging_dir=self.root / "staging_test",
+            processed_dir=self.root / "processed_test",
+            scratch_dir=self.root,
+            log_dir=self.root / "logs",
         )
         self.pipeline = MediaPipeline(self.config)
 
+    def tearDown(self):
+        self.config.close_logger()
+        self.tmp.cleanup()
+
     def test_clean_title_from_path_nested_structure_and_tags(self):
         # Nested inside Season 1 folder
-        p1 = Path(r"D:\Media\Rips\Doctor Who (2005)\Season 1\disc1_t01.mkv")
+        p1 = self.config.source_dir / "Doctor Who (2005)" / "Season 1" / "disc1_t01.mkv"
         title1, year1 = self.pipeline.clean_title_from_path(p1)
         self.assertEqual(title1, "Doctor Who")
         self.assertEqual(year1, 2005)
 
         # Nested inside Disc 2 folder
-        p2 = Path(r"D:\Media\Rips\Batman (Animated) (1992)\Disc 2\batman_c1.mkv")
+        p2 = self.config.source_dir / "Batman (Animated) (1992)" / "Disc 2" / "batman_c1.mkv"
         title2, year2 = self.pipeline.clean_title_from_path(p2)
         self.assertEqual(title2, "Batman (Animated)")
         self.assertEqual(year2, 1992)
 
         # Descriptive tag (US) preserved, technical noise (1080p) stripped
-        p3 = Path(r"D:\Media\Rips\The Office (US) (2005) (1080p)\Season 03\s03e01.mkv")
+        p3 = self.config.source_dir / "The Office (US) (2005) (1080p)" / "Season 03" / "s03e01.mkv"
         title3, year3 = self.pipeline.clean_title_from_path(p3)
         self.assertEqual(title3, "The Office (US)")
         self.assertEqual(year3, 2005)
 
         # Root file with edition tag
-        p4 = Path(r"D:\Media\Rips\Practical Magic (1998) - DVD (Original) {edition-DVD}.mkv")
+        p4 = self.config.source_dir / "Practical Magic (1998) - DVD (Original) {edition-DVD}.mkv"
         title4, year4 = self.pipeline.clean_title_from_path(p4)
         self.assertEqual(title4, "Practical Magic")
         self.assertEqual(year4, 1998)
 
     def test_staged_meta_serialization_and_load(self):
-        test_staging = Path(r"F:\Scratch\you\test_meta_dir")
+        test_staging = self.root / "test_meta_dir"
         test_staging.mkdir(parents=True, exist_ok=True)
         mkv_path = test_staging / "Sample Show (2020) - S01E01.mkv"
         mkv_path.write_text("dummy video content", encoding="utf-8")
@@ -123,18 +131,18 @@ class TestPipelineV110(unittest.TestCase):
         self.assertGreaterEqual(res["confidence"], 0.90)
 
     def test_promote_staged_item_cleans_meta_and_purges_raw(self):
-        source_rip = Path(r"F:\Scratch\you\test_source_rip.mkv")
+        source_rip = self.root / "test_source_rip.mkv"
         source_rip.parent.mkdir(parents=True, exist_ok=True)
         source_rip.write_text("raw rip", encoding="utf-8")
 
-        test_staging = Path(r"F:\Scratch\you\staging_test\Movies\Test Movie (2022)")
+        test_staging = self.root / "staging_test" / "Movies" / "Test Movie (2022)"
         test_staging.mkdir(parents=True, exist_ok=True)
         staged_mkv = test_staging / "Test Movie (2022) - DVD (Original) {edition-DVD}.mkv"
         staged_mkv.write_text("video", encoding="utf-8")
         meta_file = test_staging / ".staged_meta.json"
         meta_file.write_text("{}", encoding="utf-8")
 
-        sec_staging = Path(r"F:\Scratch\you\staging_test\TV Shows\Test Show (2022)\Season 00\Test Show - S00E01")
+        sec_staging = self.root / "staging_test" / "TV Shows" / "Test Show (2022)" / "Season 00" / "Test Show - S00E01"
         sec_staging.mkdir(parents=True, exist_ok=True)
         sec_mkv = sec_staging / "Test Show - S00E01.mkv"
         sec_mkv.write_text("sec video", encoding="utf-8")
@@ -152,7 +160,7 @@ class TestPipelineV110(unittest.TestCase):
             runtime_seconds=3600.0,
         )
 
-        dest_processed = Path(r"F:\Scratch\you\processed_test")
+        dest_processed = self.root / "processed_test"
         self.pipeline.promote_staged_item(item, dest_processed_root=dest_processed)
 
         # 1. Source rip was safely auto-purged
@@ -175,7 +183,7 @@ class TestPipelineV110(unittest.TestCase):
         import shutil
 
         shutil.rmtree(dest_processed, ignore_errors=True)
-        shutil.rmtree(Path(r"F:\Scratch\you\staging_test"), ignore_errors=True)
+        shutil.rmtree(self.root / "staging_test", ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -14,12 +14,12 @@
     <Company>StreamItAll</Company>
     <AssemblyTitle>Redroom Setup</AssemblyTitle>
     <Description>Redroom Media Engine Self-Contained Windows Setup and Uninstaller</Description>
-    <Version Condition="'$(InstallerVersion)' == ''">0.2.1</Version>
+    <Version Condition="'$(InstallerVersion)' == ''">0.3.0-alpha.1</Version>
     <Version Condition="'$(InstallerVersion)' != ''">$(InstallerVersion)</Version>
     <InformationalVersion>$(Version)</InformationalVersion>
-    <AssemblyVersion Condition="'$(InstallerFileVersion)' == ''">0.2.1.0</AssemblyVersion>
+    <AssemblyVersion Condition="'$(InstallerFileVersion)' == ''">0.3.0.1</AssemblyVersion>
     <AssemblyVersion Condition="'$(InstallerFileVersion)' != ''">$(InstallerFileVersion)</AssemblyVersion>
-    <FileVersion Condition="'$(InstallerFileVersion)' == ''">0.2.1.0</FileVersion>
+    <FileVersion Condition="'$(InstallerFileVersion)' == ''">0.3.0.1</FileVersion>
     <FileVersion Condition="'$(InstallerFileVersion)' != ''">$(InstallerFileVersion)</FileVersion>
     <InstallerDeliveryKind Condition="'$(InstallerDeliveryKind)' == '' and '$(InstallerPayloadZip)' != ''">offlineSetup</InstallerDeliveryKind>
     <InstallerDeliveryKind Condition="'$(InstallerDeliveryKind)' == ''">onlineSetup</InstallerDeliveryKind>

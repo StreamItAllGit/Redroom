@@ -1,15 +1,102 @@
 # @module: redroom.core.config_options
 # @purpose: Operating-mode normalization, setattr hooks, and file-logger lifecycle helpers.
-# @depends-on: sys, pathlib, typing, config_paths, logger
-# @exports: apply_config_setattr, sync_paired_flags, set_subtitle_mode_on, set_ai_escalation_mode_on, get_logger_on
+# @depends-on: os, sys, collections, pathlib, typing, config_paths, logger
+# @exports: normalize_tv_ordering_source, normalize_ordering_map, resolve_tv_ordering_source_on, apply_config_setattr
 """Operating-mode setters, paired-flag synchronization, and logger lifecycle helpers."""
 
+import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from redroom.core.config_paths import _DEFAULT_REPO_LOG_DIR, _UNITTEST_FALLBACK_LOG_DIR
 from redroom.core.logger import RedroomLogger
+from redroom.core.settings_v2_schema import (
+    normalize_ordering_map,
+    normalize_ordering_path_key,
+    normalize_tv_ordering_source,
+)
+
+
+def normalize_ai_provider_kind(raw: Any) -> str:
+    """Normalizes pluggable AI provider selector string."""
+    norm = str(raw or "auto").strip().lower()
+    if norm in ("auto", "antigravity_cli", "gemini_api", "local_openai", "litert", "offline"):
+        return norm
+    return "auto"
+
+
+def normalize_library_heal_profile(raw: Any) -> str:
+    """Normalizes autonomous library healing policy profile."""
+    norm = str(raw or "manual").strip().lower()
+    if norm in ("manual", "propose", "auto_safe"):
+        return norm
+    return "manual"
+
+
+def normalize_mcp_transport_mode(raw: Any) -> str:
+    """Normalizes dual-transport MCP mode (`dual`, `stdio`, or `http`)."""
+    norm = str(raw or "dual").strip().lower()
+    if norm in ("dual", "stdio", "http"):
+        return norm
+    return "dual"
+
+
+def set_show_ordering_override_on(
+    config: Any, show_key: str, source: str | None, persist: bool = True
+) -> dict[str, str]:
+    """Assigns or clears a per-show episode ordering override inside SettingsStoreV2."""
+    key = str(show_key or "").strip()
+    updated = dict(getattr(config, "per_show_ordering_map", None) or {})
+    if key:
+        for existing_k in [k for k in updated if k.lower() == key.lower()]:
+            updated.pop(existing_k, None)
+        if source is not None and str(source).strip():
+            updated[key] = normalize_tv_ordering_source(source)
+    config.per_show_ordering_map = updated
+    if persist:
+        config.save()
+    return dict(config.per_show_ordering_map)
+
+
+def set_library_ordering_override_on(
+    config: Any, library_root: Path | str, source: str | None, persist: bool = True
+) -> dict[str, str]:
+    """Assigns or clears a per-library episode ordering override inside SettingsStoreV2."""
+    norm_map = normalize_ordering_map({str(library_root): source or "tvdb_aired"}, is_path=True)
+    updated = dict(getattr(config, "library_ordering_overrides", None) or {})
+    for k in norm_map:
+        if source is None or not str(source).strip():
+            updated.pop(k, None)
+        else:
+            updated[k] = norm_map[k]
+    config.library_ordering_overrides = updated
+    if persist:
+        config.save()
+    return dict(config.library_ordering_overrides)
+
+
+def resolve_tv_ordering_source_on(
+    config: Any, show_key: str | None = None, library_root: Path | str | None = None
+) -> str:
+    """Resolves effective TV ordering authority: per-show -> per-library -> global default."""
+    show_map = getattr(config, "per_show_ordering_map", None) or {}
+    if show_key and isinstance(show_map, Mapping):
+        sk_norm = str(show_key).strip().lower()
+        for k, v in show_map.items():
+            if str(k).strip().lower() == sk_norm:
+                return normalize_tv_ordering_source(v)
+
+    lib_map = getattr(config, "library_ordering_overrides", None) or {}
+    if library_root is not None and isinstance(lib_map, Mapping):
+        target_norm = normalize_ordering_path_key(library_root, is_path=True)
+        normed_libs = [(normalize_ordering_path_key(k, is_path=True), v) for k, v in lib_map.items() if str(k).strip()]
+        for lk, lv in sorted(normed_libs, key=lambda kv: len(kv[0]), reverse=True):
+            if target_norm == lk or target_norm.startswith(lk.rstrip("\\/") + os.sep):
+                return normalize_tv_ordering_source(lv)
+
+    return normalize_tv_ordering_source(getattr(config, "tv_episode_ordering_source", "tvdb_aired"))
 
 
 def apply_config_setattr(config: Any, name: str, value: Any) -> None:
@@ -46,9 +133,25 @@ def apply_config_setattr(config: Any, name: str, value: Any) -> None:
             object.__setattr__(config, "subtitle_delivery_mode", "both")
         return
     if name == "tv_episode_ordering_source" and value is not None:
-        norm_ord = str(value).strip().lower()
-        eff_ord = "tmdb" if norm_ord in ("tmdb", "tmdb_default", "themoviedb") else "tvdb_aired"
-        object.__setattr__(config, "tv_episode_ordering_source", eff_ord)
+        object.__setattr__(config, "tv_episode_ordering_source", normalize_tv_ordering_source(value))
+        return
+    if name == "per_show_ordering_map" and value is not None:
+        object.__setattr__(config, "per_show_ordering_map", normalize_ordering_map(value))
+        return
+    if name == "library_ordering_overrides" and value is not None:
+        object.__setattr__(config, "library_ordering_overrides", normalize_ordering_map(value, is_path=True))
+        return
+    if name == "ai_provider_kind" and value is not None:
+        object.__setattr__(config, "ai_provider_kind", normalize_ai_provider_kind(value))
+        return
+    if name == "library_heal_autonomy_profile" and value is not None:
+        object.__setattr__(config, "library_heal_autonomy_profile", normalize_library_heal_profile(value))
+        return
+    if name == "mcp_transport_mode" and value is not None:
+        object.__setattr__(config, "mcp_transport_mode", normalize_mcp_transport_mode(value))
+        return
+    if name == "mini_media_cache_limit_gb" and value is not None:
+        object.__setattr__(config, "mini_media_cache_limit_gb", max(0.25, round(float(value), 2)))
         return
     if (
         name == "admin_pin_hash"

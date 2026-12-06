@@ -55,7 +55,10 @@ def _probe_and_select_subtitle_stream(
         "s",
         str(mkv_p),
     ]
-    p_res = ctx.bridge.config.run_cmd(p_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=25)
+    try:
+        p_res = ctx.bridge.config.run_cmd(p_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=25)
+    except OSError as exc:
+        return None, f"Subtitle stream probe unavailable for '{mkv_p.name}': {exc}"
     sub_streams: list[dict[str, Any]] = []
     if p_res.returncode == 0 and (p_res.stdout or "").strip():
         try:

@@ -34,7 +34,7 @@ class TestRC19MultiTrackLibraryAndProcessTermination(unittest.TestCase):
         self.assertIn(f'version = "{expected_ver}"', pyproject)
         installer_csproj = (DEV_ROOT / "installer" / "Redroom.Installer.csproj").read_text(encoding="utf-8")
         base_ver, _, suffix = expected_ver.partition("-")
-        hf_rev = suffix.split(".")[-1] if suffix.startswith("hf.") else "0"
+        hf_rev = suffix.split(".")[-1] if any(suffix.startswith(p) for p in ("hf.", "alpha.", "beta.", "rc.")) else "0"
         expected_file_ver = f"{base_ver}.{hf_rev}"
         self.assertIn(f">{expected_ver}</Version>", installer_csproj)
         self.assertIn(f">{expected_file_ver}</FileVersion>", installer_csproj)

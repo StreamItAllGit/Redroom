@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import uuid
 from pathlib import Path
@@ -20,12 +21,12 @@ _REPO_ROOT = _DEV_ROOT.parent
 if str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
 
-from stage2_e2e_clients import emit_hub_event  # noqa: E402
 from stage2_e2e_install import (  # noqa: E402
     run_offline_wizard_and_upgrade as _run_offline_wizard_and_upgrade,
     run_online_and_negative_gates as _run_online_and_negative_gates,
     run_portable_relocation_check as _run_portable_relocation_check,
 )
+from stage2_e2e_ui import sample_host_load  # noqa: E402
 from stage2_e2e_verify import (  # noqa: E402
     run_app_mother_and_browser_checks as _run_app_mother_and_browser_checks,
 )
@@ -48,9 +49,10 @@ def _resolve_tools_dir(explicit: str) -> Path:
     projects_root = _REPO_ROOT.parent.parent
     candidates.extend(
         [
+            _REPO_ROOT.parent / "Foundation" / "Dev" / "tools",
+            Path(r"D:\Projects\Personal\Foundation\Dev\tools"),
             projects_root / "_SharedLibs" / "Foundation" / "Latest" / "tools",
             projects_root / "_SharedLibs" / "Foundation" / "v0.5.5" / "tools",
-            _REPO_ROOT.parent / "Foundation" / "Dev" / "tools",
         ]
     )
     for cand in candidates:
@@ -76,14 +78,11 @@ def _resolve_mother_dir(explicit: str) -> Path:
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Redroom Stage 2 Sandbox E2E Runner")
-    ap.add_argument("--version", default="0.2.1")
+    ap.add_argument("--version", default="0.3.0-alpha.1")
     ap.add_argument("--test-automation-dir", required=True)
     ap.add_argument("--mother-build-dir", default="")
     ap.add_argument("--sandbox-tools-dir", default="")
     ap.add_argument("--artifacts-dir", required=True)
-    ap.add_argument("--exebox-control-port", type=int, default=0)
-    ap.add_argument("--exebox-session-id", default="")
-    ap.add_argument("--hub-url", default="http://127.0.0.1:5005")
     for fl in (
         "--sandbox-root",
         "--c-drive",
@@ -113,6 +112,39 @@ def _assert_host_clean(sandbox_ctl: Any, cfg: dict[str, Any], snap_name: str) ->
     return len(host_files) + host_reg
 
 
+def _run_release_fail_closed_gates(ver: str, sandbox_cfg: dict[str, Any]) -> None:
+    rel_dir = _REPO_ROOT / "Releases" / f"v{ver}"
+    if not rel_dir.is_dir():
+        return
+    from stage2_e2e_helpers import build_sandbox_env, sandbox_d_root
+
+    env = build_sandbox_env(sandbox_cfg)
+    for rel_setup in sorted(rel_dir.glob("Redroom-*Setup-v*-win-x64.exe")):
+        rc_auto = subprocess.run(
+            [str(rel_setup), "--automation-port", "5999"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            stdin=subprocess.DEVNULL,
+        ).returncode
+        assert rc_auto == 2, f"Release installer {rel_setup.name} returned {rc_auto} (expected 2)"
+
+    d_root = sandbox_d_root(sandbox_cfg)
+    install_exe = d_root / "Programs" / "StreamItAll" / "Mother" / "Redroom" / "Redroom.exe"
+    if install_exe.is_file():
+        outside_probe = Path(str(sandbox_cfg["sandboxRoot"])).parent / "OutsideSandbox"
+        rc_esc = subprocess.run(
+            [str(install_exe), "--dry-run"],
+            env={**env, "REDROOM_DATA_DIR": str(outside_probe)},
+            capture_output=True,
+            text=True,
+            timeout=15,
+            stdin=subprocess.DEVNULL,
+        ).returncode
+        assert rc_esc == 3, f"Sandbox escape probe returned {rc_esc} (expected 3)"
+
+
 def main(argv: list[str] | None = None) -> int:
     """Execute the full Two-Build 4-Drive Sandbox Stage 2 E2E test suite."""
     args = _parse_args(argv)
@@ -135,59 +167,36 @@ def main(argv: list[str] | None = None) -> int:
     snap_tmp = Path(cfg["sandboxRoot"]) / "stream_tmp"
     snap_tmp.mkdir(parents=True, exist_ok=True)
 
+    host_load = sample_host_load()
     offline_exe = next(ta_dir.glob("Redroom-Offline-Setup-v*-win-x64.exe"))
     online_exe = next(ta_dir.glob("Redroom-Setup-v*-win-x64.exe"))
     portable_zip = next(ta_dir.glob("Redroom-v*-win-x64-Portable.zip"))
 
-    emit_hub_event(
-        args.hub_url,
-        args.exebox_session_id,
-        "S2-01",
-        "Offline Setup + Upgrade",
-        "running",
-        f"Installing Redroom v{ver} into sandbox...",
-    )
-    install_dir = _run_offline_wizard_and_upgrade(offline_exe, cfg, artifacts, args.exebox_control_port, snap_tmp)
-
-    emit_hub_event(
-        args.hub_url,
-        args.exebox_session_id,
-        "S2-02",
-        "Online Setup & Negative Gates",
-        "running",
-        "Verifying loopback HTTP payload + 404/SHA fail-closed...",
-    )
-    _run_online_and_negative_gates(online_exe, portable_zip, cfg, artifacts, args.exebox_control_port, snap_tmp)
-
-    emit_hub_event(
-        args.hub_url,
-        args.exebox_session_id,
-        "S2-03",
-        "Portable ZIP Relocation",
-        "running",
-        "Verifying embedded Python 3.13 without host Python on PATH...",
-    )
-    _run_portable_relocation_check(portable_zip, cfg, ver)
-
-    emit_hub_event(
-        args.hub_url,
-        args.exebox_session_id,
-        "S2-04",
-        "Mother v0.3.0 Proxy, DPAPI & CDP UI",
-        "running",
-        "Verifying /app/redroom/ proxy, SSE, Range 206, DPAPI, and screenshots...",
-    )
-    _run_app_mother_and_browser_checks(install_dir, mother_dir, cfg, artifacts, ver)
+    install_dir = _run_offline_wizard_and_upgrade(offline_exe, cfg, artifacts, snap_tmp)
+    up_tmp = install_dir / "data" / "config" / "_stage2_upgrade_ms.tmp"
+    upgrade_ms = float(up_tmp.read_text(encoding="utf-8")) if up_tmp.is_file() else 0.0
+    if up_tmp.is_file():
+        up_tmp.unlink()
+    _run_online_and_negative_gates(online_exe, portable_zip, cfg, artifacts, snap_tmp)
+    ver_probe_ms = _run_portable_relocation_check(portable_zip, cfg, ver)
+    verify_metrics = _run_app_mother_and_browser_checks(install_dir, mother_dir, cfg, artifacts, ver)
+    _run_release_fail_closed_gates(ver, cfg)
 
     host_diff_count = _assert_host_clean(sandbox_ctl, cfg, snap_name)
     receipt = {
         "version": ver,
+        "spawnDockPort": 5299,
         "hostDiffCount": host_diff_count,
+        "hostLoad": host_load,
+        "metrics": {
+            "shippedUpgradeMs": upgrade_ms,
+            "installedVersionProbeMs": ver_probe_ms,
+            **(verify_metrics or {}),
+        },
         "artifacts": sorted(p.name for p in artifacts.glob("*.png")),
         "verifiedAtUtc": sandbox_ctl.utc_now_iso(),
     }
     sandbox_ctl.atomic_write_json(Path(cfg["sandboxRoot"]) / "runs" / f"redroom-v{ver}-stage2-e2e.json", receipt)
-    emit_hub_event(args.hub_url, args.exebox_session_id, "S2-05", "Stage 2 E2E Complete", "passed", json.dumps(receipt))
     print(json.dumps(receipt, indent=2))
     return 0
 

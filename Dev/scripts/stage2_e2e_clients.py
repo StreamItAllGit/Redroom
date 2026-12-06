@@ -1,13 +1,12 @@
 # @module: scripts.stage2_e2e_clients
-# @purpose: Automation UI client, CDP WebSocket client, PNG check, and hub telemetry helpers.
-# @depends-on: base64, contextlib, json, os, pathlib, socket, struct, time, urllib, uuid, stage2_e2e_helpers
-# @exports: validate_png, AutomationClient, find_node, CdpClient, attach_automation, detach_automation, emit_hub_event
-"""UI automation, CDP WebSocket, PNG validation, and hub telemetry clients for Stage 2 E2E."""
+# @purpose: Automation UI client, CDP WebSocket client, and PNG check helpers.
+# @depends-on: base64, json, os, pathlib, socket, struct, time, urllib, uuid, stage2_e2e_helpers
+# @exports: validate_png, AutomationClient, find_node, CdpClient
+"""UI automation, CDP WebSocket, and PNG validation clients for Stage 2 E2E."""
 
 from __future__ import annotations
 
 import base64
-import contextlib
 import json
 import os
 import socket
@@ -192,53 +191,3 @@ class CdpClient:
         res = self.call("Page.captureScreenshot", {"format": "png"})
         out_png.write_bytes(base64.b64decode(res.get("data", "")))
         return validate_png(out_png)
-
-
-def attach_automation(ctl_port: int, auto_port: int, token: str, pid: int, label: str, snap_dir: Path) -> None:
-    """Register an active automated wizard window with the exebox stream controller."""
-    if ctl_port <= 0:
-        return
-    with contextlib.suppress(OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
-        http_json(
-            "POST",
-            f"http://127.0.0.1:{ctl_port}/attach",
-            {
-                "automationPort": auto_port,
-                "automationToken": token,
-                "targetPid": pid,
-                "label": label,
-                "snapshotDir": str(snap_dir),
-            },
-            timeout=2.0,
-        )
-
-
-def detach_automation(ctl_port: int, auto_port: int, pid: int) -> None:
-    """Unregister an automated wizard window from the exebox stream controller."""
-    if ctl_port <= 0:
-        return
-    with contextlib.suppress(OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
-        http_json(
-            "POST", f"http://127.0.0.1:{ctl_port}/detach", {"automationPort": auto_port, "targetPid": pid}, timeout=2.0
-        )
-
-
-def emit_hub_event(hub_url: str, session_id: str, step_id: str, title: str, status: str, message: str) -> None:
-    """Best-effort Stage 2 step telemetry post to the local exebox viewer hub."""
-    if not hub_url:
-        return
-    with contextlib.suppress(OSError, urllib.error.URLError, TimeoutError, ValueError, RuntimeError):
-        http_json(
-            "POST",
-            f"{hub_url.rstrip('/')}/api/v1/event",
-            {
-                "type": "step",
-                "sessionId": session_id,
-                "project": "Redroom v0.2.0",
-                "stepId": step_id,
-                "stepTitle": title,
-                "status": status,
-                "message": message,
-            },
-            timeout=1.5,
-        )

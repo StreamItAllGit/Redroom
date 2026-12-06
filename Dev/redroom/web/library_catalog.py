@@ -18,7 +18,16 @@ from redroom.core.integrity import IntegrityLedger
 
 def _norm_root_prefix(raw_root: str) -> str:
     cleaned = (raw_root or "").strip()
-    return os.path.normcase(os.path.normpath(cleaned)) if cleaned else ""
+    if not cleaned:
+        return ""
+    if "~" in cleaned and os.name == "nt":
+        import ctypes
+
+        buf = ctypes.create_unicode_buffer(32768)
+        n = ctypes.windll.kernel32.GetLongPathNameW(cleaned, buf, len(buf))
+        if n and n < len(buf):
+            cleaned = buf.value
+    return os.path.normcase(os.path.normpath(cleaned))
 
 
 def _infer_ledger_category(rel_p: str) -> str:

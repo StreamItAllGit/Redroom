@@ -1,8 +1,8 @@
 # Redroom Media Engine — Architecture & Engineering Manual
 
 - **Document:** `ARCHITECTURE.md` (Technical Manual 1 of 4)
-- **Active Build Version:** `v0.2.1` (Public Beta)
-- **Last Updated:** `2026-11-30`
+- **Active Build Version:** `v0.3.0-alpha.1` (Pre-Release Alpha 1; `v0.2.1` Baseline)
+- **Last Updated:** `2026-12-06`
 - **Primary Stack:** Python 3.12+ (`Starlette` + `Uvicorn` + `sse-starlette` + `Typer` + `Watchdog` + `faster-whisper` over `ctranslate2` + `rapidfuzz` + `psutil` + Win32 `ctypes` System Tray + `Foundation v0.5.5` `foundation_core`), relocatable embedded Python 3.13 + offline `cp313` wheelhouse, paired with native C# `.NET 8` (`net8.0-windows`) `RootLauncherHost` launcher (`Redroom.exe`) and wrapped `Foundation.Installer.StandardInstallerHost` Dual-Installer.
 - **Default Install Root:** `%LOCALAPPDATA%\Programs\StreamItAll\Mother\Redroom\`
 - **Default Ports & Routes:** `127.0.0.1:5180` (Standalone Web Dashboard & REST/SSE API), `/app/redroom/` (`Mother v0.3.0` subpath reverse proxy), `:8580` (Tailscale Serve HTTPS PWA)
@@ -19,7 +19,7 @@ At runtime, Redroom operates as a **detached background Python daemon** (`app\py
 2. **ASGI Web Server, Subpath Proxy & SSE Hub ([`Dev/redroom/web/server.py`](../redroom/web/server.py), [`Dev/redroom/web/subpath_proxy.py`](../redroom/web/subpath_proxy.py), [`Dev/redroom/web/daemon.py`](../redroom/web/daemon.py)):** Binds `127.0.0.1:5180` (enforced under `--managed-by-suite` / `--bind 127.0.0.1`) serving the 7-tab Web UI, REST endpoints (`/api/v1/*` and `/api/*`), HTTP `206` Byte-Range MKV streaming (`/api/v1/media/stream`), and GZip-bypassed Server-Sent Events (`/api/v1/events` with `10s` keepalive and `X-Accel-Buffering: no`).
 3. **Pure-ASGI Auth & Immediate Disconnect Propagation ([`Dev/redroom/web/auth.py`](../redroom/web/auth.py)):** `RedroomAuthMiddleware` executes as a pure ASGI callable (`async def __call__(scope, receive, send)`), storing verdicts on `scope["state"]["auth"]` without buffering response streams so client disconnects immediately cancel preview `ffmpeg` subprocesses.
 4. **Asynchronous Initial Hydration Thread ([`Dev/redroom/web/orchestrator.py`](../redroom/web/orchestrator.py)):** `RedroomWebOrchestrator.start_async_hydration()` runs on a background daemon thread after Uvicorn binds `:5180` so `/api/v1/health` responds in `<1s`.
-5. **Decoupled File-Stability Watcher & Pipeline Worker ([`Dev/redroom/core/watcher.py`](../redroom/core/watcher.py)):** `RipDebounceHandler` ticks `1s` size/Win32-lock stability checks and drains stabilized rips to `_ready_queue`, ordering standalone tracks before Play-All compilations.
+5. **Decoupled File-Stability Watcher & Pipeline Worker ([`Dev/redroom/core/watcher.py`](../redroom/core/watcher.py), [`Dev/redroom/core/watcher_debounce.py`](../redroom/core/watcher_debounce.py)):** `RipDebounceHandler` ticks `1s` size/Win32-lock stability checks and drains stabilized rips to `_ready_queue`, ordering standalone tracks before Play-All compilations.
 6. **Single-Worker Serialized Promotion Executor ([`Dev/redroom/web/orchestrator.py`](../redroom/web/orchestrator.py)):** `ThreadPoolExecutor(max_workers=1)` serializes multi-GB promotions and CRC32 read-back checks to prevent drive thrashing.
 7. **Smart Scheduler & Win32 Tray ([`Dev/redroom/web/parity.py`](../redroom/web/parity.py), [`Dev/redroom/web/tray.py`](../redroom/web/tray.py)):** `ScheduleManager` checks CPU load and fullscreen D3D state before firing scheduled jobs; `RedroomSystemTray` runs a pure `ctypes` Win32 notification icon when standalone (suppressed under `--managed-by-suite`).
 

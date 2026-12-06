@@ -3,7 +3,7 @@
   "schemaVersion": 2,
   "manifestType": "installer-manifest",
   "appId": "redroom",
-  "version": "0.2.1",
+  "version": "0.3.0-alpha.1",
   "updatedAtUtc": "2026-11-30T19:45:00Z",
   "displayName": "Redroom",
   "publisher": "StreamItAll",
@@ -25,11 +25,11 @@
   "allowAutoStart": true,
   "allowLegacyMigration": true,
   "installerDeliveryKind": "onlineSetup",
-  "payloadDownloadUrl": "https://github.com/StreamItAllGit/Redroom/releases/download/v0.2.1",
+  "payloadDownloadUrl": "https://github.com/StreamItAllGit/Redroom/releases/download/v0.3.0-alpha.1",
   "payloadAssets": [
     {
       "installProfile": "*",
-      "fileName": "Redroom-v0.2.1-win-x64-Portable.zip",
+      "fileName": "Redroom-v0.3.0-alpha.1-win-x64-Portable.zip",
       "expectedSizeBytes": 0,
       "expectedSha256": "",
       "relativeSubdir": ""

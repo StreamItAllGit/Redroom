@@ -1,5 +1,6 @@
 """Unit tests for container probing and tag extraction."""
 
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -36,8 +37,9 @@ class TestProber(unittest.TestCase):
 
     def test_file_lock_check_on_nonexistent_file(self):
         # A file that doesn't exist should return True (locked/unavailable)
-        fake_file = Path(r"F:\Scratch\nonexistent_test_file_12345.mkv")
-        self.assertTrue(self.prober.is_file_locked(fake_file))
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_file = Path(tmp) / "nonexistent_test_file_12345.mkv"
+            self.assertTrue(self.prober.is_file_locked(fake_file))
 
 
 if __name__ == "__main__":

@@ -17,10 +17,13 @@
 
 import asyncio
 import hashlib
+import importlib.util
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,6 +45,60 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: f.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _build_antigravity_stub_modules() -> dict[str, types.ModuleType]:
+    google_pkg = sys.modules.get("google") or types.ModuleType("google")
+    agy_mod = types.ModuleType("google.antigravity")
+    hooks_mod = types.ModuleType("google.antigravity.hooks")
+    types_mod = types.ModuleType("google.antigravity.types")
+
+    class _Cfg:
+        def __init__(self, **kw):
+            for k, v in kw.items():
+                setattr(self, k, v)
+
+    class _HookResult:
+        def __init__(self, allow=True, message="", modified_args=None):
+            self.allow = allow
+            self.message = message
+            self.modified_args = modified_args
+
+    class _Policy:
+        @staticmethod
+        def deny_all():
+            return "deny_all"
+
+        @staticmethod
+        def allow(name):
+            return f"allow:{name}"
+
+    class _Hooks:
+        @staticmethod
+        def pre_tool_call_decide(fn):
+            return fn
+
+    types_mod.HookResult = _HookResult
+    types_mod.CapabilitiesConfig = _Cfg
+    types_mod.BudgetConfig = _Cfg
+    types_mod.CompactionConfig = _Cfg
+    types_mod.BuiltinTools = SimpleNamespace(FINISH="finish")
+    types_mod.Image = SimpleNamespace(from_file=lambda p: p)
+    hooks_mod.hooks = _Hooks
+    hooks_mod.policy = _Policy
+    agy_mod.LocalAgentConfig = _Cfg
+    agy_mod.LocalOpenAIAgentConfig = _Cfg
+    agy_mod.LiteRTAgentConfig = _Cfg
+    agy_mod.Agent = object
+    agy_mod.hooks = hooks_mod
+    agy_mod.types = types_mod
+    google_pkg.antigravity = agy_mod
+    return {
+        "google": google_pkg,
+        "google.antigravity": agy_mod,
+        "google.antigravity.hooks": hooks_mod,
+        "google.antigravity.types": types_mod,
+    }
 
 
 def _synthesize_forensic_mkv(cfg: RedroomConfig, out_mkv: Path, duration_sec: float = 2.0) -> None:
@@ -429,7 +486,16 @@ class TestTier4ForensicSandboxAndToolchainV100RC8(unittest.TestCase):
     # 4. End-to-End Tier 4 `consult()` Sandbox Pre-Setup, 20-Tool Loop & Web API Registry
     # ------------------------------------------------------------------
     def test_tier4_consult_e2e_sandbox_lifecycle_and_web_api_tool_registry(self):
-        import google.antigravity as agy_mod
+        has_real_sdk = importlib.util.find_spec("google.antigravity") is not None
+        stub_ctx = (
+            patch.dict(sys.modules, {}) if has_real_sdk else patch.dict(sys.modules, _build_antigravity_stub_modules())
+        )
+        with stub_ctx:
+            import google.antigravity as agy_mod
+
+            self._run_tier4_consult_e2e_inner(agy_mod)
+
+    def _run_tier4_consult_e2e_inner(self, agy_mod):
 
         raw_mkv = self.cfg.source_dir / "DISC2_T07.mkv"
         _synthesize_forensic_mkv(self.cfg, raw_mkv, duration_sec=1.5)
@@ -510,7 +576,14 @@ class TestTier4ForensicSandboxAndToolchainV100RC8(unittest.TestCase):
                 {"id": "S07E06", "season_number": 7, "episode_number": 6, "title": "The Soup Nazi", "runtime": 23}
             ],
         }
-        with patch.object(agy_mod, "Agent", _FakeSandboxedTier4Agent):
+        with (
+            patch.object(agy_mod, "Agent", _FakeSandboxedTier4Agent),
+            patch.object(bridge, "_has_live_sdk_backend", return_value=True),
+            patch(
+                "redroom.features.ai.runtime_discovery.discover_runtime_environment",
+                return_value={"status_label": "Antigravity SDK (Test)", "active_backend": "antigravity_sdk_gemini"},
+            ),
+        ):
             verdict = bridge.consult(
                 brief,
                 escalation_mode="tier4",

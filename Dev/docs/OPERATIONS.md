@@ -1,10 +1,10 @@
 # Redroom Media Engine — Operations Runbook
 
 - **Project:** `Redroom`
-- **Active Version:** `v0.2.1` (Public Beta — Pre-1.0)
+- **Active Version:** `v0.3.0-alpha.1` (Alpha 1 — `v0.2.1` Public Beta Baseline)
 - **Canonical Production Root:** `%LOCALAPPDATA%\Programs\StreamItAll\Mother\Redroom\`
 - **Default Ports:** `:5180` (Standalone Web Server & REST/SSE API), `/app/redroom/` (`Mother` suite reverse proxy), `:8580` (Tailscale Serve HTTPS PWA)
-- **Last Updated:** `2026-11-30`
+- **Last Updated:** `2026-12-06`
 
 ---
 
@@ -26,7 +26,7 @@ Redroom maintains a strict **4-Folder Project Layout** (`Archive\`, `Builds\`, `
 ├── LICENSE                         # Mozilla Public License 2.0 (extensionless)
 ├── .github\                        # Issue/PR templates, CODE_OF_CONDUCT.md & CI/Release/Pages workflows
 ├── Archive\                        # Compressed historical .7z version snapshots (gitignored)
-├── Builds\                         # Versioned staged build roots (Builds\v0.2.1\, gitignored)
+├── Builds\                         # Versioned staged build roots (Builds\v0.3.0-alpha.1\, gitignored)
 ├── Dev\                            # Active Python & C# source code, manifests, tests, scripts & manuals
 │   ├── launcher\                   # Native .NET 8 thin root launcher (Redroom.Launcher.csproj)
 │   ├── installer\                  # StandardInstallerHost wrapper + installer.manifest.json v2

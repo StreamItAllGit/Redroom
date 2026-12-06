@@ -68,6 +68,18 @@ jobs:
             }
           }
 
+      - name: Install system media tools (ffmpeg & mkvtoolnix)
+        shell: pwsh
+        run: |
+          choco install ffmpeg mkvtoolnix -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $mkvDir = "C:\Program Files\MKVToolNix"
+          if (Test-Path -LiteralPath $mkvDir) {
+            Add-Content -Path $env:GITHUB_PATH -Value $mkvDir
+          }
+          ffmpeg -version | Select-Object -First 1
+          & (Join-Path $mkvDir "mkvmerge.exe") --version
+
       - name: Install Python dependencies (excluding torch) & linters
         shell: pwsh
         run: |
@@ -95,6 +107,8 @@ jobs:
             Dev/redroom/core/hashing.py `
             Dev/redroom/core/secrets_dpapi.py `
             Dev/redroom/core/settings_v2.py `
+            Dev/redroom/core/settings_v2_schema.py `
+            Dev/redroom/core/settings_v2_codec.py `
             Dev/redroom/core/quarantine_store.py `
             Dev/redroom/features `
             Dev/redroom/web/subpath_proxy.py

@@ -9,7 +9,7 @@ import os
 import time
 import urllib.request
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -55,11 +55,9 @@ def has_active_foreign_hklock(target_dir: Path, stop_root: Path | None = None) -
 
     for _ in range(6):
         search_dirs.append(cur)
-        try:
+        with suppress(OSError):
             if stop_resolved is not None and cur.resolve() == stop_resolved:
                 break
-        except OSError:
-            pass
         if cur.parent == cur:
             break
         cur = cur.parent
@@ -77,18 +75,14 @@ def has_active_foreign_hklock(target_dir: Path, stop_root: Path | None = None) -
             except OSError:
                 continue
             if max(0.0, now_ts - st.st_mtime) > HKLOCK_TTL_SECONDS:
-                try:
+                with suppress(OSError):
                     lf.unlink(missing_ok=True)
-                except OSError:
-                    pass
                 continue
 
             held, env = PidSentinelLock.inspect_lock(lf)
             if not held or env is None:
-                try:
+                with suppress(OSError):
                     lf.unlink(missing_ok=True)
-                except OSError:
-                    pass
                 continue
 
             lock_pid = int(env.get("pid") or 0)
@@ -223,13 +217,11 @@ def get_coexistence_status(config: Any) -> dict[str, Any]:
     for r_str in roots:
         coex_file = Path(r_str) / ".coexistence.json"
         if coex_file.exists():
-            try:
+            with suppress(Exception):
                 disk_coex = json.loads(coex_file.read_text(encoding="utf-8"))
                 for p_key, p_val in (disk_coex.get("apps") or {}).items():
                     if p_key != "redroom" and p_key not in peers_seen and isinstance(p_val, dict):
                         peers_seen[p_key] = p_val
-            except Exception:
-                pass
 
     hk = peers_seen.get("housekeeping")
     if isinstance(hk, dict) and (hk.get("settings") or {}).get("preserveSubtitleSuite") is False:
@@ -288,12 +280,10 @@ def sync_coexistence_manifest(config: Any, status_payload: dict[str, Any] | None
     coex_file = proc_path / ".coexistence.json"
     existing: dict[str, Any] = {"schemaVersion": 1, "apps": {}}
     if coex_file.exists():
-        try:
+        with suppress(Exception):
             loaded = json.loads(coex_file.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
                 existing.update(loaded)
-        except Exception:
-            pass
     apps_map = existing.get("apps")
     if not isinstance(apps_map, dict):
         apps_map = {}
@@ -310,7 +300,5 @@ def sync_coexistence_manifest(config: Any, status_payload: dict[str, Any] | None
         },
     }
     existing["apps"] = apps_map
-    try:
+    with suppress(OSError):
         coex_file.write_text(json.dumps(existing, indent=2), encoding="utf-8")
-    except OSError:
-        pass

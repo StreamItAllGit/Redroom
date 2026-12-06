@@ -4,6 +4,7 @@
 # @exports: TerminalStatus
 """Thread-safe terminal status tracker for in-place carriage-return updates."""
 
+import contextlib
 import sys
 import threading
 
@@ -38,13 +39,11 @@ class TerminalStatus:
             if len(line) > 120:
                 line = line[:117] + "..."
             pad = max(0, cls._last_len - len(line))
-            try:
+            with contextlib.suppress(OSError, UnicodeEncodeError):
                 sys.stdout.write(f"\r{line}{' ' * pad}")
                 sys.stdout.flush()
                 cls._last_len = len(line)
                 cls._active = True
-            except (OSError, UnicodeEncodeError):
-                pass
 
     @classmethod
     def clear(cls):
@@ -53,11 +52,9 @@ class TerminalStatus:
             return
         with cls._lock:
             if cls._active:
-                try:
+                with contextlib.suppress(OSError):
                     sys.stdout.write(f"\r{' ' * max(cls._last_len, 80)}\r")
                     sys.stdout.flush()
-                except OSError:
-                    pass
                 cls._active = False
                 cls._last_len = 0
 
@@ -68,10 +65,8 @@ class TerminalStatus:
             return
         with cls._lock:
             if cls._active:
-                try:
+                with contextlib.suppress(OSError):
                     sys.stdout.write("\n")
                     sys.stdout.flush()
-                except OSError:
-                    pass
                 cls._active = False
                 cls._last_len = 0

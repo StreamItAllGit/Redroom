@@ -14,30 +14,64 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 import zipfile
 from pathlib import Path
 from typing import Any
 
-from stage2_e2e_clients import AutomationClient, attach_automation, detach_automation, find_node
-from stage2_e2e_helpers import build_sandbox_env, free_port, sandbox_d_root, start_payload_server, stop_proc
+from stage2_e2e_clients import AutomationClient, find_node
+from stage2_e2e_helpers import build_sandbox_env, free_port, sandbox_d_root, start_payload_server
+
+
+def _is_spawn_alive(handle: dict[str, Any]) -> bool:
+    if handle.get("mode") == "spawndock":
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{handle['port']}/api/logs?id={urllib.parse.quote(str(handle['spawnId']))}",
+            headers={"Authorization": f"Bearer {handle['token']}"},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=3.0) as resp:
+                return bool(json.loads(resp.read().decode("utf-8")).get("alive"))
+        except Exception:
+            return False
+    proc = handle.get("proc")
+    return proc is not None and proc.poll() is None
+
+
+def _wait_spawn_exit(handle: dict[str, Any], timeout_s: float = 30.0) -> int:
+    if handle.get("mode") == "spawndock":
+        sid = urllib.parse.quote(str(handle["spawnId"]))
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{handle['port']}/api/wait?id={sid}&timeout={max(1.0, timeout_s)}",
+            headers={"Authorization": f"Bearer {handle['token']}"},
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=timeout_s + 5.0) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+        if not res.get("finished"):
+            raise TimeoutError(f"SpawnDock process {handle['spawnId']} timed out after {timeout_s}s")
+        return int(res.get("exitCode", 0))
+    return int(handle["proc"].wait(timeout=timeout_s))
 
 
 def drive_installer_wizard(
     exe: Path,
     extra_args: list[str],
     env: dict[str, str],
-    ctl_port: int,
     snap_tmp: Path,
     expected_label: str,
     label: str,
     start_png: Path,
     done_png: Path | None = None,
 ) -> None:
-    """Launch an automated installer wizard, verify UI state, install, and capture snapshots."""
+    """Launch an automated installer wizard via SpawnDock (:5299), verify UI state, install, and capture snapshots."""
+    import run_sandbox_e2e
+
     port, tok = free_port(), uuid.uuid4().hex
-    cmd = [
-        str(exe),
+    args = [
         *extra_args,
         "--automation-port",
         str(port),
@@ -48,8 +82,7 @@ def drive_installer_wizard(
         "--no-launch",
         "--no-daemon-restart",
     ]
-    proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL)
-    attach_automation(ctl_port, port, tok, proc.pid, label, snap_tmp)
+    handle = run_sandbox_e2e.spawn_visible_via_spawndock(exe, args, exe.parent, label, env)
     try:
         ac = AutomationClient(port, tok, snap_tmp)
         ac.wait_ready()
@@ -66,7 +99,7 @@ def drive_installer_wizard(
         assert install_btn is not None, f"Install/Upgrade button not found in wizard tree: {tree0}"
         ac.click(install_btn["id"])
         deadline = time.monotonic() + 240.0
-        while proc.poll() is None and time.monotonic() < deadline:
+        while _is_spawn_alive(handle) and time.monotonic() < deadline:
             with contextlib.suppress(RuntimeError, OSError, urllib.error.URLError, TimeoutError, ValueError):
                 tree = ac.tree()
                 done_btn = (
@@ -85,15 +118,13 @@ def drive_installer_wizard(
                     ac.click(done_btn["id"])
                     break
             time.sleep(0.5)
-        assert proc.wait(timeout=30) == 0, f"{label} exited {proc.returncode}"
+        rc = _wait_spawn_exit(handle, timeout_s=30.0)
+        assert rc == 0, f"{label} exited {rc}"
     finally:
-        detach_automation(ctl_port, port, proc.pid)
-        stop_proc(proc)
+        run_sandbox_e2e.kill_spawndock_spawn(handle)
 
 
-def run_offline_wizard_and_upgrade(
-    offline_exe: Path, cfg: dict[str, Any], artifacts: Path, ctl_port: int, snap_tmp: Path
-) -> Path:
+def run_offline_wizard_and_upgrade(offline_exe: Path, cfg: dict[str, Any], artifacts: Path, snap_tmp: Path) -> Path:
     """Verify Offline Setup wizard install and silent --upgrade config/DPAPI preservation."""
     d_root = sandbox_d_root(cfg)
     install_dir = d_root / "Programs" / "StreamItAll" / "Mother" / "Redroom"
@@ -103,7 +134,6 @@ def run_offline_wizard_and_upgrade(
         offline_exe,
         ["--install-dir", str(install_dir)],
         env,
-        ctl_port,
         snap_tmp,
         "OFFLINE SETUP",
         "Redroom Offline Setup",
@@ -127,6 +157,7 @@ def run_offline_wizard_and_upgrade(
     DpapiSecretsStore(install_dir / "data").set_secret("tmdb_api_key", "rr_upgrade_preserve_sentinel_9988")
     sys.path.pop(0)
 
+    t_up = time.monotonic()
     up = subprocess.run(
         [str(offline_exe), "--silent", "--upgrade", "--install-dir", str(install_dir), "--no-daemon-restart"],
         env=env,
@@ -135,9 +166,11 @@ def run_offline_wizard_and_upgrade(
         timeout=180,
         stdin=subprocess.DEVNULL,
     )
+    upgrade_ms = round((time.monotonic() - t_up) * 1000.0, 1)
     assert up.returncode == 0, f"Offline --upgrade failed ({up.returncode}): {up.stdout}\n{up.stderr}"
     assert DpapiSecretsStore(install_dir / "data").get_secret("tmdbApiKey") == "rr_upgrade_preserve_sentinel_9988"
     assert json.loads(seed_settings.read_text(encoding="utf-8"))["ui_density"] == "touch"
+    cfg_dir.joinpath("_stage2_upgrade_ms.tmp").write_text(str(upgrade_ms), encoding="utf-8")
     return install_dir
 
 
@@ -170,7 +203,7 @@ def _run_silent_online_install(
 
 
 def run_online_and_negative_gates(
-    online_exe: Path, portable_zip: Path, cfg: dict[str, Any], artifacts: Path, ctl_port: int, snap_tmp: Path
+    online_exe: Path, portable_zip: Path, cfg: dict[str, Any], artifacts: Path, snap_tmp: Path
 ) -> None:
     """Verify Online Setup loopback HTTP download and fail-closed 404/SHA-256 gates."""
     d_root = sandbox_d_root(cfg)
@@ -196,7 +229,6 @@ def run_online_and_negative_gates(
                 p_sha,
             ],
             env,
-            ctl_port,
             snap_tmp,
             "ONLINE SETUP",
             "Redroom Online Setup",
@@ -212,6 +244,18 @@ def run_online_and_negative_gates(
         rsha = _run_silent_online_install(online_exe, failsha, f"{base_url}/tampered.zip", p_sha, env)
         assert rsha.returncode != 0 and not (failsha / "app").exists(), (
             f"Tampered SHA-256 must fail closed (rc={rsha.returncode})."
+        )
+
+        uninst = subprocess.run(
+            [str(online_exe), "--silent", "--uninstall", "--install-dir", str(target_ok), "--no-daemon-restart"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            stdin=subprocess.DEVNULL,
+        )
+        assert uninst.returncode == 0 and not (target_ok / "Redroom.exe").exists(), (
+            f"Clean --uninstall failed (rc={uninst.returncode}): {uninst.stdout}\n{uninst.stderr}"
         )
     finally:
         srv.shutdown()
@@ -238,6 +282,7 @@ def run_portable_relocation_check(portable_zip: Path, cfg: dict[str, Any], ver: 
     assert r1.returncode == 0 and dt < 5.0, (
         f"Portable --dry-run failed or slow ({dt:.2f}s, rc={r1.returncode}): {r1.stdout}\n{r1.stderr}"
     )
+    t_ver0 = time.monotonic()
     r2 = subprocess.run(
         [str(reloc / "Redroom.exe"), "--version"],
         cwd=str(reloc),
@@ -247,6 +292,7 @@ def run_portable_relocation_check(portable_zip: Path, cfg: dict[str, Any], ver: 
         timeout=20,
         stdin=subprocess.DEVNULL,
     )
+    ver_probe_ms = round((time.monotonic() - t_ver0) * 1000.0, 1)
     assert r2.returncode == 0 and ver in r2.stdout, f"Portable --version failed: {r2.stdout}\n{r2.stderr}"
     assert not (reloc / "app" / "scripts" / "stage_git_scrub_dryrun.py").exists()
     r3 = subprocess.run(
@@ -263,3 +309,4 @@ def run_portable_relocation_check(portable_zip: Path, cfg: dict[str, Any], ver: 
         stdin=subprocess.DEVNULL,
     )
     assert r3.returncode == 0 and ver in r3.stdout, f"Embedded python import failed: {r3.stderr}"
+    return ver_probe_ms

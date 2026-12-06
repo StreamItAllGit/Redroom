@@ -5,8 +5,7 @@
 3. GUI Staging Audit Table synchronization & auto-promoted directory filtering
 """
 
-import os
-import shutil
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -19,8 +18,8 @@ from redroom.core.prober import MediaProbeResult, TrackInfo
 
 class TestPipelineV152(unittest.TestCase):
     def setUp(self):
-        self.base_temp = Path(r"F:\Scratch\you\v152_test") if os.name == "nt" else Path("/tmp/redroom_v152_test")
-        shutil.rmtree(self.base_temp, ignore_errors=True)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base_temp = Path(self.tmp.name)
         self.source_dir = self.base_temp / "Rips"
         self.staging_dir = self.base_temp / "Rips" / ".staging"
         self.processed_dir = self.base_temp / "Processed"
@@ -33,11 +32,13 @@ class TestPipelineV152(unittest.TestCase):
             staging_dir=self.staging_dir,
             processed_dir=self.processed_dir,
             scratch_dir=self.scratch_dir,
+            log_dir=self.base_temp / "logs",
         )
         self.pipeline = MediaPipeline(self.config)
 
     def tearDown(self):
-        shutil.rmtree(self.base_temp, ignore_errors=True)
+        self.config.close_logger()
+        self.tmp.cleanup()
 
     def test_standalone_movie_does_not_dual_stage_to_tv(self):
         """Standard movie with no special keywords does not dual-stage to TV even if TV search results exist."""

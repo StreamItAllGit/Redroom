@@ -1,0 +1,94 @@
+{
+  "theme": "technical_slate",
+  "runningHeader": "REDROOM · PRODUCT DESIGN SPECIFICATION",
+  "outputPdf": "{concepts}/Redroom_Design_Document.pdf",
+  "coverImage": "{concepts}/design_visuals/mockup_desktop_darkroom_shell.png",
+  "cover": {
+    "eyebrow": "PERSONAL · LIVING PRODUCT DESIGN SPECIFICATION",
+    "title": "Product Design Document: Redroom",
+    "subtitle": "Autonomous local-first darkroom appliance for physical-media disc ingestion, 8-role subtitle OCR/ASR, agentic compilation splitting & gap-trimmed merging, ordering-flexible library healing, and CRC32-verified promotion.",
+    "pills": [
+      "DESKTOP_SUITE + TOOL_DAEMON",
+      "v0.2.1 Shipped / v0.3.0 Locked",
+      "MPL-2.0 Clean-Room"
+    ],
+    "creators": "Stream",
+    "studio": "Personal",
+    "baseline": "v0.2.1 (Target v0.3.0)",
+    "revision": "2026-12-06"
+  },
+  "palette": {
+    "accent": "#dc2626",
+    "accentBright": "#f87171",
+    "coverBg": "#090c12",
+    "coverInk": "#f8fafc",
+    "tableHeadBg": "#111622",
+    "tableHeadInk": "#f8fafc",
+    "codeBg": "#f1f5f9",
+    "codeInk": "#991b1b"
+  },
+  "chapters": [
+    {
+      "num": "01",
+      "title": "Executive Hub & Vision",
+      "file": "DESIGN.md"
+    },
+    {
+      "num": "02",
+      "title": "Pipeline, Splitting & Agentic Engine",
+      "file": "DESIGN.PipelineAndAgents.md"
+    },
+    {
+      "num": "03",
+      "title": "Screens, Mini-Media Browser & UX",
+      "file": "DESIGN.ScreensAndUX.md"
+    },
+    {
+      "num": "04",
+      "title": "Data Contracts, Editions & Ordering",
+      "file": "DESIGN.DataAndOrdering.md"
+    },
+    {
+      "num": "05",
+      "title": "Ecosystem Contracts & Stretch Horizon",
+      "file": "DESIGN.EcosystemContracts.md"
+    }
+  ],
+  "mermaidSnippets": {
+    "IntakeWatch --> WriteStabilityCheck": "{concepts}/design_visuals/diagram_pipeline_flow.html",
+    "BoundaryDiagram": "{concepts}/design_visuals/diagram_ecosystem_contracts.html"
+  },
+  "chapterVisuals": {
+    "DESIGN.md": [
+      {
+        "path": "{concepts}/design_visuals/mockup_desktop_darkroom_shell.png",
+        "title": "Darkroom Control Deck & Active Queue",
+        "caption": "Desktop 100dvh Obsidian & Crimson shell showing auto-ingest staging, human-gated promotion counters, ordering badges, and docked SSE terminal.",
+        "badge": "UI Render"
+      }
+    ],
+    "DESIGN.PipelineAndAgents.md": [
+      {
+        "path": "{concepts}/design_visuals/mockup_inspector_light_table.png",
+        "title": "Match Inspector Light Table & Boundary Cut Preview",
+        "caption": "Play-all compilation split timeline with dead-air gap removal (-1.8s / -2.1s), IDR keyframe snap delta, optional Smart-GOP toggle, and HTTP 206 subtitle QA preview.",
+        "badge": "UI Mockup"
+      }
+    ],
+    "DESIGN.ScreensAndUX.md": [
+      {
+        "path": "{concepts}/design_visuals/mockup_library_healing_browser.png",
+        "title": "Mini-Media Library Browser & Library Healing Plan",
+        "caption": "Cover art, episode synopses, continuous QA playback strip, edition/rung grouping, and Plan-then-Approve Library Healing diff drawer.",
+        "badge": "UI Mockup"
+      },
+      {
+        "path": "{concepts}/design_visuals/capture_mobile_pwa_clean.png",
+        "title": "Responsive Mobile PWA Shell (390x844)",
+        "caption": "In-engine mobile capture showing zero horizontal overflow, sticky bottom navigation bar, and touch-ready staging queue.",
+        "badge": "In-Engine Capture",
+        "compact": true
+      }
+    ]
+  }
+}

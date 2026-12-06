@@ -1,16 +1,16 @@
 # Project Charter: Redroom
 
 **Status:** Active  
-**Last Updated:** 2026-11-23  
+**Last Updated:** 2026-12-06  
 **Primary Audience:** Operator-first Windows home media lab, kept clean-room and public-OSS-ready (`MPL-2.0`) for technical users bringing their own legally owned disc rips and local media tools
 
 ---
 
 ## 1. Core Identity & Mission
 
-Redroom is a local-first, autonomous physical-media ingestion appliance for Windows. It watches incoming disc-rip folders (`.mkv`), inspects container streams and chapters, extracts and OCRs or transcribes embedded dialogue, identifies movies, episodes, multi-part discs, and bonus extras against canonical metadata (TheTVDB aired ordering and TMDB), losslessly splits play-all compilations when needed, and promotes CRC32-verified masters and subtitle suites into cleanly structured Plex/Jellyfin libraries.
+Redroom is a local-first, autonomous physical-media ingestion and library-healing appliance for Windows. It watches incoming disc-rip folders (`.mkv`), inspects container streams and chapters, extracts and OCRs or transcribes embedded dialogue, identifies movies, episodes, multi-part discs, and bonus extras against canonical metadata (`TMDB` or `TheTVDB` under configurable global and per-show ordering), losslessly splits play-all compilations and merges multi-part rips, repairs/normalizes existing media libraries through plan-then-approve Library Healing, and promotes CRC32-verified masters and subtitle suites into cleanly structured Plex/Jellyfin libraries.
 
-Through `v1.0.0`, Redroom operates strictly as a post-rip ingestion pipeline starting from local `.mkv` intake folders; optional user-supplied MakeMKV CLI drive-tray orchestration is permitted only as an opt-in `v2.0.0+` convenience. Success means dropping freshly ripped discs into an intake folder and waking up to accurately named, properly ordered, edition-isolated, integrity-verified media with clean subtitles—without babysitting filenames, burning cloud AI tokens on routine rips, or colliding with sister automation apps sharing the same drives.
+Through `v1.0.0`, Redroom operates strictly as a post-rip ingestion and library-healing pipeline starting from local `.mkv` folders; optional user-supplied MakeMKV CLI drive-tray orchestration is permitted only as an opt-in `v2.0.0+` convenience. Success means dropping freshly ripped discs into an intake folder and waking up to accurately named, properly ordered, edition-isolated, integrity-verified media with clean subtitles—without babysitting filenames, burning cloud AI tokens on routine rips, cluttering media folders with proprietary metadata files, or colliding with sister automation apps sharing the same drives.
 
 ---
 
@@ -18,10 +18,10 @@ Through `v1.0.0`, Redroom operates strictly as a post-rip ingestion pipeline sta
 
 - **Built For:**
   - Personal physical-media collectors and home-lab operators digitizing legally owned DVDs, Blu-rays, and UHD Blu-rays into structured Plex/Jellyfin libraries on Windows.
-  - Technical public users who bring their own legal disc rips and local tools (`MKVToolNix`, `FFmpeg`, `Tesseract`, and optional AI providers) and want a clean-room, portable, zero-lock-in ingestion appliance under `MPL-2.0`.
+  - Technical public users who bring their own legal disc rips and local tools (`MKVToolNix`, `FFmpeg`, `Tesseract`, and optional AI providers) and want a clean-room, portable, zero-lock-in ingestion and library-healing appliance under `MPL-2.0`.
 - **Not Built For:**
-  - Media playback, streaming, or general library browsing as a replacement for Plex, Jellyfin, or dedicated media players (Redroom's built-in preview player exists strictly for verifying matches and subtitles before promotion).
-  - Video re-encoding, resolution-rung transcoding, or cloud sync automation (those belong permanently to Housekeeping).
+  - Full multi-user media server hosting, remote transcode streaming, watch-history tracking ("Watched/Unwatched"), or cross-device resume sync as a replacement for Plex or Jellyfin (Redroom's expanded mini-media browser exists strictly for single-operator visual inspection, continuous QA boundary playback, and Library Healing).
+  - Full-file video re-encoding, resolution-rung transcoding (`(144p)`–`(2160p)`), or cloud sync automation (those belong permanently to Housekeeping).
   - Game ROM or console optical-disc preservation and emulation management (that belongs to ShadowLibrary and emulation frontends).
   - Piracy, DRM circumvention, torrent/Usenet downloading, or all-in-one packs bundling copyrighted media or proprietary third-party binaries.
 
@@ -29,11 +29,11 @@ Through `v1.0.0`, Redroom operates strictly as a post-rip ingestion pipeline sta
 
 ## 3. Non-Negotiable Principles
 
-1. **Local-First Core & Pluggable Optional AI:** Fast deterministic heuristics (filenames, runtimes, chapter counts, disc track topology, local subtitle extraction, local Tesseract OCR, and local `faster-whisper` speech-to-text) must run 100% standalone offline with zero required cloud or AI packages. Cloud metadata lookups (TMDB/TheTVDB) and AI escalation are strictly opt-in behind a pluggable provider interface (OpenAI-compatible, Gemini, local Ollama, MCP, or optional Antigravity extra)—triggered only when local confidence falls below threshold and never required to install or run Redroom.
-2. **Lossless Media Preservation & Edition Isolation:** Redroom never silently re-encodes or degrades source video or audio streams. Compilation splits, multi-part merges, and subtitle track injections are strictly lossless container operations (`mkvmerge`), and every movie or episode promotes into an isolated `<Edition>` folder (with bonus tracks in a unified `Extras\` folder) so multi-edition masters and 8-role subtitle suites never overwrite each other.
-3. **Fail-Closed Data Safety & Atomic Promotions:** Source rips and live canonical media libraries are sacred. Staging uses zero-copy NTFS hardlinks where possible, promotions run through a serialized atomic transfer with integrity verification and rollback on collision, missing or failed subtitle injection fails closed by keeping sidecar `.srt` files, and automated tests always run inside isolated temporary sandboxes—never touching live production directories or user configs.
+1. **Local-First Core & Pluggable Optional Agentic AI:** Fast deterministic heuristics (filenames, runtimes, chapter counts, disc track topology, local subtitle extraction, local Tesseract OCR, and local `faster-whisper` speech-to-text) must run 100% standalone offline with zero required cloud or AI packages. Cloud metadata lookups (`TMDB`/`TheTVDB`) and agentic escalation (`LLM`/`VLM` via local Ollama/OpenAI-compatible/LiteRT, BYO Gemini/OpenAI, MCP, or optional CLI/SDK agent bridges) sit behind a pluggable provider interface—strongly recommended during onboarding for ambiguous matching, split/gap-trim boundaries, contextual subtitle translation, and Library Healing, yet never required to install or run Redroom.
+2. **Lossless by Default & Opt-In Smart-GOP Boundary Exception:** Redroom never runs full-file video transcoding or resolution-rung encoding. Compilation splits, multi-part merges, and subtitle track injections default to 100% lossless container operations (`mkvmerge` stream-copy), with an opt-in **Smart-GOP Boundary Cut** mode that stream-copies ~99% of video packets and re-encodes *only* the single boundary GOP (matching source codec via `libx264`/`libx265` at visually lossless CRF with strict audio stream-copy) when frame-exact dead-air removal or split cuts fall mid-GOP. Every movie or episode promotes into an isolated `<Edition>` folder (with bonus tracks in a unified `Extras\` folder) so multi-edition masters and 8-role subtitle suites never overwrite each other.
+3. **Fail-Closed Data Safety & Zero-Clutter Media Folders:** Source rips and live canonical media libraries are sacred. Staging uses zero-copy NTFS hardlinks where possible, promotions run through a serialized atomic transfer with integrity verification and rollback on collision, missing or failed subtitle injection fails closed by keeping sidecar `.srt` files, and canonical media folders store **zero extra Redroom metadata files** beyond media masters, approved `.srt` sidecars, and optional `.mkv.hash` checksum sidecars (all caches, healing plans, and per-show ordering overrides live strictly inside Redroom's `data/` storage). Automated tests always run inside isolated temporary sandboxes—never touching live production directories or user configs.
 4. **Good-Neighbor Sister-App Coexistence:** Redroom shares storage volumes and desktop presence cooperatively alongside Mother, Housekeeping, ShadowLibrary, and Greenroom—honoring `.hklock` volume locks, exchanging `.mkv.hash` CRC32 sidecars so downstream apps never redo checksum work, deferring heavy scheduled jobs under CPU, RAM, or fullscreen-game load, and yielding system tray ownership when supervised by Mother.
-5. **Glass-Box Confidence & Human Override:** Every automated match must expose *why* it chose an episode or movie (runtime, filename, spoken title hits, synopsis overlap, optional AI trace) and let the operator inspect, preview, override, quarantine, or halt all running jobs with one click.
+5. **Glass-Box Confidence & Human Override:** Every automated match and Library Healing diff plan must expose *why* it chose an episode, naming change, subtitle fix, or boundary cut (runtime, filename, spoken title hits, synopsis overlap, optional AI trace) and let the operator inspect, preview, override, quarantine, or halt all running jobs with one click.
 6. **Clean-Room & Public-OSS-Ready Packaging:** Source control and packaged releases stay clean-room under `MPL-2.0` with neutral default configs, zero personal paths, handles, or secrets in tracked files or installers, user-provided external CLI tools invoked strictly as isolated headless subprocesses, and explicit human approval before any public history rewrite or repository visibility flip.
 
 ---
@@ -41,12 +41,12 @@ Through `v1.0.0`, Redroom operates strictly as a post-rip ingestion pipeline sta
 ## 4. Hard Boundaries & Non-Goals
 
 - **Explicit Non-Goals:**
-  - **No Video Transcoding or Compression:** Redroom never encodes H.264/HEVC/AV1 rungs or re-encodes video/audio bitstreams; transcoding belongs permanently to Housekeeping.
-  - **No Full Media Server or Streaming Platform:** Redroom does not manage user watch history, multi-user streaming profiles, or media playback servers; its web preview exists solely for match and subtitle QA.
+  - **No Full-File Video Transcoding or Resolution-Rung Compression:** Redroom never encodes full-file H.264/HEVC/AV1 streams or `(144p)`–`(2160p)` resolution rungs; only opt-in single-GOP boundary re-encodes on mid-GOP cuts/merges are permitted, and full transcoding belongs permanently to Housekeeping.
+  - **No Multi-User Media Server or Watch-History Platform:** Redroom does not manage user watch history, multi-user streaming profiles, cross-device resume state, or remote transcode streaming; its expanded mini-media browser exists solely for single-operator catalog QA, continuous boundary playback verification, and Library Healing.
   - **No Built-In Ripping Through `v1.0.0` (and Zero Bundled/DRM Code Ever):** Through `v1.0.0`, Redroom starts strictly from user-supplied local `.mkv` intake files. Optional user-supplied MakeMKV CLI drive-tray orchestration is permitted only in `v2.0.0+` as an opt-in, unbundled child-process integration—Redroom never ships decryption code, bundled rippers, or piracy/download sourcing.
   - **No Hard Private Dependencies:** Private or proprietary AI SDKs (such as `google-antigravity`) must never be mandatory core install dependencies; Redroom installs and runs cleanly from public packages alone.
 - **Ecosystem & Ownership Seams:**
-  - **Redroom owns:** intake folder watching and write-stability debouncing, container/chapter probing, 8-role subtitle demuxing, bitmap OCR and local ASR fallback, TheTVDB/TMDB episode and movie matching, lossless play-all splitting and multi-part normalization/stitching, pluggable opt-in AI forensic escalation, match/subtitle QA preview, CRC32-verified promotion into canonical `<Edition>` library folders, and declarative MCP/REST inspection hooks.
+  - **Redroom owns:** intake folder watching and write-stability debouncing, container/chapter probing, 8-role subtitle demuxing, bitmap OCR and local ASR fallback, configurable global/per-show `TMDB` & `TheTVDB` episode and movie matching, lossless (and opt-in smart-GOP boundary) play-all splitting and gap-trimmed multi-part normalization/stitching, pluggable opt-in AI forensic escalation & contextual subtitle translation, mini-media QA preview, plan-then-approve Library Healing, CRC32-verified promotion into canonical `<Edition>` library folders, and declarative MCP/REST inspection hooks.
   - **Mother owns:** suite supervision, unified system tray, subpath reverse proxy (`/app/redroom/`), cross-app Cold-Wake scheduling, drive I/O traffic coordination, and safe staged suite/app updates.
   - **Housekeeping owns:** post-promotion video transcoding, resolution-rung generation (`(144p)`–`(2160p)`), archive compliance, cloud sync, and storage pool maintenance (coordinating with Redroom via `.hklock` and `.mkv.hash`).
   - **ShadowLibrary owns:** game ROM, optical game-disc, and save preservation vaults (separate domain from movie/TV media ingestion).
@@ -114,8 +114,8 @@ Inherits Tier 1 (`47_DEPARTMENTS_AND_OWNERSHIP.md`) and Studio Tier 2 (`Personal
 | `DEP-15` | Release Engineering & Packaging (REL) | Miles | Release push approval on gated/public repos (Stream) |
 | `DEP-16` | Documentation & Knowledge (DOCS) | Miles | Root Quartet, Manual Shelf & manual Notion syncs (Stream) |
 | `DEP-17` | Website & Storefronts (WEB_STORE) | Miles | Storefront pricing & reveal approval (Stream) |
-| `DEP-18` | Marketing, Positioning & PR (MKT) | N/A — Internal infrastructure or research repository | Managed via studio _Marketing hub |
-| `DEP-19` | Socials, Community & Merch (SOC_COMM) | N/A — Internal workspace component | Managed via studio _Marketing & _MerchStores |
+| `DEP-18` | Marketing, Positioning & PR (MKT) | N/A — Handled at studio level | Managed via studio _Marketing hub |
+| `DEP-19` | Socials, Community & Merch (SOC_COMM) | N/A — Handled at studio level | Managed via studio _Marketing & _MerchStores |
 | `DEP-20` | Pre-Launch Analysis & Readiness (PRE_LAUNCH) | Miles | Final launch Go/No-Go decision (Stream) |
 | `DEP-21` | Post-Launch Analysis & Live Support (POST_LAUNCH) | Miles | Minor/major roadmap prioritization (Stream) |
 | `DEP-22` | Legal, Finance & Business Ops (BIZ_LEGAL) | Miles | Bank/payout execution, filings & legal signatures (Stream) |

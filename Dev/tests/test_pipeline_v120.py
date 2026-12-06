@@ -7,6 +7,7 @@
 - Batch micro-prompt building and consultation via AntigravityBridge.
 """
 
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -21,21 +22,21 @@ from redroom.core.subtitles import SubtitleManager
 
 class TestPipelineV120(unittest.TestCase):
     def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
         self.config = RedroomConfig(
-            source_dir=Path(r"D:\Media\Rips"),
-            staging_dir=Path(r"F:\Scratch\you\staging_v120_test"),
-            processed_dir=Path(r"F:\Scratch\you\processed_v120_test"),
-            scratch_dir=Path(r"F:\Scratch\you"),
-            log_dir=Path(r"F:\Scratch\you\staging_v120_test\logs"),
+            source_dir=self.root / "Rips",
+            staging_dir=self.root / "staging_v120_test",
+            processed_dir=self.root / "processed_v120_test",
+            scratch_dir=self.root,
+            log_dir=self.root / "staging_v120_test" / "logs",
         )
         self.config.staging_dir.mkdir(parents=True, exist_ok=True)
         self.pipeline = MediaPipeline(self.config)
 
     def tearDown(self):
-        import shutil
-
         self.config.close_logger()
-        shutil.rmtree(self.config.staging_dir, ignore_errors=True)
+        self.tmp.cleanup()
 
     def test_normal_tv_episode_not_dual_staged(self):
         """A normal 45-min TV episode must not dual-stage to Movies even if TMDB has franchise movies."""

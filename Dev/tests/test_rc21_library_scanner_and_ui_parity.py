@@ -155,7 +155,7 @@ class TestRC21LibraryScannerAndUiParity(unittest.TestCase):
 
     def test_library_index_decoupled_deadlines_and_unified_catalog_filter_sort(self) -> None:
         with tempfile.TemporaryDirectory(prefix="rr_rc21_idx_") as tmp:
-            base = Path(tmp)
+            base = Path(tmp).resolve()
             lib_a = base / "LibA"
             lib_b = base / "LibB"
             cache_dir = base / "cache"

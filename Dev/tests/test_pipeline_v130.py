@@ -6,6 +6,7 @@
 """
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -19,20 +20,22 @@ from redroom.core.splitter import LosslessSplitter, ms_to_mkvmerge_timestamp
 
 class TestPipelineV130(unittest.TestCase):
     def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
         self.config = RedroomConfig(
-            source_dir=Path(r"D:\Media\Rips"),
-            staging_dir=Path(r"F:\Scratch\you\staging_v130_test"),
-            processed_dir=Path(r"F:\Scratch\you\processed_v130_test"),
-            scratch_dir=Path(r"F:\Scratch\you"),
+            source_dir=self.root / "Rips",
+            staging_dir=self.root / "staging_v130_test",
+            processed_dir=self.root / "processed_v130_test",
+            scratch_dir=self.root,
+            log_dir=self.root / "logs",
         )
         self.config.staging_dir.mkdir(parents=True, exist_ok=True)
         self.pipeline = MediaPipeline(self.config)
         self.splitter = LosslessSplitter(self.config)
 
     def tearDown(self):
-        import shutil
-
-        shutil.rmtree(self.config.staging_dir, ignore_errors=True)
+        self.config.close_logger()
+        self.tmp.cleanup()
 
     def test_ms_to_mkvmerge_timestamp(self):
         """ms_to_mkvmerge_timestamp outputs HH:MM:SS.mmm format."""

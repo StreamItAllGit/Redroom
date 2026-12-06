@@ -17,8 +17,14 @@ from redroom.core.config_options import (
     apply_config_setattr,
     close_logger_on,
     get_logger_on,
+    normalize_ai_provider_kind,
+    normalize_library_heal_profile,
+    normalize_tv_ordering_source,
+    resolve_tv_ordering_source_on,
     set_ai_escalation_mode_on,
+    set_library_ordering_override_on,
     set_log_dir_on,
+    set_show_ordering_override_on,
     set_subtitle_mode_on,
     sync_paired_flags,
 )
@@ -67,7 +73,10 @@ from redroom.core.logger import RedroomLogger
 VALID_SUBTITLE_MODES = ("full", "primary", "off")
 VALID_MULTIPART_HANDLING_MODES = ("merge", "keep_ptx")
 VALID_SUBTITLE_DELIVERY_MODES = ("both", "sidecar_only", "inject_only")
-VALID_TV_EPISODE_ORDERING_SOURCES = ("tvdb_aired", "tmdb")
+VALID_TV_EPISODE_ORDERING_SOURCES = ("tvdb_aired", "tmdb_aired", "tmdb_episode_groups")
+VALID_AI_PROVIDER_KINDS = ("auto", "antigravity_cli", "gemini_api", "local_openai", "litert", "offline")
+VALID_LIBRARY_HEAL_PROFILES = ("manual", "propose", "auto_safe")
+VALID_MCP_TRANSPORT_MODES = ("dual", "stdio", "http")
 
 
 @dataclass
@@ -119,6 +128,12 @@ class RedroomConfig:
     subtitle_mode: str = "full"
     ai_escalation_mode: str = "tiered"
     enable_tier4_auto: bool = False
+    ai_provider_kind: str = "auto"
+    enable_smart_gop_cut: bool = False
+    library_heal_autonomy_profile: str = "manual"
+    mini_media_cache_limit_gb: float = 2.0
+    enable_mcp_server: bool = True
+    mcp_transport_mode: str = "dual"
     deep_scan: bool = False
     enable_asr_fallback: bool = True
     enable_auto_split: bool = True
@@ -128,6 +143,8 @@ class RedroomConfig:
     subtitle_delivery_mode: str = "both"
     inject_srt_into_mkv: bool | None = None
     tv_episode_ordering_source: str = "tvdb_aired"
+    per_show_ordering_map: dict[str, str] = field(default_factory=dict)
+    library_ordering_overrides: dict[str, str] = field(default_factory=dict)
     keep_source_on_promote: bool = False
     verify_promotions: bool = True
     write_hash_sidecars_on_promote: bool = True
@@ -317,15 +334,43 @@ class RedroomConfig:
         return self.subtitle_delivery_mode
 
     def set_tv_episode_ordering_source(self, source: str, persist: bool = True) -> str:
-        """Sets canonical TV episode ordering source: 'tvdb_aired' (default) | 'tmdb'."""
-        self.tv_episode_ordering_source = source
+        """Sets canonical TV episode ordering source: 'tvdb_aired' | 'tmdb_aired' | 'tmdb_episode_groups'."""
+        self.tv_episode_ordering_source = normalize_tv_ordering_source(source)
         if persist:
             self.save()
         return self.tv_episode_ordering_source
 
+    def set_show_ordering_override(self, show_key: str, source: str | None, persist: bool = True) -> dict[str, str]:
+        """Assigns or clears a per-show episode ordering override inside SettingsStoreV2."""
+        return set_show_ordering_override_on(self, show_key, source, persist=persist)
+
+    def set_library_ordering_override(
+        self, library_root: Path | str, source: str | None, persist: bool = True
+    ) -> dict[str, str]:
+        """Assigns or clears a per-library episode ordering override inside SettingsStoreV2."""
+        return set_library_ordering_override_on(self, library_root, source, persist=persist)
+
+    def resolve_tv_ordering_source(self, show_key: str | None = None, library_root: Path | str | None = None) -> str:
+        """Resolves effective TV episode ordering: per-show -> per-library -> global default."""
+        return resolve_tv_ordering_source_on(self, show_key=show_key, library_root=library_root)
+
     def set_ai_escalation_mode(self, mode: str, persist: bool = True) -> str:
         """Sets Antigravity AI escalation mode: 'tiered' | 'tier4' | 'micro' | 'manual'."""
         return set_ai_escalation_mode_on(self, mode, persist=persist)
+
+    def set_ai_provider_kind(self, kind: str, persist: bool = True) -> str:
+        """Sets active AI provider selector stored in settings.ai.json."""
+        self.ai_provider_kind = normalize_ai_provider_kind(kind)
+        if persist:
+            self.save()
+        return self.ai_provider_kind
+
+    def set_library_heal_autonomy_profile(self, profile: str, persist: bool = True) -> str:
+        """Sets Library Healing autonomy profile: 'manual' | 'propose' | 'auto_safe'."""
+        self.library_heal_autonomy_profile = normalize_library_heal_profile(profile)
+        if persist:
+            self.save()
+        return self.library_heal_autonomy_profile
 
     def clean_scratch_and_orphans(self, max_age_hours: float = 12.0, dry_run: bool = False) -> dict[str, Any]:
         """Sweeps orphaned scratch files and abandoned staging folders using configured paths."""

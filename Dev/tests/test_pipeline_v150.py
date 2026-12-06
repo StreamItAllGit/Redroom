@@ -8,8 +8,8 @@
 """
 
 import os
-import shutil
 import stat
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -23,8 +23,8 @@ from redroom.core.watcher import MediaWatcher, RipDebounceHandler
 
 class TestPipelineV150(unittest.TestCase):
     def setUp(self):
-        self.base_temp = Path("/tmp/redroom_v150_test") if os.name != "nt" else Path(r"F:\Scratch\you\v150_test")
-        shutil.rmtree(self.base_temp, ignore_errors=True)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base_temp = Path(self.tmp.name)
         self.source_dir = self.base_temp / "Rips"
         self.staging_dir = self.base_temp / "Rips" / ".staging"
         self.processed_dir = self.base_temp / "Processed"
@@ -37,11 +37,13 @@ class TestPipelineV150(unittest.TestCase):
             staging_dir=self.staging_dir,
             processed_dir=self.processed_dir,
             scratch_dir=self.scratch_dir,
+            log_dir=self.base_temp / "logs",
         )
         self.pipeline = MediaPipeline(self.config)
 
     def tearDown(self):
-        shutil.rmtree(self.base_temp, ignore_errors=True)
+        self.config.close_logger()
+        self.tmp.cleanup()
 
     def test_nonetype_format_hardening_in_match_result(self):
         """MatchResult.standard_stem and standard_folder_path format None season/episode as S00E00 without crashing."""

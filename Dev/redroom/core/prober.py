@@ -4,6 +4,7 @@
 # @exports: TrackInfo, ChapterInfo, MediaProbeResult, Prober
 """Media inspection and container probing via mkvmerge and ffprobe."""
 
+import contextlib
 import ctypes
 import json
 import os
@@ -12,6 +13,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from redroom.core.config import CONFIG, RedroomConfig
 
@@ -85,7 +87,7 @@ class Prober:
             return True
 
         if os.name == "nt":
-            try:
+            with contextlib.suppress(Exception):
                 kernel32 = ctypes.windll.kernel32
                 kernel32.CreateFileW.argtypes = [
                     ctypes.c_wchar_p,
@@ -117,8 +119,6 @@ class Prober:
                     if attempt < attempts - 1 and retry_delay > 0:
                         time.sleep(retry_delay)
                 return True
-            except Exception:
-                pass
 
         try:
             if not os.access(str(path), os.W_OK):
@@ -153,6 +153,99 @@ class Prober:
 
         return edition_tag, disc_tag, source_hint
 
+    def _parse_probe_tracks(
+        self, data: dict[str, Any], source_hint: str
+    ) -> tuple[list[TrackInfo], list[TrackInfo], list[TrackInfo], str]:
+        video_tracks: list[TrackInfo] = []
+        audio_tracks: list[TrackInfo] = []
+        subtitle_tracks: list[TrackInfo] = []
+        for t in data.get("tracks", []):
+            track_type = t.get("type")
+            props = t.get("properties", {})
+            t_id, codec = t.get("id", 0), t.get("codec", "")
+            lang, track_name = props.get("language", "und"), props.get("track_name", "")
+            is_default, is_forced = props.get("default_track", False), props.get("forced_track", False)
+            is_hi = props.get("hearing_impaired_track", False) or "SDH" in track_name.upper()
+            is_comm = (
+                props.get("commentary_track", False)
+                or "COMMENTARY" in track_name.upper()
+                or "DIRECTOR" in track_name.upper()
+            )
+            if track_type == "video":
+                dims = props.get("pixel_dimensions", "0x0").split("x")
+                w, h = dims[0], dims[-1]
+                v_track = TrackInfo(
+                    id=t_id,
+                    type="video",
+                    codec=codec,
+                    language=lang,
+                    track_name=track_name,
+                    is_default=is_default,
+                    width=int(w) if w.isdigit() else 0,
+                    height=int(h) if h.isdigit() else 0,
+                )
+                video_tracks.append(v_track)
+                if v_track.height >= 2100:
+                    source_hint = "UHD"
+                elif v_track.height >= 1000 and source_hint != "UHD":
+                    source_hint = "BR"
+            elif track_type == "audio":
+                audio_tracks.append(
+                    TrackInfo(
+                        id=t_id,
+                        type="audio",
+                        codec=codec,
+                        language=lang,
+                        track_name=track_name,
+                        is_default=is_default,
+                        is_commentary=is_comm,
+                        channels=props.get("audio_channels", 2),
+                    )
+                )
+            elif track_type == "subtitles":
+                subtitle_tracks.append(
+                    TrackInfo(
+                        id=t_id,
+                        type="subtitles",
+                        codec=codec,
+                        language=lang,
+                        track_name=track_name,
+                        is_default=is_default,
+                        is_forced=is_forced,
+                        is_hearing_impaired=is_hi,
+                        is_commentary=is_comm,
+                    )
+                )
+        return video_tracks, audio_tracks, subtitle_tracks, source_hint
+
+    def _parse_probe_chapters(self, path: Path, data: dict[str, Any]) -> list[ChapterInfo]:
+        chapters: list[ChapterInfo] = []
+        total_chapter_entries = 0
+        for ch in data.get("chapters", []):
+            if not isinstance(ch, dict):
+                continue
+            total_chapter_entries += int(ch.get("num_entries", 0) or 0)
+            entries = ch.get("entries")
+            if isinstance(entries, list):
+                for entry in entries:
+                    start_ms = entry.get("starts", 0) // 1_000_000
+                    seconds = (start_ms / 1000.0) % 60
+                    minutes = (start_ms // (1000 * 60)) % 60
+                    hours = start_ms // (1000 * 60 * 60)
+                    time_str = f"{hours:02d}:{minutes:02d}:{seconds:06.3f}"
+                    title = entry.get("title", f"Chapter {entry.get('id', len(chapters) + 1)}")
+                    chapters.append(
+                        ChapterInfo(
+                            id=entry.get("id", len(chapters) + 1),
+                            start_time_ms=start_ms,
+                            start_time_str=time_str,
+                            title=title,
+                        )
+                    )
+        if total_chapter_entries > 0 and not chapters:
+            chapters = self._probe_chapters_ffprobe(path)
+        return chapters
+
     def probe(self, path: Path) -> MediaProbeResult:
         """Inspects container structure and streams using mkvmerge -J."""
         if not path.exists():
@@ -169,115 +262,13 @@ class Prober:
             raise RuntimeError(f"mkvmerge probe failed on {path.name} (code {res.returncode}): {res.stderr}")
 
         data = json.loads(res.stdout)
-        container = data.get("container", {})
-        duration_ns = container.get("properties", {}).get("duration", 0)
+        duration_ns = data.get("container", {}).get("properties", {}).get("duration", 0)
         duration_seconds = duration_ns / 1_000_000_000.0 if duration_ns else 0.0
-
-        # If mkvmerge duration is missing or 0, fallback to ffprobe
         if duration_seconds <= 0:
             duration_seconds = self._probe_duration_ffprobe(path)
 
-        video_tracks = []
-        audio_tracks = []
-        subtitle_tracks = []
-
-        for t in data.get("tracks", []):
-            track_type = t.get("type")
-            props = t.get("properties", {})
-            t_id = t.get("id", 0)
-            codec = t.get("codec", "")
-            lang = props.get("language", "und")
-            track_name = props.get("track_name", "")
-            is_default = props.get("default_track", False)
-            is_forced = props.get("forced_track", False)
-            is_hearing_impaired = props.get("hearing_impaired_track", False) or "SDH" in track_name.upper()
-            is_commentary = (
-                props.get("commentary_track", False)
-                or "COMMENTARY" in track_name.upper()
-                or "DIRECTOR" in track_name.upper()
-            )
-
-            if track_type == "video":
-                # Determine resolution
-                width = props.get("pixel_dimensions", "0x0").split("x")[0]
-                height = props.get("pixel_dimensions", "0x0").split("x")[-1]
-                v_track = TrackInfo(
-                    id=t_id,
-                    type="video",
-                    codec=codec,
-                    language=lang,
-                    track_name=track_name,
-                    is_default=is_default,
-                    width=int(width) if width.isdigit() else 0,
-                    height=int(height) if height.isdigit() else 0,
-                )
-                video_tracks.append(v_track)
-                # Refine source hint from resolution
-                if v_track.height >= 2100:
-                    source_hint = "UHD"
-                elif v_track.height >= 1000 and source_hint != "UHD":
-                    source_hint = "BR"
-
-            elif track_type == "audio":
-                channels = props.get("audio_channels", 2)
-                audio_tracks.append(
-                    TrackInfo(
-                        id=t_id,
-                        type="audio",
-                        codec=codec,
-                        language=lang,
-                        track_name=track_name,
-                        is_default=is_default,
-                        is_commentary=is_commentary,
-                        channels=channels,
-                    )
-                )
-
-            elif track_type == "subtitles":
-                subtitle_tracks.append(
-                    TrackInfo(
-                        id=t_id,
-                        type="subtitles",
-                        codec=codec,
-                        language=lang,
-                        track_name=track_name,
-                        is_default=is_default,
-                        is_forced=is_forced,
-                        is_hearing_impaired=is_hearing_impaired,
-                        is_commentary=is_commentary,
-                    )
-                )
-
-        # Parse chapters safely (avoiding int iteration bug when num_entries == 0)
-        chapters = []
-        total_chapter_entries = 0
-        for ch in data.get("chapters", []):
-            if not isinstance(ch, dict):
-                continue
-            total_chapter_entries += int(ch.get("num_entries", 0) or 0)
-            entries = ch.get("entries")
-            if isinstance(entries, list):
-                for entry in entries:
-                    start_ns = entry.get("starts", 0)
-                    start_ms = start_ns // 1_000_000
-                    seconds = (start_ms / 1000.0) % 60
-                    minutes = (start_ms // (1000 * 60)) % 60
-                    hours = start_ms // (1000 * 60 * 60)
-                    time_str = f"{hours:02d}:{minutes:02d}:{seconds:06.3f}"
-                    title = entry.get("title", f"Chapter {entry.get('id', len(chapters) + 1)}")
-                    chapters.append(
-                        ChapterInfo(
-                            id=entry.get("id", len(chapters) + 1),
-                            start_time_ms=start_ms,
-                            start_time_str=time_str,
-                            title=title,
-                        )
-                    )
-
-        # mkvmerge -J only reports num_entries without individual timestamps; query ffprobe if chapters exist
-        if total_chapter_entries > 0 and not chapters:
-            chapters = self._probe_chapters_ffprobe(path)
-
+        video_tracks, audio_tracks, subtitle_tracks, source_hint = self._parse_probe_tracks(data, source_hint)
+        chapters = self._parse_probe_chapters(path, data)
         return MediaProbeResult(
             path=path,
             filename=path.name,
@@ -295,7 +286,7 @@ class Prober:
     def _probe_chapters_ffprobe(self, path: Path) -> list[ChapterInfo]:
         """Extracts individual chapter start timestamps via ffprobe when mkvmerge -J reports num_entries > 0."""
         chapters: list[ChapterInfo] = []
-        try:
+        with contextlib.suppress(subprocess.SubprocessError, ValueError, OSError, json.JSONDecodeError):
             cmd = [self.config.ffprobe_path, "-v", "error", "-print_format", "json", "-show_chapters", str(path)]
             res = self.config.run_cmd(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", timeout=30
@@ -303,22 +294,25 @@ class Prober:
             if res.returncode == 0 and res.stdout and res.stdout.strip():
                 ch_data = json.loads(res.stdout)
                 for idx, entry in enumerate(ch_data.get("chapters", []), start=1):
-                    start_sec = float(entry.get("start_time", 0.0) or 0.0)
-                    start_ms = round(start_sec * 1000.0)
+                    start_ms = round(float(entry.get("start_time", 0.0) or 0.0) * 1000.0)
                     seconds = (start_ms / 1000.0) % 60
                     minutes = (start_ms // (1000 * 60)) % 60
                     hours = start_ms // (1000 * 60 * 60)
                     time_str = f"{hours:02d}:{minutes:02d}:{seconds:06.3f}"
                     tags = entry.get("tags") or {}
-                    title = tags.get("title") or f"Chapter {idx}"
-                    chapters.append(ChapterInfo(id=idx, start_time_ms=start_ms, start_time_str=time_str, title=title))
-        except (subprocess.SubprocessError, ValueError, OSError, json.JSONDecodeError):
-            pass
+                    chapters.append(
+                        ChapterInfo(
+                            id=idx,
+                            start_time_ms=start_ms,
+                            start_time_str=time_str,
+                            title=tags.get("title") or f"Chapter {idx}",
+                        )
+                    )
         return chapters
 
     def _probe_duration_ffprobe(self, path: Path) -> float:
         """Fallback to ffprobe if duration is missing from mkv container headers."""
-        try:
+        with contextlib.suppress(subprocess.SubprocessError, ValueError, OSError):
             cmd = [
                 self.config.ffprobe_path,
                 "-v",
@@ -332,6 +326,4 @@ class Prober:
             res = self.config.run_cmd(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30)
             if res.returncode == 0 and res.stdout.strip():
                 return float(res.stdout.strip())
-        except (subprocess.SubprocessError, ValueError, OSError):
-            pass
         return 0.0

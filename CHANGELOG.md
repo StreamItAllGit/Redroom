@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0-alpha.1] - 2026-12-06
+
+### Fixed
+- **Clean-Runner CI & Path Portability (`Redroom:0.3.0:A1-1`):** Replaced legacy `F:\Scratch` test fixtures with isolated temp directories across 10 test modules, guarded missing external binaries cleanly in `tools_container.py` and `test_pipeline_v110.py`, stubbed optional `google.antigravity` harness imports when absent, and resolved Windows 8.3 short-path (`~`) prefix normalization in `Dev/redroom/web/library_catalog.py` without invoking slow UNC `Path.resolve()`. Updated `.github/workflows/{ci,release}.yml` (`ffmpeg`, `mkvtoolnix`, expanded `mypy` coverage).
+
+### Added
+- **4th Config Domain `settings.ai.json` & Ordering Authority Schema (`Redroom:0.3.0:A1-2`):** Introduced `data/config/settings.ai.json` (`domain: "ai"`) for optional AI provider/escalation settings (`aiProviderKind`, `aiEscalationMode`, `isTier4AutoEnabled`, local OpenAI/LiteRT/CLI fields) with automatic migration from legacy configs, plus global (`tvEpisodeOrderingSource`: `tvdb_aired` | `tmdb_aired` | `tmdb_episode_groups`), per-show (`perShowOrderingMap`), and per-library (`libraryOrderingOverrides`) ordering settings stored strictly in `SettingsStoreV2` (zero extra files in media folders).
+
+### Changed
+- **Core Python Decomposition & Audit Hygiene (`Redroom:0.3.0:A1-3`):** Split all remaining 7 oversized `Dev/redroom/core/` modules (`settings_v2`, `library_scanner`, `library_index`, `watcher`, `tvdb_alignment`, `splitter`, `asr`) into `<= 380` code SLOC modules with `@module` headers and backward-compatible facades, eliminated all silent exception catches (`PY-003`) in `core/`, and expanded `Dev/tests/test_audit_compliance.py` across every `core/*.py` module.
+- **Full `/e2e-qa` Stage 2 Sandbox Baseline (`v0.3.0-alpha.1`):** Expanded `Dev/scripts/stage2_e2e_ui.py` and `stage2_e2e_install.py` to verify all 22 surfaces (`100%`), including clean `--uninstall`, `settings.ai.json` & ordering persistence over HTTP, all 7 UI tabs, terminal drawer, `DrivesTableModal`, negative validation, and a 10-point multi-aspect/zoom matrix (`1920x1080` through `390x844@130%` and `844x390` landscape) with `hostDiffCount == 0` under `MODERATE` host load.
+
 ## [0.2.1] - 2026-11-30
 
 ### Changed

@@ -443,13 +443,7 @@ class TestAuditAndGuardrailCompliance(unittest.TestCase):
         banner_re = re.compile(r"^\s*#\s*(?:={12,}|-{12,}|\*{12,}|\[AI-CONTEXT:)")
 
         modular_files = [
-            REPO_ROOT / "redroom/core/antigravity_bridge.py",
-            REPO_ROOT / "redroom/core/forensic_sandbox.py",
-            REPO_ROOT / "redroom/core/integrity.py",
-            REPO_ROOT / "redroom/core/matcher.py",
-            REPO_ROOT / "redroom/core/pipeline.py",
-            REPO_ROOT / "redroom/core/subtitles.py",
-            *sorted((REPO_ROOT / "redroom/core").glob("config*.py")),
+            *sorted((REPO_ROOT / "redroom/core").glob("*.py")),
             *sorted((REPO_ROOT / "redroom/features").rglob("*.py")),
             *sorted((REPO_ROOT / "redroom/ui").glob("cli*.py")),
             *sorted((REPO_ROOT / "scripts").glob("*.py")),

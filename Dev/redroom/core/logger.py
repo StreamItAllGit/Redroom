@@ -4,6 +4,7 @@
 # @exports: RedroomLogger, sanitize_crash_text
 """Thread-safe rotating and daily file logger with Zero-PII crash bundle telemetry."""
 
+import contextlib
 import json
 import logging
 import re
@@ -102,7 +103,7 @@ class RedroomLogger:
                 try:
                     from redroom import __version__ as app_ver
                 except Exception:
-                    app_ver = "0.2.1"
+                    app_ver = "0.3.0-alpha.1"
                 try:
                     self._foundation_sink = RollingLogSink(
                         target_dir,
@@ -130,28 +131,22 @@ class RedroomLogger:
         if not target_dir.exists():
             return
         cutoff_date = date.today() - timedelta(days=self.retention_days)
-        try:
+        with contextlib.suppress(OSError):
             for f in target_dir.iterdir():
                 if not f.is_file():
                     continue
                 m = _DAILY_LOG_PATTERN.match(f.name)
                 if m:
-                    try:
+                    with contextlib.suppress(ValueError, OSError):
                         file_date = date.fromisoformat(m.group(1))
                         if file_date < cutoff_date:
                             f.unlink(missing_ok=True)
-                    except (ValueError, OSError):
-                        pass
-        except OSError:
-            pass
 
     def _close_handlers_unlocked(self):
         for h in list(self._logger.handlers):
-            try:
+            with contextlib.suppress(Exception):
                 h.flush()
                 h.close()
-            except Exception:
-                pass
             self._logger.removeHandler(h)
         self._initialized = False
 
@@ -194,10 +189,8 @@ class RedroomLogger:
                 clean_line = line.strip("\r\n")
                 if clean_line:
                     self._ring_buffer.append(f"{ts_str} [{lvl_name}] {clean_line}")
-                    try:
+                    with contextlib.suppress(Exception):
                         self._logger.log(log_level, clean_line)
-                    except Exception:
-                        pass
 
     def dump_crash_bundle(
         self,

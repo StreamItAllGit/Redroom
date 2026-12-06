@@ -4,6 +4,7 @@
 # @exports: generate_query_variants, TMDBClient
 """Local-first TMDB metadata client with disk caching and query recovery."""
 
+import contextlib
 import hashlib
 import json
 import re
@@ -76,19 +77,15 @@ class TMDBClient:
         params = params or {}
         cache_file = self._get_cache_path(endpoint, params)
 
-        # 1. Check disk cache
         if cache_file.exists():
             try:
                 with open(cache_file, encoding="utf-8") as f:
                     return json.load(f)
             except (json.JSONDecodeError, OSError) as e:
                 print(f"[Warning] Corrupted TMDB cache file removed ({cache_file.name}): {e}")
-                try:
+                with contextlib.suppress(OSError):
                     cache_file.unlink(missing_ok=True)
-                except OSError:
-                    pass
 
-        # 2. Make network call
         if not self.api_key:
             return {}
 
@@ -142,13 +139,11 @@ class TMDBClient:
                     seen_ids.add(key)
                     merged.append(item)
 
-        # 1. Run primary hints (e.g. parent folder title + filename stem title)
         for q in clean_queries:
             _ingest(self.search_tv(q, first_air_date_year=first_air_date_year))
             if first_air_date_year and not merged:
                 _ingest(self.search_tv(q, first_air_date_year=None))
 
-        # 2. Check if any top result has the requested season (or if merged is empty / poor title similarity)
         season_hits: dict[Any, bool] = {}
 
         def _check_has_season(item: dict[str, Any]) -> bool:
@@ -191,7 +186,6 @@ class TMDBClient:
         if len(merged) <= 1:
             return merged
 
-        # 3. Rank merged shows by (has_requested_season, best_title_similarity, year_match)
         any_season_data_observed = False
         if required_season and required_season >= 1:
             for it in merged[:6]:

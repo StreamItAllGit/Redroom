@@ -17,7 +17,7 @@ namespace Redroom.Installer;
 public static class Program
 {
     private const int AttachParentProcess = -1;
-    internal const string DefaultFallbackVersion = "0.2.1";
+    internal const string DefaultFallbackVersion = "0.3.0-alpha.1";
 
     private static readonly ConcurrentDictionary<string, Assembly> LoadedFoundationAssemblies =
         new(StringComparer.OrdinalIgnoreCase);

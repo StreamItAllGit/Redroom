@@ -1028,6 +1028,7 @@ class RedroomWebOrchestrator:
         self.sse.publish("queue_update", self.serialize_queue())
 
     def serialize_config(self) -> dict[str, Any]:
+        from redroom.core.settings_v2 import serialize_v030_config_fields
         from redroom.web.auth import build_secret_status_payload
 
         c = self.config
@@ -1061,6 +1062,7 @@ class RedroomWebOrchestrator:
             "injectSrtIntoMkv": bool(getattr(c, "inject_srt_into_mkv", True)),
             "tv_episode_ordering_source": str(getattr(c, "tv_episode_ordering_source", "tvdb_aired") or "tvdb_aired"),
             "tvEpisodeOrderingSource": str(getattr(c, "tv_episode_ordering_source", "tvdb_aired") or "tvdb_aired"),
+            **serialize_v030_config_fields(c),
             "keep_source_on_promote": bool(c.keep_source_on_promote),
             "verify_promotions": bool(getattr(c, "verify_promotions", True)),
             "write_hash_sidecars_on_promote": bool(getattr(c, "write_hash_sidecars_on_promote", True)),
@@ -1166,6 +1168,9 @@ class RedroomWebOrchestrator:
                 self.config.set_tv_episode_ordering_source(str(patch_data["tv_episode_ordering_source"]), persist=False)
             elif patch_data.get("tvEpisodeOrderingSource"):
                 self.config.set_tv_episode_ordering_source(str(patch_data["tvEpisodeOrderingSource"]), persist=False)
+            from redroom.core.settings_v2 import apply_v030_config_patch
+
+            apply_v030_config_patch(self.config, patch_data)
             for bool_field in (
                 "enable_tier4_auto",
                 "deep_scan",

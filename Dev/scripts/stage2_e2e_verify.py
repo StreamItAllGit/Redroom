@@ -1,6 +1,6 @@
 # @module: scripts.stage2_e2e_verify
-# @purpose: Direct HTTP, Mother v0.3.0 proxy, SSE, Range 206, DPAPI, and CDP UI verification.
-# @depends-on: json, pathlib, shutil, socket, subprocess, time, urllib.parse, stage2_e2e_clients, stage2_e2e_helpers
+# @purpose: Direct HTTP, Mother v0.3.0 proxy, SSE, Range 206, DPAPI, and 4-domain config verification.
+# @depends-on: json, pathlib, shutil, socket, subprocess, time, urllib.parse, stage2_e2e_helpers, stage2_e2e_ui
 # @exports: run_app_mother_and_browser_checks
 """Stage 2 E2E runtime checks for direct Redroom HTTP, Mother proxy, DPAPI, and CDP UI."""
 
@@ -15,10 +15,8 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from stage2_e2e_clients import CdpClient
 from stage2_e2e_helpers import (
     build_sandbox_env,
-    find_browser,
     find_ffmpeg,
     free_port,
     http_json,
@@ -28,6 +26,7 @@ from stage2_e2e_helpers import (
     stop_proc,
     wait_http_ok,
 )
+from stage2_e2e_ui import verify_cdp_ui_suite
 
 
 def _wait_port_closed(port: int, timeout: float = 5.0) -> None:
@@ -83,7 +82,7 @@ def _verify_direct_redroom_http(
     media_dirs: tuple[Path, Path, Path, Path],
     rr_port: int,
     rel_q: str,
-) -> None:
+) -> float:
     rips_dir, proc_dir, scratch_dir, empty_rips = media_dirs
     rr_data, rr_logs = install_dir / "data", install_dir / "logs"
     p1 = subprocess.Popen(
@@ -105,12 +104,13 @@ def _verify_direct_redroom_http(
         env=env,
         stdin=subprocess.DEVNULL,
     )
+    startup_ms = 0.0
     try:
         t0 = time.monotonic()
         wait_http_ok(f"http://127.0.0.1:{rr_port}/api/v1/health", timeout=25.0)
-        startup_s = time.monotonic() - t0
-        print(f"[STAGE2] Redroom HTTP server ready in {startup_s:.2f}s", flush=True)
-        assert startup_s < 25.0, f"Direct HTTP startup took {startup_s:.2f}s (>=25s)"
+        startup_ms = round((time.monotonic() - t0) * 1000.0, 1)
+        print(f"[STAGE2] Redroom HTTP server ready in {startup_ms:.1f}ms", flush=True)
+        assert startup_ms < 25000.0, f"Direct HTTP startup took {startup_ms:.1f}ms (>=25000ms)"
 
         st_c, _, _ = http_json(
             "POST",
@@ -128,7 +128,14 @@ def _verify_direct_redroom_http(
         st_p, _, _ = http_json(
             "POST",
             f"http://127.0.0.1:{rr_port}/api/v1/config",
-            {"source_dir": str(rips_dir), "tmdb_api_key": "rr_stage2_secret_tmdb_987654", "ui_density": "comfortable"},
+            {
+                "source_dir": str(rips_dir),
+                "tmdb_api_key": "rr_stage2_secret_tmdb_987654",
+                "ui_density": "comfortable",
+                "tvEpisodeOrderingSource": "tmdb_aired",
+                "aiProviderKind": "local_openai",
+                "perShowOrderingMap": {"Sample Show": "tmdb_episode_groups"},
+            },
         )
         assert st_p == 200
         for sf in (rr_data / "config").glob("settings*.json"):
@@ -136,6 +143,8 @@ def _verify_direct_redroom_http(
                 f"Plaintext secret leaked to {sf}"
             )
         assert "domain" not in json.loads((rr_data / "config" / "settings.json").read_text(encoding="utf-8"))
+        ai_cfg = json.loads((rr_data / "config" / "settings.ai.json").read_text(encoding="utf-8"))
+        assert ai_cfg.get("domain") == "ai" and ai_cfg.get("aiProviderKind") == "local_openai"
         assert (rr_data / "secrets.dpapi").is_file()
         st_scan2, _, scan_media = http_json("POST", f"http://127.0.0.1:{rr_port}/api/v1/scan", {})
         assert st_scan2 in (200, 409), f"Unexpected Stage 2 media scan status {st_scan2}: {scan_media}"
@@ -154,6 +163,10 @@ def _verify_direct_redroom_http(
     finally:
         stop_proc(p1)
     _wait_port_closed(rr_port, timeout=5.0)
+    log_file = rr_logs / "redroom.log"
+    if log_file.is_file():
+        assert "Traceback (most recent call last)" not in log_file.read_text(encoding="utf-8", errors="replace")
+    return startup_ms
 
 
 def _start_mother_proxy(
@@ -210,6 +223,8 @@ def _verify_mother_proxy_http_and_sse(proxy_base: str, mother_port: int, ver: st
     assert cfg_ps.get("hasTmdbApiKey") is True and cfg_ps.get("ui_density") == "comfortable", (
         f"Cross-restart persistence failed: {cfg_ps}"
     )
+    assert cfg_ps.get("tvEpisodeOrderingSource") == "tmdb_aired"
+    assert cfg_ps.get("aiProviderKind") == "local_openai"
     assert "987654" not in json.dumps(ps) and bool((cfg_ps.get("maskedKeyHint") or {}).get("tmdbApiKey"))
 
     sse_st, sse_hdrs, sse_chunk = read_sse_first_event(f"{proxy_base}/api/v1/events", timeout=10.0)
@@ -231,102 +246,27 @@ def _verify_mother_proxy_http_and_sse(proxy_base: str, mother_port: int, ver: st
     assert st_pr == 206 and len(pr_bytes) == 16
 
 
-def _verify_cdp_ui(
-    proxy_base: str, cfg: dict[str, Any], env: dict[str, str], artifacts: Path, ver: str
-) -> subprocess.Popen[Any]:
-    cdp_port = free_port()
-    browser = find_browser()
-    edge_proc = subprocess.Popen(
-        [
-            str(browser),
-            f"--app={proxy_base}/",
-            f"--user-data-dir={Path(cfg['sandboxRoot']) / 'browser_profile'}",
-            "--new-window",
-            "--window-size=1440,900",
-            f"--remote-debugging-port={cdp_port}",
-        ],
-        env=env,
-        stdin=subprocess.DEVNULL,
-    )
-    cdp = CdpClient(cdp_port, url_fragment="/app/redroom")
-    try:
-        cdp.call("Page.enable")
-        cdp.call("Runtime.enable")
-        cdp.call(
-            "Emulation.setDeviceMetricsOverride",
-            {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False},
-        )
-        deadline = time.time() + 12.0
-        while time.time() < deadline:
-            if (
-                cdp.eval_js("document.querySelector('#version-pill')?.textContent?.trim()") == f"v{ver}"
-                and cdp.eval_js("document.querySelector('#topbar-density-select')?.value") == "comfortable"
-            ):
-                break
-            time.sleep(0.25)
-        cdp.screenshot(artifacts / "stage2_desktop_dashboard.png")
-        assert "Redroom" in (cdp.eval_js("document.title") or "")
-        assert cdp.eval_js("document.querySelector('#version-pill')?.textContent?.trim()") == f"v{ver}"
-        assert cdp.eval_js("document.documentElement.scrollWidth <= window.innerWidth") is True, (
-            "Desktop dashboard horizontal overflow"
-        )
-        assert cdp.eval_js("document.querySelector('#topbar-density-select')?.value") == "comfortable"
-        for extra_tab in ("#tab-btn-library", "#tab-btn-schedules", "#tab-btn-doctor"):
-            cdp.eval_js(f"document.querySelector('{extra_tab}')?.click(); true;")
-            time.sleep(0.3)
-            assert cdp.eval_js("document.documentElement.scrollWidth <= window.innerWidth") is True, (
-                f"Overflow on {extra_tab}"
-            )
-        cdp.eval_js("document.querySelector('#tab-btn-settings')?.click(); true;")
-        time.sleep(0.7)
-        assert cdp.eval_js("document.querySelector('#ui-density-select')?.value") == "comfortable"
-        assert cdp.eval_js("document.documentElement.scrollWidth <= window.innerWidth") is True, (
-            "Desktop settings horizontal overflow"
-        )
-        cdp.screenshot(artifacts / "stage2_desktop_settings.png")
-        cdp.eval_js(
-            "document.querySelector('#add-forensic-tool-form')?.closest('details')?.setAttribute('open', '');"
-            "document.querySelector('#new-tool-id').value = 'BAD!KEY';"
-            "document.querySelector('#new-tool-path').value = '';"
-            "document.querySelector('#add-forensic-tool-btn')?.click(); true;"
-        )
-        time.sleep(0.4)
-        assert cdp.eval_js("document.querySelector('#new-tool-id-err')?.hidden === false") is True
-        cdp.screenshot(artifacts / "stage2_error_banner.png")
-        cdp.eval_js("document.querySelector('#tab-btn-dashboard')?.click(); true;")
-        cdp.call(
-            "Emulation.setDeviceMetricsOverride",
-            {"width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True},
-        )
-        time.sleep(0.7)
-        assert cdp.eval_js("document.documentElement.scrollWidth <= window.innerWidth") is True, (
-            "Mobile horizontal overflow"
-        )
-        cdp.screenshot(artifacts / "stage2_mobile_390x844.png")
-        assert not cdp.console_errors, f"Uncaught console errors: {cdp.console_errors}"
-    finally:
-        cdp.sock.close()
-    return edge_proc
-
-
 def run_app_mother_and_browser_checks(
     install_dir: Path, mother_dir: Path, cfg: dict[str, Any], artifacts: Path, ver: str
-) -> None:
-    """Verify Redroom HTTP server, DPAPI persistence, Mother proxy SSE/Range 206, and CDP UI."""
+) -> dict[str, Any]:
+    """Verify Redroom HTTP server, DPAPI/v2 persistence, Mother proxy SSE/Range 206, and full CDP UI."""
+    import run_sandbox_e2e
+
     d_root = sandbox_d_root(cfg)
     media_dirs = _prepare_sandbox_media(d_root)
     rr_port = free_port()
     env = build_sandbox_env(cfg)
     rel_q = urllib.parse.quote("Movies/Sample (2024)/Sample (2024).mkv")
 
-    _verify_direct_redroom_http(install_dir, env, media_dirs, rr_port, rel_q)
+    startup_ms = _verify_direct_redroom_http(install_dir, env, media_dirs, rr_port, rel_q)
     mother_proc, mother_port, proxy_base = _start_mother_proxy(install_dir, mother_dir, d_root, rr_port, env)
-    edge_proc: subprocess.Popen[Any] | None = None
+    edge_handle: dict[str, Any] | None = None
     try:
         _verify_mother_proxy_http_and_sse(proxy_base, mother_port, ver, rel_q)
-        edge_proc = _verify_cdp_ui(proxy_base, cfg, env, artifacts, ver)
+        edge_handle = verify_cdp_ui_suite(proxy_base, cfg, env, artifacts, ver)
         http_json("POST", f"{proxy_base}/api/v1/system/shutdown", {})
         time.sleep(1.0)
     finally:
-        stop_proc(edge_proc)
+        run_sandbox_e2e.kill_spawndock_spawn(edge_handle)
         stop_proc(mother_proc)
+    return {"startupToHealthyMs": startup_ms}

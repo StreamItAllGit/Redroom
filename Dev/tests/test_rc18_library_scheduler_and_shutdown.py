@@ -64,7 +64,7 @@ class TestRC18LibrarySchedulerAndShutdown(unittest.TestCase):
         self.assertIn('msg.get("event") == "shutdown"', server_py)
 
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             cfg = RedroomConfig(
                 source_dir=root / "Source",
                 staging_dir=root / "Staging",
@@ -92,7 +92,7 @@ class TestRC18LibrarySchedulerAndShutdown(unittest.TestCase):
 
     def test_phase3_auto_promote_on_initial_hydration_and_config_update(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             staging_root = root / "Staging"
             job_dir = staging_root / "Movies" / "TestMovie (2024) [work-12345678]"
             job_dir.mkdir(parents=True, exist_ok=True)
@@ -147,7 +147,7 @@ class TestRC18LibrarySchedulerAndShutdown(unittest.TestCase):
 
     def test_phase4_and_5_unified_library_explorer_pagination_source_filters_and_media_preview(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             ext_lib = root / "ExternalPlexLibrary"
             ext_mov_dir = ext_lib / "Movies" / "Inception (2010)"
             ext_mov_dir.mkdir(parents=True, exist_ok=True)
@@ -216,7 +216,7 @@ class TestRC18LibrarySchedulerAndShutdown(unittest.TestCase):
 
     def test_phase6_interactive_scheduler_cadence_time_day_interval_and_sse(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             cfg = RedroomConfig(
                 source_dir=root / "Source",
                 staging_dir=root / "Staging",
