@@ -21,10 +21,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import types
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from starlette.testclient import TestClient
@@ -270,15 +273,32 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
             self.cfg.ai_local_openai_url = ""
 
             # Web API: /api/v1/state exposes ai_runtime and /api/v1/ai/test returns structured diagnostic
-            orch = RedroomWebOrchestrator(self.cfg)
-            app = create_web_app(config=self.cfg, orchestrator=orch)
-            with TestClient(app) as client:
-                st = client.get("/api/v1/state").json()
-                self.assertIn("ai_runtime", st["config"])
-                self.assertTrue(st["config"]["ai_runtime"]["localharness_exists"])
-                tst = client.post("/api/v1/ai/test").json()
-                self.assertIn("runtime", tst)
-                self.assertFalse(tst["ok"])
+            if has_real_sdk:
+                rt_stub_ctx = nullcontext()
+            else:
+                stub_pkg_dir = self.root / "agy_stub_pkg"
+                (stub_pkg_dir / "bin").mkdir(parents=True, exist_ok=True)
+                stub_init = stub_pkg_dir / "__init__.py"
+                stub_init.write_text("", encoding="utf-8")
+                lh_bin = stub_pkg_dir / "bin" / ("localharness.exe" if os.name == "nt" else "localharness")
+                lh_bin.write_bytes(b"stub")
+                stub_google = sys.modules.get("google") or types.ModuleType("google")
+                stub_agy = types.ModuleType("google.antigravity")
+                stub_agy.__file__ = str(stub_init)
+                stub_agy.__path__ = [str(stub_pkg_dir)]
+                stub_google.antigravity = stub_agy
+                rt_stub_ctx = patch.dict(sys.modules, {"google": stub_google, "google.antigravity": stub_agy})
+
+            with rt_stub_ctx:
+                orch = RedroomWebOrchestrator(self.cfg)
+                app = create_web_app(config=self.cfg, orchestrator=orch)
+                with TestClient(app) as client:
+                    st = client.get("/api/v1/state").json()
+                    self.assertIn("ai_runtime", st["config"])
+                    self.assertTrue(st["config"]["ai_runtime"]["localharness_exists"])
+                    tst = client.post("/api/v1/ai/test").json()
+                    self.assertIn("runtime", tst)
+                    self.assertFalse(tst["ok"])
 
     # ------------------------------------------------------------------
     # 2. All 9 Investigative Tools + 38-Episode Valid-JSON Guarantee
@@ -421,8 +441,6 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
         self.assertEqual(grp_detail[0]["title"], "Ganymede Elegy")
 
         # Tool 8: Targeted audio window ASR (real ffmpeg WAV slice + mocked Whisper model)
-        from types import SimpleNamespace
-
         with patch("redroom.core.asr.LocalASREngine") as MockASR:
             mock_model = MagicMock()
             mock_model.transcribe.return_value = (
@@ -445,7 +463,37 @@ class TestUnleashedAIV100RC6(unittest.TestCase):
             coro.close()
             return "Frame @ 00:00:01: SESSION #1 ASTEROID BLUES (Written by Keiko Nobumoto)"
 
+        if importlib.util.find_spec("google.antigravity") is not None:
+            vision_sdk_ctx = nullcontext()
+        else:
+            v_google = sys.modules.get("google") or types.ModuleType("google")
+            v_agy = types.ModuleType("google.antigravity")
+            v_agy.__path__ = []
+            v_hooks = types.ModuleType("google.antigravity.hooks")
+            v_types = types.ModuleType("google.antigravity.types")
+            v_hooks.policy = SimpleNamespace(deny_all=lambda: "deny_all")
+            v_types.Image = SimpleNamespace(from_file=lambda p: p)
+            v_types.BuiltinTools = SimpleNamespace(FINISH="finish")
+            v_types.CapabilitiesConfig = lambda **kw: SimpleNamespace(**kw)
+            v_types.BudgetConfig = lambda **kw: SimpleNamespace(**kw)
+            v_agy.hooks = v_hooks
+            v_agy.types = v_types
+            v_agy.LocalAgentConfig = lambda **kw: SimpleNamespace(**kw)
+            v_agy.LocalOpenAIAgentConfig = lambda **kw: SimpleNamespace(**kw)
+            v_agy.Agent = object
+            v_google.antigravity = v_agy
+            vision_sdk_ctx = patch.dict(
+                sys.modules,
+                {
+                    "google": v_google,
+                    "google.antigravity": v_agy,
+                    "google.antigravity.hooks": v_hooks,
+                    "google.antigravity.types": v_types,
+                },
+            )
+
         with (
+            vision_sdk_ctx,
             patch.object(bridge, "_has_live_sdk_backend", return_value=True),
             patch.object(bridge, "_run_coro_sync", side_effect=_fake_sync_coro),
         ):

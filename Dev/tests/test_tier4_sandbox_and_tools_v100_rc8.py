@@ -73,6 +73,10 @@ def _build_antigravity_stub_modules() -> dict[str, types.ModuleType]:
         def allow(name):
             return f"allow:{name}"
 
+        @staticmethod
+        def deny(name):
+            return f"deny:{name}"
+
     class _Hooks:
         @staticmethod
         def pre_tool_call_decide(fn):
@@ -82,7 +86,16 @@ def _build_antigravity_stub_modules() -> dict[str, types.ModuleType]:
     types_mod.CapabilitiesConfig = _Cfg
     types_mod.BudgetConfig = _Cfg
     types_mod.CompactionConfig = _Cfg
-    types_mod.BuiltinTools = SimpleNamespace(FINISH="finish")
+    types_mod.BuiltinTools = SimpleNamespace(
+        FINISH="finish",
+        SEARCH_WEB="search_web",
+        READ_URL_CONTENT="read_url_content",
+        VIEW_FILE="view_file",
+        LIST_DIR="list_directory",
+        FIND_FILE="find_file",
+        CREATE_FILE="create_file",
+        EDIT_FILE="edit_file",
+    )
     types_mod.Image = SimpleNamespace(from_file=lambda p: p)
     hooks_mod.hooks = _Hooks
     hooks_mod.policy = _Policy
@@ -329,46 +342,53 @@ class TestTier4ForensicSandboxAndToolchainV100RC8(unittest.TestCase):
             self.assertIn("PermissionError", esc_p_res.get("stderr", ""))
 
             # Layer 3: Antigravity SDK `@hooks.pre_tool_call_decide` (`build_sdk_pre_tool_hook`)
-            import google.antigravity as agy_mod
-
-            hook_entry = sb.build_sdk_pre_tool_hook(agy_mod)
-            hook_fn = getattr(hook_entry, "handler", None) or getattr(hook_entry, "func", None) or hook_entry
-            if not callable(hook_fn) and hasattr(hook_entry, "__dict__"):
-                for v in hook_entry.__dict__.values():
-                    if callable(v):
-                        hook_fn = v
-                        break
-            self.assertTrue(callable(hook_fn))
-
-            # 3a. `run_command` blocked by hook
-            rc_verdict = asyncio.run(
-                hook_fn(SimpleNamespace(name="run_command", args={"CommandLine": "del /q *"}, canonical_path=None))
+            has_real_sdk = importlib.util.find_spec("google.antigravity") is not None
+            stub_ctx = (
+                patch.dict(sys.modules, {})
+                if has_real_sdk
+                else patch.dict(sys.modules, _build_antigravity_stub_modules())
             )
-            self.assertFalse(rc_verdict.allow)
+            with stub_ctx:
+                import google.antigravity as agy_mod
 
-            # 3b. `create_file` targeting host file outside sandbox blocked by hook
-            cf_bad = asyncio.run(
-                hook_fn(
-                    SimpleNamespace(
-                        name="create_file",
-                        args={"Path": str(host_canary)},
-                        canonical_path=str(host_canary),
+                hook_entry = sb.build_sdk_pre_tool_hook(agy_mod)
+                hook_fn = getattr(hook_entry, "handler", None) or getattr(hook_entry, "func", None) or hook_entry
+                if not callable(hook_fn) and hasattr(hook_entry, "__dict__"):
+                    for v in hook_entry.__dict__.values():
+                        if callable(v):
+                            hook_fn = v
+                            break
+                self.assertTrue(callable(hook_fn))
+
+                # 3a. `run_command` blocked by hook
+                rc_verdict = asyncio.run(
+                    hook_fn(SimpleNamespace(name="run_command", args={"CommandLine": "del /q *"}, canonical_path=None))
+                )
+                self.assertFalse(rc_verdict.allow)
+
+                # 3b. `create_file` targeting host file outside sandbox blocked by hook
+                cf_bad = asyncio.run(
+                    hook_fn(
+                        SimpleNamespace(
+                            name="create_file",
+                            args={"Path": str(host_canary)},
+                            canonical_path=str(host_canary),
+                        )
                     )
                 )
-            )
-            self.assertFalse(cf_bad.allow)
+                self.assertFalse(cf_bad.allow)
 
-            # 3c. `create_file` inside sandbox allowed & normalized
-            cf_good = asyncio.run(
-                hook_fn(
-                    SimpleNamespace(
-                        name="create_file",
-                        args={"Path": "work/agent_hypothesis.md"},
-                        canonical_path=None,
+                # 3c. `create_file` inside sandbox allowed & normalized
+                cf_good = asyncio.run(
+                    hook_fn(
+                        SimpleNamespace(
+                            name="create_file",
+                            args={"Path": "work/agent_hypothesis.md"},
+                            canonical_path=None,
+                        )
                     )
                 )
-            )
-            self.assertTrue(cf_good.allow)
+                self.assertTrue(cf_good.allow)
 
         # Verify source MKV and host canary are 100% untouched byte-for-byte!
         self.assertEqual(_sha256_file(raw_mkv), mkv_hash_before)
